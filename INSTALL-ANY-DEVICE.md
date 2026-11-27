@@ -127,7 +127,7 @@ The phone is a real voice endpoint, not just a text dashboard:
 
 ## 4. Updating
 
-The interface version is cached under `santo-shell-v5` in `mobile/sw.js`.
+The interface version is cached under `santo-shell-v6` in `mobile/sw.js`.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.
@@ -157,14 +157,26 @@ device**.
 
 ### Automated checks
 
-The browser-side suite lives outside the repo at
-`E:\FlutterTemp\opencode\test_pwa_browser.py`; it drives a real dashboard in
-Chromium across compact phone, phone, tablet, desktop and short landscape, and
+All suites live in this repo under [`tests/`](tests/). Run them with the
+project interpreter:
+
+```bash
+python tests/run_all.py
+```
+
+The runner preflights dependencies (`pip install -r requirements.txt`, then
+`python -m playwright install chromium`) so a missing FastAPI or browser is an
+actionable message rather than a traceback. The Chromium suite drives a real
+dashboard across ten viewport sizes — including the 360 px boundary — and
 covers pairing, WAKE visibility, command retry, reconnects, offline state,
 confirmations, uploads, service worker, mic denial, mic survival across a
-socket drop and a hidden tab, explicit stop, and the encryption notice.
-`test_phone_ws.py` covers the versioned protocol, tickets and revocation, and
-`test_device_persistence.py` covers restart/renewal. Real Android Chrome and
-iOS Safari QA — keyboard open, denied permissions, poor network and
-backgrounding — is still a manual step: no automated suite can promise
-identical behavior across every device and browser.
+socket drop and a hidden tab, explicit stop, the encryption notice, and socket
+ticket security. `test_phone_ws.py` covers the versioned protocol, tickets and
+revocation; `test_device_persistence.py` covers restart/renewal;
+`test_shell_routes.py` covers the served PWA routes.
+
+Real Android Chrome and iOS Safari QA is still a manual step, with a device-by-
+device checklist in [TESTING-MOBILE.md](TESTING-MOBILE.md): microphone
+permissions, audio playback, keyboard behavior, PWA installation, backgrounding
+and poor networks. No automated suite can promise identical behavior across
+every device and browser.

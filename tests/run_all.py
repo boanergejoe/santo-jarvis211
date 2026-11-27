@@ -1,0 +1,87 @@
+"""Run every S.A.N.T.O mobile/dashboard check from one command.
+
+    python tests/run_all.py
+
+Run it with the project interpreter (the repo's `.venv`), not a bare system
+Python: FastAPI, uvicorn and Playwright are project dependencies listed in
+requirements.txt. If Chromium is missing, install it once with:
+
+    python -m playwright install chromium
+
+Set SANTO_SKIP_BROWSER=1 to run only the Python-side checks on a machine where
+Chromium cannot be installed (CI, offline box).
+"""
+import os
+import pathlib
+import py_compile
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+TESTS = pathlib.Path(__file__).resolve().parent
+
+failed = []
+
+
+def preflight():
+    missing = []
+    for module in ("fastapi", "uvicorn", "playwright", "cryptography"):
+        try:
+            __import__(module)
+        except Exception:
+            missing.append(module)
+    if missing:
+        print("MISSING DEPENDENCIES:", ", ".join(missing))
+        print("Install them with:  pip install -r requirements.txt")
+        print("Then install the browser with:  python -m playwright install chromium")
+        return False
+    return True
+
+
+def run(label, command):
+    print("\n" + "=" * 72)
+    print("RUN", label)
+    print("=" * 72)
+    result = subprocess.run(command, cwd=str(ROOT))
+    if result.returncode != 0:
+        failed.append(label)
+        print("FAILED", label, "exit", result.returncode)
+
+
+if not preflight():
+    raise SystemExit(2)
+
+# Syntax: every Python file, plus the two browser scripts.
+files = [p for p in ROOT.rglob("*.py") if ".venv" not in p.parts]
+try:
+    for path in files:
+        py_compile.compile(str(path), doraise=True)
+    print(f"PASS py_compile {len(files)} files")
+except Exception as exc:
+    failed.append("py_compile")
+    print("FAIL py_compile", exc)
+
+node = shutil.which("node")
+if node:
+    for js in (ROOT / "mobile" / "core.js", ROOT / "mobile" / "sw.js"):
+        result = subprocess.run([node, "--check", str(js)], cwd=str(ROOT))
+        if result.returncode != 0:
+            failed.append(f"node --check {js.name}")
+else:
+    print("SKIP node --check (node not on PATH)")
+
+for script in ("test_shell_routes.py", "test_phone_ws.py",
+               "test_device_persistence.py"):
+    run(script, [sys.executable, str(TESTS / script)])
+
+if os.environ.get("SANTO_SKIP_BROWSER") == "1":
+    print("\nSKIP test_pwa_browser.py (SANTO_SKIP_BROWSER=1)")
+else:
+    run("test_pwa_browser.py", [sys.executable, str(TESTS / "test_pwa_browser.py")])
+
+print("\n" + "=" * 72)
+if failed:
+    print("SOME_FAILED:", ", ".join(failed))
+    raise SystemExit(1)
+print("ALL_OK")

@@ -433,17 +433,41 @@ function _sendControl(action) {
 }
 
 /* A short-lived, one-time ticket keeps the bearer token out of the WebSocket
-   URL. Older servers have no /api/ws-ticket route, so a failed request falls
-   back to the token query parameter and those installs keep working. */
+   URL. Discovery is awaited BEFORE the first socket: it tells us whether this
+   desktop is an older build that lacks ticket support. A current desktop that
+   merely fails to issue a ticket must never cause the token to be placed in a
+   URL — we retry the ticket instead. */
+const _discoveryReady = (async () => {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 3000);
+  try {
+    const r = await fetch('/api/discovery', { headers: _noStore(), signal: ctl.signal });
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (d && d.audio && d.audio.sample_rate) _audioMeta = d.audio;
+    return d;
+  } catch (_) { return null; }
+  finally { clearTimeout(timer); }
+})();
+
+let _ticketRouteMissing = false;
+let _legacyWsWarned    = false;
+let _ticketFailWarned  = false;
+
 async function _wsTicket() {
   try {
     const r = await _authFetch('/api/ws-ticket', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
+    _ticketRouteMissing = (r.status === 404 || r.status === 405);
     if (!r.ok) return '';
     const d = await r.json();
     return d.ticket || '';
   } catch (_) { return ''; }
+}
+function _legacySocketAllowed(discovery) {
+  return !!(discovery && discovery.features && discovery.features.ws_tickets === false)
+    || _ticketRouteMissing;
 }
 function _socketUrl(ticket) {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -458,7 +482,29 @@ async function connect() {
   _connecting = true;
   clearTimeout(_retryTimer);
   setLink(navigator.onLine === false ? 'offline' : 'connecting');
+  const discovery = await _discoveryReady;
   const ticket = await _wsTicket();
+  if (ticket) _ticketFailWarned = false;
+  if (!ticket) {
+    if (_legacySocketAllowed(discovery)) {
+      if (!_legacyWsWarned) {
+        _legacyWsWarned = true;
+        sys('Legacy desktop detected — using the older socket session method. '
+          + 'Update the desktop app for one-time tickets.');
+      }
+    } else {
+      // Compatible server, transient ticket failure. Retrying is cheap;
+      // leaking the bearer token into a URL is not.
+      if (!_ticketFailWarned) {
+        _ticketFailWarned = true;
+        sys('Secure session ticket unavailable — retrying without the token in the URL.');
+      }
+      setLink('reconnecting');
+      _connecting = false;
+      _scheduleReconnect();
+      return;
+    }
+  }
   if (sock && (sock.readyState === 0 || sock.readyState === 1)) { _connecting = false; return; }
   let ws;
   try { ws = new WebSocket(_socketUrl(ticket)); }
@@ -596,12 +642,6 @@ window.addEventListener('offline', () => {
     try { sock.close(); } catch (_) {}
   }
 });
-
-// Discovery publishes protocol/audio metadata only — no token, no pairing key.
-fetch('/api/discovery', { headers: _noStore() })
-  .then(r => r.ok ? r.json() : null)
-  .then(d => { if (d && d.audio && d.audio.sample_rate) _audioMeta = d.audio; })
-  .catch(() => {});
 
 let _encNotice = null;
 

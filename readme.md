@@ -162,8 +162,10 @@ microphone to Gemini Live and plays the assistant's reply back through its own
 speaker (muteable per device). One versioned `/ws/phone` socket carries commands,
 logs, status, files and audio **in both directions**, with backoff, heartbeat
 and token renewal. Socket authentication uses a short-lived, one-time ticket,
-so the bearer token is not exposed in the WebSocket URL; older installs can
-still fall back to `?token=`. Every desktop control is reachable from it,
+so the bearer token is not exposed in the WebSocket URL. The `?token=` fallback
+is only used for desktops that explicitly advertise no ticket support, and it
+is announced on screen — a ticket failure on a current desktop retries instead
+of leaking the token. Every desktop control is reachable from it,
 including the confirmation gate for shutdown, restart and Wi-Fi. Paired devices
 are remembered across a desktop restart; **Revoke devices** clears them for
 good. [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) has the full list.
