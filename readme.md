@@ -1,5 +1,5 @@
-# ⚙️ MARK LVII (57)
-### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
+# ⚙️ S.A.N.T.O
+### The Ultimate Cross-Platform Personal AI Assistant — S.A.N.T.O
 
 > 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
 
@@ -9,7 +9,7 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ## ✨ Overview
 
-Mark LVI let you choose what runs the assistant. **Mark LVII gives it work that
+S.A.N.T.O lets you choose what runs the assistant. **Now it gives work that
 carries on while you are not watching.**
 
 Say *"research this for ten minutes"* or *"tonight at two, compare these three"*
@@ -33,11 +33,11 @@ routines use only what the app already had.
 
 ---
 
-## 📦 Mark LVI, in short
+## 📦 The local engine, in short
 
 Until now this was a Gemini assistant, and only that. If you had no quota left, no
 connection, or a rule that says your microphone does not leave the building, you
-had no assistant. Mark LVI adds a second way to hold the conversation — speech
+had no assistant. S.A.N.T.O adds a second way to hold the conversation — speech
 recognition, a language model and a voice, assembled from parts you pick in
 ⚙ → **ENGINE & PROVIDERS** — and a way to point the assistant's own background
 requests at a different model without touching the voice at all.
@@ -56,7 +56,7 @@ inherits the avatar, the lip-sync, the self-echo guard, push-to-talk, the wake
 word, memory, undo, the confirmation gate and every action and plugin — because
 it enters through the same door the Live session always did.
 
-Mark LVI also changes what the assistant is allowed to CLAIM. Every tool that
+S.A.N.T.O also changes what the assistant is allowed to CLAIM. Every tool that
 drives an application now answers with what it observed rather than with what it
 attempted: `done` means it was checked, `unverified` means the request went out
 and could not be confirmed — and the assistant says exactly that instead of
@@ -164,7 +164,7 @@ full instructions, including a one-line HTTPS tunnel, are in
 
 ---
 
-## 🆕 What's New in Mark LVII
+## 🆕 What's New in S.A.N.T.O
 
 No new dependency. Everything below is built from what the app already had: the
 Gemini ladder, the DuckDuckGo search the web tool already used, and PyQt.
@@ -173,7 +173,7 @@ Gemini ladder, the DuckDuckGo search the web tool already used, and PyQt.
 
 A voice assistant is bad at long work for one reason: the conversation is the only
 place anything happens, and a conversation cannot sit on one question for ten
-minutes. Mark LVII gives long work its own place.
+minutes. S.A.N.T.O gives long work its own place.
 
 *"Research the best budget 3D printers for ten minutes"* — the assistant says in one
 sentence that it has started, and you carry on talking. *"Tonight at 02:00, compare
@@ -299,7 +299,7 @@ reach them.
 
 ---
 
-## 📦 Previously, in Mark LVI
+## 📦 Previously, in the assistant
 
 **Nothing new is installed by default.** Talking to a model — local or hosted — uses `httpx`, which already ships with `google-genai`. The system's own voices need no Python package at all. Local speech recognition (`faster-whisper`) and the neural voice (`piper-tts`) are one-click installs from inside the panel, and are deliberately absent from `requirements.txt`: a fresh clone that only ever uses Gemini should not download several hundred megabytes for a feature it will not open.
 
@@ -621,7 +621,7 @@ Nothing is removed to get there. And `tier` — the per-file override that decid
 
 ---
 
-## 📦 Previously, in Mark LV
+## 📦 Previously, in the HUD
 
 One new dependency for the whole release — `yt-dlp`, and only to turn a YouTube page into something Qt can play.
 
@@ -821,8 +821,8 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 ## ⚡ Quick Start
 
 ```bash
-git clone https://github.com/FatihMakes/Mark-LVII.git
-cd Mark-LVII
+git clone https://github.com/boanergejoe/santo.git
+cd santo
 python setup.py        # installs deps for YOUR OS + the browser automation engine
 python main.py
 ```
@@ -830,6 +830,13 @@ python main.py
 `setup.py` only ever installs what your operating system needs — the Windows-only libraries are skipped automatically on macOS and Linux, and vice-versa. It also checks your Python version up front, so a wrong interpreter fails with a sentence instead of a wall of pip output. Prefer to do it by hand? `pip install -r requirements.txt` works too.
 
 > ⚠️ **Installation Note:** If you hit a `ModuleNotFoundError` for an OS-specific package, install it with `pip install <module_name>`. The optional **wake word** engine is *not* installed here — grab it in one click from **⚙ → WAKE WORD** inside the app.
+
+## 🚀 Deployment
+
+The canonical repository is **https://github.com/boanergejoe/santo.git**.
+
+- **Desktop:** clone it, run `python setup.py`, then `python main.py`. Nothing secret is committed: `config/api_keys.json`, TLS keys in `config/certs/`, OAuth tokens and learned memories are all git-ignored and stay on the machine.
+- **Phone remote:** the installable PWA lives in `mobile/` and `dashboard/server.py` serves it on the same origin as the API. A real device needs HTTPS before it can be installed — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) for the tunnel and Add-to-Home-Screen steps.
 
 ---
 
@@ -856,9 +863,9 @@ python main.py
 ## 🗂️ Project Structure
 
 ```
-Mark LVII/
+santo/
 ├── main.py                   # Core loop — Gemini Live session, audio I/O, viseme extraction, tool dispatch
-├── ui.py                     # JarvisUI — what main.py builds and plugins receive as `player`;
+├── ui.py                     # SantoUI (JarvisUI alias) — what main.py builds and plugins receive as `player`;
 │                             #   re-exports every name the old single-file ui.py defined
 ├── gui/                      # The HUD itself
 │   ├── theme.py              # Palette, config, constants, version
@@ -1028,7 +1035,7 @@ All of them are listed in `.gitignore`, so a fork or a pull request cannot leak 
 
 Your voice is streamed to Google's Gemini Live API while a session is open; that is the one thing that leaves your computer, and it stops when you mute or close the app.
 
-**Mark LVI changes what that sentence can say about you.** Choose a local engine — Whisper on your CPU, a model served by Ollama or LM Studio, your system's own voice — and nothing leaves the machine at all: no audio, no transcript, no key, no account. Choose a hosted provider instead and your audio and text go to that vendor rather than to Google. The panel says which is which, and the assistant never quietly switches between them.
+**S.A.N.T.O changes what that sentence can say about you.** Choose a local engine — Whisper on your CPU, a model served by Ollama or LM Studio, your system's own voice — and nothing leaves the machine at all: no audio, no transcript, no key, no account. Choose a hosted provider instead and your audio and text go to that vendor rather than to Google. The panel says which is which, and the assistant never quietly switches between them.
 
 ---
 
@@ -1042,7 +1049,7 @@ Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licens
 ## 👤 Connect with the Creator
 
 Engineered by a developer building a real-world S.A.N.T.O-style assistant.
-⭐ **Star the repository to support the journey to Mark 100.**
+⭐ **Star the S.A.N.T.O repository to support the journey.**
 
 | Platform | Link |
 | --- | --- |

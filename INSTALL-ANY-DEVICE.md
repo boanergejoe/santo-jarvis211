@@ -9,6 +9,15 @@ Nothing is compiled per platform and no app store is involved: a browser install
 it with **Add to Home Screen** / **Install app**, after which it opens full-screen
 like a normal app.
 
+The source is at **https://github.com/boanergejoe/santo.git**:
+
+```bash
+git clone https://github.com/boanergejoe/santo.git
+cd santo
+python setup.py
+python main.py
+```
+
 ---
 
 ## 1. Start the remote
