@@ -176,9 +176,14 @@ remote page, commands and uploads are **blocked** until you explicitly tap
 "unencrypted mode" notice, not left stale on screen. A tunnel URL gives you
 HTTPS on a real phone — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md).
 
-Voice is a browser PWA feature, not native background recording: switching
-apps, locking the phone or hiding the tab stops the microphone and releases the
-track with a visible message. Reliable background capture needs a native app.
+Voice is a browser PWA feature, and it is deliberately resilient: the mic is
+tied to *your intent*, not to one socket or one visible tab. A dropped connection
+keeps the capture alive and re-announces it to the new session automatically;
+hiding the app or locking the phone keeps recording **where the browser permits
+it**. If the browser really suspends the microphone, the app gives it a short
+chance to recover and then stops with a clear message. OS/headset media controls
+can stop it too. Reliable background recording is still a browser limitation —
+guaranteeing it needs a native app with a foreground service.
 Share Target and install prompts differ by browser; where they are unavailable,
 use the browser menu → Add to Home Screen and paste shared text into the command
 box. Layouts adapt from compact phones to desktop, respect notches and the

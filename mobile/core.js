@@ -478,6 +478,10 @@ async function connect() {
       v: 1, type: 'hello', device_id: _deviceId,
       device_name: navigator.userAgent.includes('Android') ? 'Android' : 'Remote',
     }));
+    // The microphone is user intent, not a property of one socket. If it was
+    // live when the old socket died, it is still capturing; tell the new
+    // session about it instead of forcing the user to tap the button again.
+    _resumeVoice('Voice resumed after reconnect.');
     toast('Connected to S.A.N.T.O');
   };
 
@@ -486,7 +490,13 @@ async function connect() {
     sock = null;
     _connecting = false;
     _dismissConfirm();
-    _stopVoice('Voice stopped — connection dropped.');
+    // Keep the mic and its tracks alive across a drop. _micFrame already
+    // ignores frames while there is no open socket, so audio is simply not
+    // forwarded until the new session is ready; _resumeVoice() re-announces it.
+    if (_voice.active || _voice.starting || _voice.wantActive) {
+      _voice.paused = true;
+      if (_voice.active) sys('Connection lost — voice will resume when reconnected.');
+    }
     if (e.code === 4001 || e.code === 4003) {
       setLink('expired');
       sys('Session expired — renewing…');
@@ -946,9 +956,74 @@ if (inp) inp.addEventListener('keydown', e => {
 // frames instead of growing a queue without limit.
 const micBtn = document.getElementById('mic-btn');
 const _voice = {
-  active: false, starting: false, ctx: null, stream: null,
-  node: null, src: null, sink: null, dropped: 0,
+  // wantActive is the user's intent. It survives socket drops and tab hiding;
+  // only an explicit stop, unload, permission denial or a browser that really
+  // suspends the microphone clears it.
+  wantActive: false, active: false, starting: false, paused: false,
+  ctx: null, stream: null, node: null, src: null, sink: null,
+  dropped: 0, suspendTimer: null,
 };
+
+/* Give the OS/headset a real media control for the live microphone. Browsers
+   expose this differently; the try/catch keeps unsupported ones harmless. */
+function _initMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    if (typeof MediaMetadata === 'function') {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: 'S.A.N.T.O voice', artist: 'Listening on this device',
+        album: 'Remote control',
+      });
+    }
+    navigator.mediaSession.setActionHandler('stop', () => {
+      _stopVoice('Voice stopped from the device controls.');
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      _stopVoice('Voice stopped from the device controls.');
+    });
+  } catch (_) { /* not all browsers implement these actions */ }
+}
+function _mediaPlaying(on) {
+  if (!('mediaSession' in navigator)) return;
+  try { navigator.mediaSession.playbackState = on ? 'playing' : 'paused'; }
+  catch (_) {}
+}
+_initMediaSession();
+
+/* A hidden tab or a locked phone can make the browser suspend the AudioContext.
+   Give it a short grace period to come back on its own before tearing down the
+   mic — an immediate stop would kill background capture on browsers that do
+   allow it. Never touch a context we intentionally closed. */
+function _recoverSuspendedAudio(ctx) {
+  if (!ctx || !_voice.wantActive || _voice.ctx !== ctx) return;
+  clearTimeout(_voice.suspendTimer);
+  _voice.suspendTimer = setTimeout(async () => {
+    if (!_voice.wantActive || _voice.ctx !== ctx) return;
+    try { await ctx.resume(); } catch (_) {}
+    if (ctx.state === 'running' || !_voice.wantActive || _voice.ctx !== ctx) return;
+    try { await ctx.resume(); } catch (_) {}
+    if (ctx.state !== 'running' && _voice.wantActive && _voice.ctx === ctx) {
+      _stopVoice('Voice stopped — the browser suspended the microphone. Tap 🎤 to restart.');
+    }
+  }, 500);
+}
+
+/* Re-arm a live/intended mic after a reconnect or a return to the foreground.
+   Only speaks when something actually had to be resumed, so normal tab
+   switches do not fill the log with noise. */
+function _resumeVoice(reason) {
+  if (!_voice.wantActive) return;
+  if (_voice.active || _voice.starting) {
+    if (_voice.paused) {
+      _voice.paused = false;
+      _sendMicState(true);
+      if (reason) sys(reason);
+    }
+    return;
+  }
+  if (reason) sys(reason);
+  doMic({ resume: true });
+}
 
 function _micIdle() {
   if (!micBtn) return;
@@ -1028,8 +1103,13 @@ function _showVoiceSetup(reason) {
   feed.scrollTop = feed.scrollHeight;
 }
 
-async function doMic() {
-  if (_voice.active || _voice.starting) { _stopVoice('Voice stopped.'); return; }
+async function doMic(opts = {}) {
+  const resume = !!opts.resume;
+  if (!resume && (_voice.active || _voice.starting)) { _stopVoice('Voice stopped.'); return; }
+  if (resume && (_voice.active || _voice.starting)) return;
+  // Intent is set before awaiting getUserMedia so a drop/background event
+  // during the permission prompt does not silently discard the request.
+  _voice.wantActive = true;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     _showVoiceSetup('This browser will not grant a microphone here.');
     return;
@@ -1049,6 +1129,7 @@ async function doMic() {
     if (ctx.state === 'suspended') await ctx.resume();
   } catch (e) {
     _voice.starting = false;
+    _voice.wantActive = false;      // permission denied — do not retry forever
     if (stream) stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
     sys(e && e.name === 'NotAllowedError'
       ? 'Microphone denied — allow it in the browser site settings.'
@@ -1059,11 +1140,22 @@ async function doMic() {
     try { ctx.close(); } catch (_) {}
     stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
     _voice.starting = false;
-    sys('Connection changed while starting voice — try again.');
+    // Keep wantActive: the reconnect handler will retry the capture for us.
+    sys('Connection changed while starting voice — retrying when connected.');
     return;
   }
 
   _voice.ctx = ctx; _voice.stream = stream;
+  _voice.paused = false;
+  ctx.addEventListener?.('statechange', () => {
+    if (_voice.ctx === ctx && ctx.state === 'suspended') _recoverSuspendedAudio(ctx);
+  });
+  stream.getTracks().forEach(t => {
+    t.addEventListener?.('mute', () => {
+      if (_voice.wantActive && _voice.ctx === ctx) _recoverSuspendedAudio(ctx);
+    });
+    t.addEventListener?.('unmute', () => { clearTimeout(_voice.suspendTimer); });
+  });
   _voice.dropped = 0;
   _micPbuf = []; _micPlen = 0;
   const rate = ctx.sampleRate;
@@ -1093,7 +1185,9 @@ async function doMic() {
   _voice.active = true;
   stream.getTracks().forEach(t => {
     t.addEventListener('ended', () => {
-      if (_voice.active) _stopVoice('Microphone ended.');
+      if (_voice.wantActive) {
+        _stopVoice('Voice stopped — the browser released the microphone. Tap 🎤 to restart.');
+      }
     }, { once: true });
   });
   if (micBtn) {
@@ -1104,15 +1198,22 @@ async function doMic() {
   }
   sys('Voice live — speak now. Tap ⏹ when done.');
   toast('🎤 Live');
+  _mediaPlaying(true);
   _sendMicState(true);
 }
 
-/* Every exit path goes here: stop button, permission denial, socket drop,
-   app switch, lock, page unload and a track that ends by itself. */
-function _stopVoice(reason) {
+/* Every real exit path goes here: stop button, permission denial, unload or a
+   track the browser ended. A socket drop or a tab hide is NOT an exit path —
+   those preserve wantActive so the mic can resume by itself. */
+function _stopVoice(reason, opts = {}) {
+  const clearIntent = opts.clearIntent !== false;
   const wasActive = _voice.active || _voice.starting;
+  clearTimeout(_voice.suspendTimer);
+  _voice.suspendTimer = null;
+  if (clearIntent) _voice.wantActive = false;
   _voice.active = false;
   _voice.starting = false;
+  _voice.paused = false;
   _micPbuf = []; _micPlen = 0;
   if (wasActive) _sendMicState(false);
   if (_voice.node)  { try { _voice.node.disconnect(); } catch (_) {} _voice.node = null; }
@@ -1125,19 +1226,28 @@ function _stopVoice(reason) {
   }
   _voice.dropped = 0;
   _micIdle();
+  _mediaPlaying(false);
   if (reason && wasActive) sys(reason);
 }
+// Navigating away really does end capture; keep intent out of the next page.
 window.addEventListener('pagehide', () => _stopVoice());
 window.addEventListener('beforeunload', () => _stopVoice());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
-    _stopVoice('Voice stopped — app went into the background.');
-  } else {
-    _syncViewport();
-    // A backgrounded tab may have missed a PWA update or a server restart.
-    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration()
-      .then(reg => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
-    if (!sock || sock.readyState > 1) connect();
+    // Best effort: keep capturing while the browser permits it. Browsers that
+    // suspend background audio will fire statechange/mute; the grace period in
+    // _recoverSuspendedAudio() stops the mic only after a real suspension.
+    if (_voice.active) sys('Voice continues in the background where this browser allows it.');
+    return;
+  }
+  _syncViewport();
+  // A backgrounded tab may have missed a PWA update or a server restart.
+  if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration()
+    .then(reg => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
+  if (_voice.wantActive) {
+    _resumeVoice('Voice resumed when the app returned.');
+  } else if (!sock || sock.readyState > 1) {
+    connect();
   }
 });
 

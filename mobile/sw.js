@@ -8,7 +8,7 @@
  * A new shell version replaces the old cache on activate. The client listens
  * for `updatefound`, shows an "Apply update" notice, and posts SKIP_WAITING.
  */
-const CACHE = 'santo-shell-v4';
+const CACHE = 'santo-shell-v5';
 const SHELL = [
   '/',
   '/login',

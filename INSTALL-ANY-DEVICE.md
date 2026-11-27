@@ -91,9 +91,10 @@ The phone is a real voice endpoint, not just a text dashboard:
   backoff, a heartbeat and automatic token renewal from the remembered device
   token. It distinguishes *Connecting*, *Reconnecting*, *Offline*, *Computer
   unreachable* and *Session expired* in text, not just colour. An unreachable
-  computer shows a **Retry** action; a socket that drops mid-voice stops the
-  microphone cleanly. Connection tickets are short-lived and one-time, so the
-  bearer token is not placed in the WebSocket URL.
+  computer shows a **Retry** action; a socket that drops mid-voice does **not**
+  stop the microphone — the capture is held and re-announced to the new session
+  automatically. Connection tickets are short-lived and one-time, so the bearer
+  token is not placed in the WebSocket URL.
 - **Failures are recoverable.** A command whose send fails keeps its text,
   shows a reason and a **Retry** button, and is never silently queued while
   offline. Uploads show progress, timeout, failure and **Cancel**; downloads
@@ -110,10 +111,14 @@ The phone is a real voice endpoint, not just a text dashboard:
   version, audio format and feature flags with no secrets, so a future native
   client can use the same `/api/*` and `/ws/*` endpoints instead of inventing a
   new protocol.
-- **Background audio has limits.** Switching apps, locking the phone or hiding
-  the tab stops the microphone and releases the track with a visible message.
-  Browsers may suspend background capture at any time; a native app would be a
-  separate project if reliable background recording is required.
+- **Background audio is best-effort.** The microphone follows your intent, so
+  switching apps, locking the phone or hiding the tab keeps recording **where
+  the browser allows it**, and the mic resumes when you return. OS media and
+  headset controls can stop it. When a browser genuinely suspends the capture,
+  the app gives it a brief chance to recover and then stops with a visible
+  message instead of pretending it is still listening. Android Chrome and iOS
+  Safari differ here; guaranteeing background recording needs a native app with
+  a foreground service, which is a separate project.
 - **Responsive and accessible.** The shell fits compact phones, tablets, desktop
   and short landscape, respects notches and the on-screen keyboard, supports
   browser text enlargement and reduced motion, and gives buttons accessible
@@ -122,7 +127,7 @@ The phone is a real voice endpoint, not just a text dashboard:
 
 ## 4. Updating
 
-The interface version is cached under `santo-shell-v4` in `mobile/sw.js`.
+The interface version is cached under `santo-shell-v5` in `mobile/sw.js`.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.
@@ -156,7 +161,8 @@ The browser-side suite lives outside the repo at
 `E:\FlutterTemp\opencode\test_pwa_browser.py`; it drives a real dashboard in
 Chromium across compact phone, phone, tablet, desktop and short landscape, and
 covers pairing, WAKE visibility, command retry, reconnects, offline state,
-confirmations, uploads, service worker, mic denial and the encryption notice.
+confirmations, uploads, service worker, mic denial, mic survival across a
+socket drop and a hidden tab, explicit stop, and the encryption notice.
 `test_phone_ws.py` covers the versioned protocol, tickets and revocation, and
 `test_device_persistence.py` covers restart/renewal. Real Android Chrome and
 iOS Safari QA — keyboard open, denied permissions, poor network and
