@@ -3,9 +3,9 @@
    so no CORS exception is needed. JSON messages are versioned envelopes from
    dashboard/protocol.py; binary frames are PCM16 mono 16 kHz audio.
 
-   The unified /ws/phone socket carries commands, status, logs, file events and
-   assistant speech. /ws and /ws/phone-audio remain on the server for older
-   installs, but this client does not need them. */
+   There is ONE socket: /ws/phone. It carries commands/events as JSON and audio
+   in both directions. The microphone is a track on that socket, never a second
+   connection. /ws and /ws/phone-audio remain server-side for older installs. */
 'use strict';
 
 // ── Session and device identity ─────────────────────────────────────────────
@@ -23,7 +23,15 @@ if (!_deviceId) {
 }
 if (!_authToken) location.replace('/login');
 
+const _localHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const _secureOrigin = window.isSecureContext === true || _localHost;
+// Unencrypted commands are refused by default on a remote HTTP page. A user
+// can explicitly opt in for the current page only — nothing is persisted.
+let _allowInsecure = false;
+function _commandsAllowed() { return _secureOrigin || _allowInsecure; }
+
 function _authHeader() { return { 'Authorization': `Bearer ${_authToken}` }; }
+function _noStore() { return { 'Cache-Control': 'no-store' }; }
 
 let _refreshing = null;
 async function _refreshSession() {
@@ -33,16 +41,19 @@ async function _refreshSession() {
       try {
         const r = await fetch('/api/device-login', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: Object.assign({ 'Content-Type': 'application/json' }, _noStore()),
           body: JSON.stringify({ device_token: _deviceToken }),
         });
         if (!r.ok) return false;
         const d = await r.json();
+        if (!d.ok || !d.token) return false;
         _authToken  = d.token;
-        _sessionKey = d.key;
+        _sessionKey = d.key || _sessionKey;
         sessionStorage.setItem('santo_token', _authToken);
         sessionStorage.setItem('santo_key', _sessionKey);
         await _initCrypto(_sessionKey);
+        // A renewed pairing key may fix encryption; repaint badge and notice.
+        if (typeof _paintEncryptionNotice === 'function') _paintEncryptionNotice();
         return true;
       } catch (_) { return false; }
     })().finally(() => { _refreshing = null; });
@@ -51,7 +62,7 @@ async function _refreshSession() {
 }
 
 async function _authFetch(url, opts = {}) {
-  opts.headers = Object.assign({}, opts.headers, _authHeader());
+  opts.headers = Object.assign({}, _noStore(), opts.headers, _authHeader());
   let r = await fetch(url, opts);
   if (r.status === 401 && await _refreshSession()) {
     opts.headers = Object.assign({}, opts.headers, _authHeader());
@@ -63,13 +74,13 @@ async function _authFetch(url, opts = {}) {
 // ── AES-256-GCM encryption (Web Crypto) ─────────────────────────────────────
 // PBKDF2 at 200k rounds turns an eight-character pairing key into a real key.
 // crypto.subtle only exists in a secure context; when it is absent the badge
-// says NO ENC and commands fall back to plaintext on the local network.
+// says NO ENC and commands are blocked until the user opts in explicitly.
 const _AES_SALT   = 'SANTO-DASHBOARD-v1';
 const _KDF_ROUNDS = 200000;
 let _aesKey = null;
 
 async function _initCrypto(key) {
-  if (!window.crypto || !crypto.subtle) return false;
+  if (!key || !window.crypto || !crypto.subtle) return false;
   try {
     const enc  = new TextEncoder();
     const base = await crypto.subtle.importKey(
@@ -85,8 +96,7 @@ async function _initCrypto(key) {
 async function _encrypt(plaintext) {
   if (!_aesKey) return null;
   try {
-    // Fresh 12-byte nonce per message: reusing one breaks GCM.
-    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const nonce = crypto.getRandomValues(new Uint8Array(12)); // never reused
     const ct    = new Uint8Array(await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv: nonce },
       _aesKey, new TextEncoder().encode(plaintext)));
@@ -99,119 +109,228 @@ async function _encrypt(plaintext) {
   } catch (_) { return null; }
 }
 
-const encBadge = document.getElementById('enc');
-(async () => {
-  const ok = _sessionKey ? await _initCrypto(_sessionKey) : false;
-  encBadge.className = 'enc-badge ' + (ok ? 'on' : 'off');
-  encBadge.textContent = ok ? 'AES-GCM' : 'NO ENC';
-  if (!ok) {
-    sys('Commands are unencrypted — use HTTPS for AES-GCM.');
-  }
-})();
-
-// ── Chat rendering ──────────────────────────────────────────────────────────
+// ── Layout primitives ───────────────────────────────────────────────────────
 const feed  = document.getElementById('feed');
 const pill  = document.getElementById('pill');
 const stTxt = document.getElementById('st');
 const wake  = document.getElementById('wake');
+const inp   = document.getElementById('inp');
+const sendBtn = document.getElementById('send-btn');
 
-function setStatus(s) {
-  const labels = {
-    active: 'Active', sleeping: 'Sleeping', connecting: 'Connecting',
-    reconnecting: 'Reconnecting', offline: 'Offline',
-  };
-  const on = s === 'active';
-  pill.className = 'pill' + (on ? ' on' : '');
-  stTxt.textContent = labels[s] || s;
-  if (s === 'sleeping' || s === 'active') wake.classList.toggle('show', !on);
+/* Browser chrome and the on-screen keyboard change the *visual* viewport on
+   mobile without changing window.innerHeight. One CSS variable drives the
+   shell height so the footer — input and send button — stays above the
+   keyboard instead of being pushed off the bottom. */
+const _vv = window.visualViewport || null;
+function _syncViewport() {
+  const h = _vv ? Math.min(_vv.height, window.innerHeight || _vv.height) : window.innerHeight;
+  if (h > 0) document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
+}
+_syncViewport();
+if (_vv) {
+  _vv.addEventListener('resize', _syncViewport, { passive: true });
+  _vv.addEventListener('scroll', _syncViewport, { passive: true });
+}
+window.addEventListener('resize', _syncViewport, { passive: true });
+window.addEventListener('orientationchange', () => setTimeout(_syncViewport, 120));
+if (window.ResizeObserver && inp) {
+  new ResizeObserver(() => _syncViewport()).observe(inp);
 }
 
+// ── Chat rendering ──────────────────────────────────────────────────────────
+// `linkState` is the socket's condition; `remoteState` is what the desktop
+// says it is doing. Both are shown in text, not only by a colour.
+const _linkLabels = {
+  active: 'Connected', connecting: 'Connecting', reconnecting: 'Reconnecting',
+  offline: 'Offline', expired: 'Session expired',
+  server_unavailable: 'Computer unreachable',
+};
+const _remoteLabels = { active: 'Active', sleeping: 'Sleeping', offline: 'Offline' };
+let _linkState = 'connecting';
+let _remoteState = 'active';
+
+function _paintStatus() {
+  const bad = ['offline', 'reconnecting', 'expired', 'server_unavailable'].includes(_linkState);
+  const live = _linkState === 'active';
+  const text = live ? (_remoteLabels[_remoteState] || _remoteState)
+                    : (_linkLabels[_linkState] || _linkState);
+  pill.className = 'pill' + (live && _remoteState === 'active' ? ' on' : bad ? ' warn' : '');
+  pill.setAttribute('aria-label', 'Connection status: ' + text);
+  if (stTxt) stTxt.textContent = text;
+  if (wake) wake.classList.toggle('show', live && _remoteState !== 'active');
+}
+function setLink(s) { _linkState = s; _paintStatus(); }
+function setStatus(s) {
+  if (['connecting', 'reconnecting', 'offline'].includes(s)) setLink(s);
+  else {
+    _remoteState = s;
+    if (s === 'active' || s === 'sleeping') setLink('active');
+    else _paintStatus();
+  }
+}
+_paintStatus();
+
+function _trimFeed() {
+  while (feed.children.length > 300) feed.removeChild(feed.firstChild);
+}
 function append(speaker, text) {
   const d = document.createElement('div');
-  if (speaker === 'santo') {
-    d.className = 'msg msg-j';
-    d.innerHTML = `<div class="lbl">Santo</div>${esc(text)}`;
-  } else {
-    d.className = 'msg msg-u';
-    d.innerHTML = `<div class="lbl">You</div>${esc(text)}`;
-  }
+  d.className = 'msg ' + (speaker === 'santo' ? 'msg-j' : 'msg-u');
+  const lbl = document.createElement('div');
+  lbl.className = 'lbl';
+  lbl.textContent = speaker === 'santo' ? 'Santo' : 'You';
+  d.appendChild(lbl);
+  const body = document.createElement('div');
+  body.textContent = String(text);
+  d.appendChild(body);
   feed.appendChild(d);
-  while (feed.children.length > 300) feed.removeChild(feed.firstChild);
+  _trimFeed();
   feed.scrollTop = feed.scrollHeight;
+  return d;
 }
-
 function sys(text) {
   const d = document.createElement('div');
   d.className = 'msg msg-sys'; d.textContent = text;
   feed.appendChild(d);
-  while (feed.children.length > 300) feed.removeChild(feed.firstChild);
+  _trimFeed();
   feed.scrollTop = feed.scrollHeight;
+  return d;
 }
-
 function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
     .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
-
 let _toastTimer;
 function toast(msg) {
   const t = document.getElementById('toast');
+  if (!t) return;
   t.textContent = msg; t.classList.add('show');
   clearTimeout(_toastTimer);
   _toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
 }
 
+// A persistent, actionable message used for insecure origins, unreachable
+// servers, pending PWA updates and mic setup. Text carries the state — colour
+// is never the only signal.
+function notice(title, text, actionLabel, action) {
+  const d = document.createElement('div');
+  d.className = 'notice';
+  const h = document.createElement('strong');
+  h.textContent = title;
+  const p = document.createElement('div');
+  p.textContent = text;
+  d.append(h, p);
+  if (actionLabel) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = actionLabel;
+    b.onclick = () => { try { action(); } catch (_) {} };
+    d.appendChild(b);
+  }
+  feed.appendChild(d);
+  feed.scrollTop = feed.scrollHeight;
+  return d;
+}
+
 // ── Assistant audio playback ────────────────────────────────────────────────
-// The desktop plays on its own speakers too; this is the phone's copy. Audio
-// frames arrive as binary messages on /ws/phone. A browser will not start an
-// AudioContext without a gesture, so the first tap unlocks it and any frames
-// received before that are buffered briefly.
+// Binary frames arrive on /ws/phone. Frames are scheduled against the audio
+// clock rather than fired immediately, so jitter does not make speech choppy.
+// A bounded queue and a hard time limit stop a slow connection from building
+// an ever-growing backlog or a permanent delay.
 let _audioMeta = { sample_rate: 16000, channels: 1, sample_width: 2, codec: 'pcm16' };
 let _playCtx = null;
-let _playQueue = [];
+let _playQueue = [];               // frames waiting for a running AudioContext
+let _scheduled = [];               // { src, until } already on the timeline
+let _nextPlayTime = 0;
 let _muted = localStorage.getItem('santo_muted') === '1';
+const AUDIO_MAX_BACKLOG_S = 0.9;
 
 function _ensurePlayCtx() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   if (!_playCtx) {
     try { _playCtx = new AC(); } catch (_) { return null; }
+    _playCtx.addEventListener?.('statechange', () => {
+      if (_playCtx && _playCtx.state === 'running') _flushAudio();
+    });
   }
   if (_playCtx.state === 'suspended') _playCtx.resume().catch(() => {});
   return _playCtx;
 }
 
-function _playBuffer(ctx, data) {
+function _resample(pcm, srcRate, dstRate) {
+  if (srcRate === dstRate) {
+    const out = new Float32Array(pcm.length);
+    for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32768;
+    return out;
+  }
+  const out = new Float32Array(Math.max(1, Math.round(pcm.length * dstRate / srcRate)));
+  for (let i = 0; i < out.length; i++) {
+    const idx = Math.min(pcm.length - 1, Math.floor(i * srcRate / dstRate));
+    out[i] = pcm[idx] / 32768;
+  }
+  return out;
+}
+
+function _dropScheduled(ctx) {
+  // Stop sources queued far into the future; already-playing audio is left
+  // alone so a recovery does not click mid-word.
+  const now = ctx.currentTime;
+  for (const item of _scheduled) {
+    if (item.until > now + 0.08) {
+      try { item.src.stop(); } catch (_) {}
+    }
+  }
+  _scheduled = _scheduled.filter(item => item.until <= now + 0.08);
+  _nextPlayTime = now + 0.03;
+}
+
+function _schedule(ctx, data) {
   if (!data.length) return;
+  const dur = data.length / ctx.sampleRate;
+  const now = ctx.currentTime;
+  if (_nextPlayTime < now) _nextPlayTime = now + 0.02;
+  if (_nextPlayTime - now > AUDIO_MAX_BACKLOG_S) {
+    _dropScheduled(ctx);
+    sys('Audio was behind — skipping old speech.');
+  }
   const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
   buf.copyToChannel(data, 0);
   const src = ctx.createBufferSource();
-  src.buffer = buf; src.connect(ctx.destination); src.start();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  src.start(_nextPlayTime);
+  _scheduled.push({ src, until: _nextPlayTime + dur });
+  _nextPlayTime += dur;
+  src.onended = () => {
+    _scheduled = _scheduled.filter(item => item.src !== src);
+  };
 }
 
 function _flushAudio() {
   const ctx = _playCtx;
   if (!ctx || ctx.state !== 'running') return;
-  while (_playQueue.length) _playBuffer(ctx, _playQueue.shift());
+  const frames = _playQueue;
+  _playQueue = [];
+  for (const frame of frames) _schedule(ctx, frame);
 }
 
 function playAssistantAudio(buf) {
   if (_muted || !buf || buf.byteLength < 2) return;
   const ctx = _ensurePlayCtx();
   if (!ctx) return;
-  const pcm  = new Int16Array(buf);
-  const rate = _audioMeta.sample_rate || 16000;
-  const out  = new Float32Array(Math.max(1, Math.round(pcm.length * ctx.sampleRate / rate)));
-  for (let i = 0; i < out.length; i++) {
-    const idx = Math.min(pcm.length - 1, Math.floor(i * rate / ctx.sampleRate));
-    out[i] = pcm[idx] / 32768;
-  }
+  const pcm = new Int16Array(buf);
+  const rate = Number(_audioMeta.sample_rate) || 16000;
+  const out = _resample(pcm, rate, ctx.sampleRate);
   if (ctx.state !== 'running') {
     _playQueue.push(out);
-    if (_playQueue.length > 60) _playQueue.shift();
+    // Keep at most ~1 second buffered before the first user gesture.
+    let queued = _playQueue.reduce((n, f) => n + f.length, 0) / ctx.sampleRate;
+    while (queued > 1 && _playQueue.length > 1) {
+      queued -= _playQueue.shift().length / ctx.sampleRate;
+    }
     return;
   }
-  _playBuffer(ctx, out);
+  _schedule(ctx, out);
 }
 
 ['pointerdown', 'keydown', 'touchend'].forEach(ev =>
@@ -222,29 +341,25 @@ function _paintMute() {
   const b = document.getElementById('spk-btn');
   if (!b) return;
   b.textContent = _muted ? '🔇' : '🔊';
-  b.title = _muted ? 'Unmute assistant voice' : 'Mute assistant voice';
+  b.title = _muted ? 'Unmute assistant voice on this phone' : 'Mute assistant voice on this phone';
+  b.setAttribute('aria-label', b.title);
+  b.setAttribute('aria-pressed', String(_muted));
   b.classList.toggle('recording', _muted);
 }
-
 function toggleMute() {
   _muted = !_muted;
   localStorage.setItem('santo_muted', _muted ? '1' : '0');
   _paintMute();
-  if (_muted) _playQueue = [];
-  if (sock && sock.readyState === 1) {
-    sock.send(JSON.stringify({
-      v: 1, type: 'control', device_id: _deviceId,
-      action: _muted ? 'mute' : 'unmute',
-    }));
+  if (_muted) {
+    _playQueue = [];
+    if (_playCtx) _dropScheduled(_playCtx);
   }
+  _sendControl(_muted ? 'mute' : 'unmute');
   toast(_muted ? 'Assistant voice muted on this device' : 'Assistant voice on');
 }
 _paintMute();
 
 // ── Irreversible-action confirmation (mirrors the desktop HUD) ──────────────
-// Shutdown, restart and Wi-Fi toggles still show a banner on the PC. The phone
-// gets the same prompt so someone controlling the machine from the couch is not
-// forced to walk over to the desktop to finish the action.
 let _confirmEl = null;
 let _confirmKey = '';
 let _confirmTimer = null;
@@ -256,94 +371,159 @@ function _dismissConfirm() {
   _confirmEl = null;
   _confirmKey = '';
 }
-
 function _answerConfirm(accepted) {
   const key = _confirmKey;
   if (!key) return;
   if (sock && sock.readyState === 1) {
     sock.send(JSON.stringify({ v: 1, type: 'confirm_response', key, accepted }));
+  } else {
+    sys('Connection lost — that confirmation could not be sent.');
   }
   _dismissConfirm();
 }
-
 function _showConfirm(m) {
   _dismissConfirm();
   const key = m.key || '';
   _confirmKey = key;
   const card = document.createElement('div');
   card.className = 'confirm-card';
-  card.innerHTML =
-    `<div class="confirm-title">⚠️ ${esc(m.title || 'Confirm action')}</div>` +
-    `<div class="confirm-detail">${esc(m.detail || '')}</div>`;
+  card.setAttribute('role', 'alertdialog');
+  card.setAttribute('aria-label', m.title || 'Confirm action');
+  const title = document.createElement('div');
+  title.className = 'confirm-title';
+  title.textContent = '⚠️ ' + (m.title || 'Confirm action');
+  const detail = document.createElement('div');
+  detail.className = 'confirm-detail';
+  detail.textContent = m.detail || '';
   const row = document.createElement('div');
   row.className = 'confirm-row';
   const no = document.createElement('button');
-  no.className = 'confirm-btn';
-  no.textContent = 'CANCEL';
+  no.className = 'confirm-btn'; no.type = 'button'; no.textContent = 'CANCEL';
   no.onclick = () => _answerConfirm(false);
   const yes = document.createElement('button');
-  yes.className = 'confirm-btn confirm-yes';
-  yes.textContent = 'CONFIRM';
+  yes.className = 'confirm-btn confirm-yes'; yes.type = 'button'; yes.textContent = 'CONFIRM';
   yes.onclick = () => _answerConfirm(true);
   row.append(no, yes);
-  card.appendChild(row);
+  card.append(title, detail, row);
   feed.appendChild(card);
   feed.scrollTop = feed.scrollHeight;
   _confirmEl = card;
+  yes.focus({ preventScroll: true });
   const secs = Math.max(10, Number(m.timeout) || 90);
   _confirmTimer = setTimeout(() => {
-    if (_confirmKey === key) _dismissConfirm();
+    if (_confirmKey === key) { _dismissConfirm(); sys('Confirmation timed out.'); }
   }, secs * 1000);
 }
 
-// ── Unified socket: reconnect, heartbeat, protocol events ───────────────────
+// ── Unified socket: tickets, reconnect, heartbeat, protocol events ──────────
 let sock = null;
 let _retryTimer = null;
 let _retryDelay = 1000;
+let _connectFails = 0;
+let _connecting = false;
+let _lastPong = Date.now();
+let _unreachableNotice = null;
 
-function _socketUrl() {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${proto}://${location.host}/ws/phone?token=${encodeURIComponent(_authToken)}`
-       + `&device_id=${encodeURIComponent(_deviceId)}`;
+function _sendControl(action) {
+  if (sock && sock.readyState === 1) {
+    sock.send(JSON.stringify({ v: 1, type: 'control', device_id: _deviceId, action }));
+    return true;
+  }
+  return false;
 }
 
-function connect() {
-  if (sock && (sock.readyState === 0 || sock.readyState === 1)) return;
-  clearTimeout(_retryTimer);
-  setStatus(navigator.onLine ? 'connecting' : 'offline');
-  sock = new WebSocket(_socketUrl());
-  sock.binaryType = 'arraybuffer';
+/* A short-lived, one-time ticket keeps the bearer token out of the WebSocket
+   URL. Older servers have no /api/ws-ticket route, so a failed request falls
+   back to the token query parameter and those installs keep working. */
+async function _wsTicket() {
+  try {
+    const r = await _authFetch('/api/ws-ticket', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    if (!r.ok) return '';
+    const d = await r.json();
+    return d.ticket || '';
+  } catch (_) { return ''; }
+}
+function _socketUrl(ticket) {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const auth = ticket
+    ? `ticket=${encodeURIComponent(ticket)}`
+    : `token=${encodeURIComponent(_authToken)}`;
+  return `${proto}://${location.host}/ws/phone?${auth}&device_id=${encodeURIComponent(_deviceId)}`;
+}
 
-  sock.onopen = () => {
+async function connect() {
+  if (_connecting || (sock && (sock.readyState === 0 || sock.readyState === 1))) return;
+  _connecting = true;
+  clearTimeout(_retryTimer);
+  setLink(navigator.onLine === false ? 'offline' : 'connecting');
+  const ticket = await _wsTicket();
+  if (sock && (sock.readyState === 0 || sock.readyState === 1)) { _connecting = false; return; }
+  let ws;
+  try { ws = new WebSocket(_socketUrl(ticket)); }
+  catch (_) { _connecting = false; _scheduleReconnect(); return; }
+  sock = ws;
+  ws.binaryType = 'arraybuffer';
+
+  ws.onopen = () => {
+    _connecting = false;
+    _connectFails = 0;
     _retryDelay = 1000;
-    setStatus('active');
+    _lastPong = Date.now();
+    if (_unreachableNotice) { _unreachableNotice.remove(); _unreachableNotice = null; }
+    setLink('active');
     sys('Remote session active.');
-    sock.send(JSON.stringify({
+    ws.send(JSON.stringify({
       v: 1, type: 'hello', device_id: _deviceId,
       device_name: navigator.userAgent.includes('Android') ? 'Android' : 'Remote',
     }));
     toast('Connected to S.A.N.T.O');
   };
 
-  sock.onclose = (e) => {
+  ws.onclose = (e) => {
+    if (sock !== ws) return;
     sock = null;
-    _dismissConfirm();   // an unanswered prompt cannot be answered on a dead socket
-    if (e.code === 4001) {
+    _connecting = false;
+    _dismissConfirm();
+    _stopVoice('Voice stopped — connection dropped.');
+    if (e.code === 4001 || e.code === 4003) {
+      setLink('expired');
       sys('Session expired — renewing…');
       _refreshSession().then(ok => {
-        if (!ok) { location.replace('/login'); return; }
+        if (!ok) {
+          sys('Session could not be renewed. Pair again.');
+          location.replace('/login');
+          return;
+        }
         connect();
       });
       return;
     }
-    setStatus(navigator.onLine ? 'reconnecting' : 'offline');
-    sys('Connection lost — retrying in a moment…');
-    _retryTimer = setTimeout(connect, _retryDelay);
-    _retryDelay = Math.min(Math.round(_retryDelay * 1.6), 30000);
+    if (navigator.onLine === false) {
+      setLink('offline');
+      sys('Device offline. Commands will fail until the network returns.');
+    } else {
+      _connectFails += 1;
+      if (_connectFails >= 3) {
+        setLink('server_unavailable');
+        if (!_unreachableNotice) {
+          _unreachableNotice = notice(
+            'Computer not reachable',
+            'S.A.N.T.O may be asleep or closed. Start it on the computer, then retry.',
+            'RETRY', () => { _connectFails = 0; connect(); });
+        }
+      } else {
+        setLink('reconnecting');
+        sys('Connection lost — retrying in a moment…');
+      }
+    }
+    _scheduleReconnect();
   };
 
-  sock.onerror = () => { if (sock) { try { sock.close(); } catch (_) {} } };
-  sock.onmessage = (e) => {
+  ws.onerror = () => { if (sock === ws && ws.readyState < 2) { try { ws.close(); } catch (_) {} } };
+
+  ws.onmessage = (e) => {
     if (typeof e.data !== 'string') { playAssistantAudio(e.data); return; }
     let m;
     try { m = JSON.parse(e.data); } catch (_) { return; }
@@ -352,6 +532,7 @@ function connect() {
       case 'status':         setStatus(m.state); break;
       case 'wake':           sys('Wake word detected — connecting…'); break;
       case 'sys':            sys(m.text); break;
+      case 'pong':           _lastPong = Date.now(); break;
       case 'file_received':  if (m.device_id !== _deviceId) _onFileReceived(m); break;
       case 'audio_format':   _audioMeta = m; break;
       case 'hello':
@@ -370,25 +551,101 @@ function connect() {
   };
 }
 
+function _scheduleReconnect() {
+  clearTimeout(_retryTimer);
+  _retryTimer = setTimeout(connect, _retryDelay);
+  _retryDelay = Math.min(Math.round(_retryDelay * 1.6), 30000);
+}
+
 setInterval(() => {
-  if (sock && sock.readyState === 1) {
-    sock.send(JSON.stringify({ v: 1, type: 'ping', device_id: _deviceId }));
+  if (!sock || sock.readyState !== 1) return;
+  if (Date.now() - _lastPong > 90000) {
+    sys('No heartbeat from the computer — reconnecting.');
+    try { sock.close(); } catch (_) {}
+    return;
   }
+  try { sock.send(JSON.stringify({ v: 1, type: 'ping', device_id: _deviceId })); }
+  catch (_) { try { sock.close(); } catch (_2) {} }
 }, 25000);
 
 window.addEventListener('online', () => {
   sys('Network back — reconnecting…');
-  if (!sock || sock.readyState > 1) connect();
+  _connectFails = 0;
+  if (!sock || sock.readyState > 1 || _linkState === 'offline') {
+    clearTimeout(_retryTimer);
+    _retryDelay = 1000;
+    connect();
+  }
 });
 window.addEventListener('offline', () => {
-  setStatus('offline');
+  setLink('offline');
   sys('Device offline. Commands will fail until the network returns.');
+  // A browser can leave the WebSocket technically open while the network is
+  // down. Close it so the online event actually starts a fresh session.
+  if (sock && sock.readyState < 2) {
+    try { sock.close(); } catch (_) {}
+  }
 });
 
-// Identify the desktop protocol/audio contract without exposing any secret.
-fetch('/api/discovery').then(r => r.json()).then(d => {
-  if (d && d.audio && d.audio.sample_rate) _audioMeta = d.audio;
-}).catch(() => {});
+// Discovery publishes protocol/audio metadata only — no token, no pairing key.
+fetch('/api/discovery', { headers: _noStore() })
+  .then(r => r.ok ? r.json() : null)
+  .then(d => { if (d && d.audio && d.audio.sample_rate) _audioMeta = d.audio; })
+  .catch(() => {});
+
+let _encNotice = null;
+
+function _dismissEncNotice() {
+  if (_encNotice && _encNotice.parentNode) _encNotice.remove();
+  _encNotice = null;
+}
+
+/* One source of truth for the badge and the warning. Every action removes the
+   old notice and paints the new state, so opting in can never leave a stale
+   "commands are blocked" message on screen. */
+function _paintEncryptionNotice() {
+  _dismissEncNotice();
+  const encrypted = !!_aesKey;
+  const badge = document.getElementById('enc');
+  if (badge) {
+    badge.className = 'enc-badge ' + (encrypted ? 'on' : 'off');
+    badge.textContent = encrypted ? 'AES-GCM' : 'NO ENC';
+    badge.title = encrypted ? 'Commands are encrypted' : 'Commands are not encrypted';
+  }
+  if (_secureOrigin && encrypted) return;
+
+  if (!_secureOrigin && !_allowInsecure) {
+    _encNotice = notice(
+      'Encryption unavailable — commands blocked',
+      'This page is not on HTTPS or localhost. Commands and files stay blocked '
+      + 'until you explicitly allow unencrypted traffic on this network.',
+      'ALLOW UNENCRYPTED',
+      () => {
+        _allowInsecure = true;
+        sys('Unencrypted commands allowed for this page only.');
+        _paintEncryptionNotice();
+      }
+    );
+  } else if (!_secureOrigin && _allowInsecure) {
+    _encNotice = notice(
+      'Unencrypted mode',
+      'You allowed unencrypted commands on this page. Anyone on this network '
+      + 'may be able to read or change them. Use HTTPS for real security.',
+      'GOT IT', () => _dismissEncNotice()
+    );
+  } else {
+    _encNotice = notice(
+      'Encryption unavailable',
+      'The pairing key could not create an encryption key. Pair again from the desktop.',
+      'GOT IT', () => _dismissEncNotice()
+    );
+  }
+}
+
+(async () => {
+  if (_sessionKey) await _initCrypto(_sessionKey);
+  _paintEncryptionNotice();
+})();
 
 connect();
 
@@ -406,7 +663,6 @@ function _fileIcon(name) {
   if (['apk','exe','dmg','deb','rpm','msi'].includes(ext))                              return '⚙️';
   return '📎';
 }
-
 function _fmtSize(bytes) {
   if (bytes < 1024)             return bytes + ' B';
   if (bytes < 1024 * 1024)     return (bytes / 1024).toFixed(1) + ' KB';
@@ -414,8 +670,37 @@ function _fmtSize(bytes) {
   return (bytes / 1024 ** 3).toFixed(2) + ' GB';
 }
 
+// Downloaded bytes go through an authenticated fetch → Blob → object URL.
+// The bearer token is never placed in an href, history entry, or cache.
+async function _download(name, btn) {
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = 'Downloading…';
+  try {
+    const r = await _authFetch('/uploads/' + encodeURIComponent(name));
+    if (!r.ok) throw new Error(String(r.status));
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    btn.textContent = '⬇ Saved';
+  } catch (_) {
+    btn.textContent = 'Download failed — retry';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // ── File upload (phone → computer) ──────────────────────────────────────────
+const _uploads = new Map();
 function _uploadFile(file) {
+  if (!_commandsAllowed()) {
+    sys('File sending is blocked on an insecure page. Use HTTPS or allow unencrypted commands.');
+    return;
+  }
   if (file.size > 500 * 1024 * 1024) {
     sys(`${file.name} is over the 500 MB limit.`);
     return;
@@ -433,13 +718,35 @@ function _uploadFile(file) {
       <div class="fc-bar-wrap"><div class="fc-bar" id="${id}_bar"></div></div>
     </div>
     <div class="fc-status" id="${id}_st">0%</div>`;
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.className = 'fc-cancel';
+  cancel.textContent = 'Cancel';
+  cancel.setAttribute('aria-label', `Cancel upload of ${file.name}`);
+  card.appendChild(cancel);
   feed.appendChild(card);
   feed.scrollTop = feed.scrollHeight;
 
   const xhr = new XMLHttpRequest();
+  _uploads.set(id, xhr);
   xhr.open('POST', '/api/upload');
   xhr.setRequestHeader('Authorization', _authHeader().Authorization);
+  xhr.setRequestHeader('Cache-Control', 'no-store');
   xhr.timeout = 600000;
+
+  function finish() { _uploads.delete(id); cancel.remove(); }
+  function failed(msg) {
+    const bar = document.getElementById(`${id}_bar`);
+    const st  = document.getElementById(`${id}_st`);
+    const lbl = card.querySelector('.fc-lbl');
+    if (bar) bar.style.background = '#f87171';
+    if (st)  { st.textContent = 'ERR'; st.className = 'fc-status err'; }
+    if (lbl) lbl.textContent = msg;
+  }
+  cancel.onclick = () => {
+    try { xhr.abort(); } catch (_) {}
+    failed('Cancelled');
+    finish();
+  };
 
   xhr.upload.onprogress = (e) => {
     if (!e.lengthComputable) return;
@@ -449,21 +756,13 @@ function _uploadFile(file) {
     if (bar) bar.style.width = pct + '%';
     if (st)  st.textContent  = pct + '%';
   };
-
-  function failed(msg) {
-    const bar = document.getElementById(`${id}_bar`);
-    const st  = document.getElementById(`${id}_st`);
-    const lbl = card.querySelector('.fc-lbl');
-    if (bar) bar.style.background = '#f87171';
-    if (st)  { st.textContent = 'ERR'; st.className = 'fc-status err'; }
-    if (lbl) lbl.textContent = msg;
-  }
-
   xhr.onload = () => {
     if (xhr.status === 401) {
       _refreshSession().then(ok => {
-        if (ok) { xhr.open('POST', '/api/upload'); xhr.setRequestHeader('Authorization', _authHeader().Authorization); xhr.send(_uploadBody(file)); }
-        else failed('Session expired');
+        if (!ok) { failed('Session expired — pair again'); finish(); return; }
+        xhr.open('POST', '/api/upload');
+        xhr.setRequestHeader('Authorization', _authHeader().Authorization);
+        xhr.send(_uploadBody(file));
       });
       return;
     }
@@ -474,123 +773,190 @@ function _uploadFile(file) {
     if (xhr.status === 200) {
       let savedName = file.name;
       try { savedName = JSON.parse(xhr.responseText).name || file.name; } catch (_) {}
-      const dlUrl = `/uploads/${encodeURIComponent(savedName)}?token=${encodeURIComponent(_authToken)}`;
       if (bar)  { bar.style.width = '100%'; bar.style.background = 'var(--green)'; }
       if (st)   { st.textContent = '✓'; st.className = 'fc-status done'; }
       if (lbl)  lbl.textContent = 'Sent';
-      if (meta) meta.insertAdjacentHTML('beforeend',
-        `<a class="fc-dl" href="${dlUrl}" download="${esc(savedName)}">⬇ Download back</a>`);
+      if (meta) {
+        const dl = document.createElement('button');
+        dl.type = 'button'; dl.className = 'fc-dl';
+        dl.textContent = '⬇ Download back';
+        dl.setAttribute('aria-label', `Download ${savedName} back`);
+        dl.onclick = () => _download(savedName, dl);
+        meta.appendChild(dl);
+      }
       toast('File sent!');
     } else {
       let errMsg = 'Upload failed';
       try { errMsg = JSON.parse(xhr.responseText).error || errMsg; } catch (_) {}
       failed(errMsg);
     }
+    finish();
   };
-  xhr.onerror = () => failed('Connection error');
-  xhr.ontimeout = () => failed('Upload timed out');
+  xhr.onerror = () => { failed('Connection error — try again'); finish(); };
+  xhr.ontimeout = () => { failed('Upload timed out — try again'); finish(); };
+  xhr.onabort = () => { failed('Cancelled'); finish(); };
 
   xhr.send(_uploadBody(file));
 }
-
 function _uploadBody(file) {
   const fd = new FormData();
   fd.append('file', file);
   return fd;
 }
-
 function _onFileReceived(m) {
-  const dlUrl = `/uploads/${encodeURIComponent(m.name)}?token=${encodeURIComponent(_authToken)}`;
-  const card  = document.createElement('div');
-  card.className = 'msg-file';
+  const card = document.createElement('div');
+  card.className = 'msg-file received';
   card.innerHTML = `
     <div class="fc-icon">${_fileIcon(m.name)}</div>
     <div class="fc-meta">
       <div class="fc-lbl">Received</div>
       <div class="fc-name">${esc(m.name)}</div>
       <div class="fc-size">${_fmtSize(m.size)}</div>
-      <a class="fc-dl" href="${dlUrl}" download="${esc(m.name)}">⬇ Download</a>
     </div>
     <div class="fc-status done">✓</div>`;
+  const dl = document.createElement('button');
+  dl.type = 'button'; dl.className = 'fc-dl';
+  dl.textContent = '⬇ Download';
+  dl.setAttribute('aria-label', `Download ${m.name}`);
+  dl.onclick = () => _download(m.name, dl);
+  card.querySelector('.fc-meta').appendChild(dl);
   feed.appendChild(card);
   feed.scrollTop = feed.scrollHeight;
-  toast('File received on computer!');
+  toast('File received — tap to download');
 }
-
-document.getElementById('file-inp').addEventListener('change', function () {
+const fileInp = document.getElementById('file-inp');
+if (fileInp) fileInp.addEventListener('change', function () {
   Array.from(this.files).forEach(_uploadFile);
   this.value = '';
 });
 
-// ── Commands ────────────────────────────────────────────────────────────────
-async function doSend() {
-  const inp = document.getElementById('inp');
-  const txt = inp.value.trim();
-  if (!txt) return;
-  inp.value = '';
-  append('user', txt);
-  try {
-    const enc  = await _encrypt(txt);
-    const r = await _authFetch('/api/command', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(enc ? { enc } : { text: txt }),
-    });
-    if (!r.ok) {
-      let err = 'Command failed';
-      try { err = (await r.json()).error || err; } catch (_) {}
-      sys(err);
-    }
-  } catch (_) {
-    sys('Command failed — no connection to the computer.');
+// ── Commands: preserve text until success, fail visibly, retry safely ──────
+let _sending = false;
+
+function _markCommand(card, state, message) {
+  if (!card) return;
+  card.classList.remove('msg-pending', 'msg-failed');
+  const el = card.querySelector('.cmd-state');
+  const retry = card.querySelector('.retry-btn');
+  if (state === 'pending') {
+    card.classList.add('msg-pending');
+    if (el) { el.textContent = 'Sending…'; el.className = 'cmd-state'; }
+    if (retry) retry.disabled = true;
+  } else if (state === 'sent') {
+    if (el) { el.textContent = 'Sent'; el.className = 'cmd-state'; }
+    if (retry) retry.remove();
+  } else {
+    card.classList.add('msg-failed');
+    if (el) { el.textContent = message || 'Failed'; el.className = 'cmd-state failed'; }
+    if (retry) retry.disabled = false;
   }
 }
 
+async function _sendCommand(text, card) {
+  if (_sending || !text) return false;
+  if (!_commandsAllowed()) {
+    _markCommand(card, 'failed', 'Blocked — use HTTPS or allow unencrypted commands');
+    sys('Commands are blocked on this page. Open HTTPS or opt in explicitly.');
+    return false;
+  }
+  if (navigator.onLine === false || !['active', 'sleeping'].includes(_linkState)) {
+    _markCommand(card, 'failed', 'Not sent — computer is offline');
+    sys('Command not sent. Nothing was queued; retry when connected.');
+    return false;
+  }
+  _sending = true;
+  if (sendBtn) sendBtn.disabled = true;
+  _markCommand(card, 'pending');
+  try {
+    const enc = await _encrypt(text);
+    const r = await _authFetch('/api/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(enc ? { enc } : { text }),
+    });
+    if (r.ok) {
+      _markCommand(card, 'sent');
+      if (inp.value.trim() === text) inp.value = '';
+      inp.focus({ preventScroll: true });
+      return true;
+    }
+    let err = `Command failed (${r.status})`;
+    try { err = (await r.json()).error || err; } catch (_) {}
+    _markCommand(card, 'failed', err);
+    sys(err);
+    return false;
+  } catch (_) {
+    _markCommand(card, 'failed', 'Not sent — no connection');
+    sys('Command not sent — no connection to the computer. Retry when connected.');
+    return false;
+  } finally {
+    _sending = false;
+    if (sendBtn) sendBtn.disabled = false;
+  }
+}
+
+function doSend() {
+  if (_sending) return;
+  const txt = inp.value.trim();
+  if (!txt) return;
+  const card = append('user', txt);
+  const state = document.createElement('div');
+  state.className = 'cmd-state';
+  state.textContent = 'Sending…';
+  const retry = document.createElement('button');
+  retry.type = 'button'; retry.className = 'retry-btn';
+  retry.textContent = 'RETRY';
+  retry.setAttribute('aria-label', 'Retry the failed command');
+  retry.onclick = () => _sendCommand(txt, card);
+  card.append(state, retry);
+  card.classList.add('msg-pending');
+  _sendCommand(txt, card);   // input is cleared only on success
+}
+
 async function doWake() {
+  if (!_commandsAllowed()) { sys('Wake blocked on an insecure page. Use HTTPS.'); return; }
   sys('Sending wake signal…');
   try {
     const r = await _authFetch('/api/wake', { method: 'POST' });
     if (!r.ok) sys('Wake signal failed.');
   } catch (_) { sys('Wake signal failed — no connection.'); }
 }
-
-document.getElementById('inp').addEventListener('keydown', e => {
+if (inp) inp.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); }
 });
 
-// Android "Share to S.A.N.T.O": prefill and let the user confirm.
+// Android "Share to S.A.N.T.O": prefill and let the user confirm. Support for
+// PWA share targets varies by browser; this is a convenience, not a contract.
 (function _handleShare() {
   const q = new URLSearchParams(location.search);
-  const parts = [q.get('text'), q.get('title'), q.get('url')]
-    .filter(v => v && v.trim());
+  const parts = [q.get('text'), q.get('title'), q.get('url')].filter(v => v && v.trim());
   if (parts.length) {
-    const inp = document.getElementById('inp');
     inp.value = [...new Set(parts)].join(' ');
-    inp.focus();
+    inp.focus({ preventScroll: true });
     history.replaceState(null, '', location.pathname);
   } else if (q.get('voice') === '1') {
-    // A PWA shortcut has no user activation in most browsers; asking for a tap
-    // is more reliable than starting an AudioContext that stays suspended.
     toast('Tap 🎤 to start voice');
     history.replaceState(null, '', location.pathname);
   }
 })();
 
-// ── Real-time Voice — PCM16 WebSocket → Gemini Live ────────────────────────
+// ── Microphone → the unified /ws/phone socket ───────────────────────────────
+// One socket, binary frames up, JSON events down. No second connection and no
+// token in a second URL. The send side is bounded: a slow link drops mic
+// frames instead of growing a queue without limit.
 const micBtn = document.getElementById('mic-btn');
-let _voiceWs = null;
-let _voiceCtx = null;
-let _micStm = null;
-let _audioNd = null;
-let _voiceStarting = false;
+const _voice = {
+  active: false, starting: false, ctx: null, stream: null,
+  node: null, src: null, sink: null, dropped: 0,
+};
 
 function _micIdle() {
+  if (!micBtn) return;
   micBtn.textContent = '🎤';
   micBtn.title = 'Voice — tap to speak';
+  micBtn.setAttribute('aria-label', 'Start voice input');
   micBtn.classList.remove('recording');
 }
-
-// Float32 PCM → resample to 16 kHz + convert to Int16
 function _f32toPcm16(f32, srcRate) {
   let s = f32;
   if (srcRate !== 16000) {
@@ -603,49 +969,77 @@ function _f32toPcm16(f32, srcRate) {
   const out = new Int16Array(s.length);
   for (let i = 0; i < s.length; i++)
     out[i] = Math.max(-32768, Math.min(32767, Math.round(s[i] * 32768)));
-  return out.buffer;
+  return out;
 }
-
 function _sendMicState(active) {
   if (sock && sock.readyState === 1) {
     sock.send(JSON.stringify({ v: 1, type: 'mic_state', device_id: _deviceId, active }));
   }
 }
 
-function _showVoiceSetup() {
+// 20 ms frames at 16 kHz. Backpressure: never let bufferedAmount grow past
+// ~256 KB; dropping a frame is preferable to stale speech arriving late.
+let _micPbuf = [];
+let _micPlen = 0;
+const MIC_MAX_BUFFERED = 256 * 1024;
+function _micFrame(chunk) {
+  if (!_voice.active || !sock || sock.readyState !== 1) return;
+  _micPbuf.push(chunk); _micPlen += chunk.length;
+  while (_micPlen >= 320) {
+    const out = new Int16Array(320);
+    let off = 0, consumed = 0;
+    while (off < 320 && _micPbuf.length) {
+      const c = _micPbuf[0];
+      const n = Math.min(320 - off, c.length);
+      out.set(c.subarray(0, n), off);
+      off += n; consumed += n;
+      if (n === c.length) _micPbuf.shift();
+      else _micPbuf[0] = c.subarray(n);
+    }
+    _micPlen -= consumed;
+    if (sock.bufferedAmount > MIC_MAX_BUFFERED) {
+      _voice.dropped += 1;
+      if (_voice.dropped === 12) sys('Slow connection — dropping some mic frames.');
+      continue;
+    }
+    try { sock.send(out.buffer); } catch (_) { _stopVoice('Voice stopped — send failed.'); return; }
+  }
+}
+
+function _showVoiceSetup(reason) {
   if (document.getElementById('voice-setup')) return;
-  const origin = location.origin;
   const card = document.createElement('div');
   card.id = 'voice-setup';
-  card.style.cssText = [
-    'align-self:stretch', 'background:rgba(99,102,241,0.07)',
-    'border:1px solid rgba(99,102,241,0.22)', 'border-radius:14px',
-    'padding:16px 18px', 'font-size:13px', 'line-height:1.8',
-  ].join(';');
-  card.innerHTML =
-    '<div style="font-weight:700;color:#818cf8;margin-bottom:10px">🎤 Voice needs a secure origin</div>' +
-    '<div style="color:#8899aa">Open S.A.N.T.O over HTTPS (a tunnel URL works) or on localhost, ' +
-    'then allow microphone access when the browser asks. This page is at ' +
-    '<span id="flags-url" style="background:rgba(255,255,255,0.07);padding:2px 8px;border-radius:4px;user-select:all">' +
-    esc(origin) + '</span></div>';
+  card.className = 'notice';
+  const h = document.createElement('strong');
+  h.textContent = '🎤 Voice needs a secure origin';
+  const p = document.createElement('div');
+  p.textContent = (reason || '') + ' Open S.A.N.T.O over HTTPS (a tunnel URL works) '
+    + 'or on localhost, then allow microphone access. This page is at ' + location.origin + '.';
+  card.append(h, p);
+  const copy = document.createElement('button');
+  copy.type = 'button'; copy.textContent = 'COPY ADDRESS';
+  copy.onclick = () => {
+    if (navigator.clipboard) navigator.clipboard.writeText(location.origin)
+      .then(() => toast('URL copied!')).catch(() => {});
+  };
+  card.appendChild(copy);
   feed.appendChild(card);
   feed.scrollTop = feed.scrollHeight;
-  card.querySelector('#flags-url').addEventListener('click', () => {
-    navigator.clipboard?.writeText(origin).then(() => toast('URL copied!')).catch(() => {});
-  });
 }
 
 async function doMic() {
-  if (_voiceWs || _voiceStarting) { _stopVoice(); return; }
-  _voiceStarting = true;
-
-  if (!navigator.mediaDevices?.getUserMedia || !window.isSecureContext) {
-    _voiceStarting = false;
-    _showVoiceSetup();
+  if (_voice.active || _voice.starting) { _stopVoice('Voice stopped.'); return; }
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    _showVoiceSetup('This browser will not grant a microphone here.');
     return;
   }
-
-  let stream, ctx, ws;
+  if (!sock || sock.readyState !== 1) {
+    sys('Voice needs a live connection. Wait for Connected, then try again.');
+    return;
+  }
+  _voice.starting = true;
+  let stream = null, ctx = null;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -653,105 +1047,147 @@ async function doMic() {
     try { ctx = new AudioContext({ sampleRate: 16000 }); }
     catch (_) { ctx = new AudioContext(); }
     if (ctx.state === 'suspended') await ctx.resume();
-
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    ws = new WebSocket(
-      `${proto}://${location.host}/ws/phone-audio?token=${encodeURIComponent(_authToken)}`
-    );
-    ws.binaryType = 'arraybuffer';
-    _voiceWs  = ws;          // set before the async onopen to stop double taps
-    _voiceCtx = ctx;
-    _micStm   = stream;
   } catch (e) {
-    _voiceStarting = false;
-    sys(e.name === 'NotAllowedError'
+    _voice.starting = false;
+    if (stream) stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+    sys(e && e.name === 'NotAllowedError'
       ? 'Microphone denied — allow it in the browser site settings.'
-      : 'Mic error: ' + (e.message || e.name));
-    if (stream) stream.getTracks().forEach(t => t.stop());
+      : 'Mic error: ' + ((e && (e.message || e.name)) || 'unknown'));
+    return;
+  }
+  if (!sock || sock.readyState !== 1 || !_voice.starting) {
+    try { ctx.close(); } catch (_) {}
+    stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+    _voice.starting = false;
+    sys('Connection changed while starting voice — try again.');
     return;
   }
 
-  ws.onopen = async () => {
-    _voiceStarting = false;
-    const rate = ctx.sampleRate;
-    const src  = ctx.createMediaStreamSource(stream);
+  _voice.ctx = ctx; _voice.stream = stream;
+  _voice.dropped = 0;
+  _micPbuf = []; _micPlen = 0;
+  const rate = ctx.sampleRate;
+  const src = ctx.createMediaStreamSource(stream);
+  const sink = ctx.createGain();
+  sink.gain.value = 0;   // keeps the graph pulled without mic feedback
+  sink.connect(ctx.destination);
+  _voice.src = src; _voice.sink = sink;
 
-    const wCode = `class J extends AudioWorkletProcessor{process(i){const c=i[0]?.[0];if(c)this.port.postMessage(c.slice());return true;}}registerProcessor('j',J);`;
-    try {
-      const burl = URL.createObjectURL(new Blob([wCode], { type: 'application/javascript' }));
-      await ctx.audioWorklet.addModule(burl);
-      URL.revokeObjectURL(burl);
-      const nd = new AudioWorkletNode(ctx, 'j');
-      let pbuf = [], plen = 0;
-      nd.port.onmessage = e => {
-        const chunk = new Int16Array(_f32toPcm16(e.data, rate));
-        pbuf.push(chunk); plen += chunk.length;
-        if (plen >= 1024) {
-          const out = new Int16Array(plen); let off = 0;
-          for (const c of pbuf) { out.set(c, off); off += c.length; }
-          if (ws.readyState === 1) ws.send(out.buffer);
-          pbuf = []; plen = 0;
-        }
-      };
-      // A worklet with no path to the destination can be silently not pulled.
-      // Zero gain keeps the graph alive without playing the mic back locally.
-      const sink = ctx.createGain();
-      sink.gain.value = 0;
-      src.connect(nd); nd.connect(sink); sink.connect(ctx.destination);
-      _audioNd = nd;
-    } catch (_) {
-      const sp = ctx.createScriptProcessor(4096, 1, 1);
-      sp.onaudioprocess = e => {
-        if (ws.readyState === 1) ws.send(_f32toPcm16(e.inputBuffer.getChannelData(0), rate));
-      };
-      src.connect(sp); sp.connect(ctx.destination);
-      _audioNd = sp;
-    }
-
-    micBtn.textContent = '⏹';
-    micBtn.title = 'Tap to stop';
-    micBtn.classList.add('recording');
-    sys('Voice live — speak now. Tap ⏹ when done.');
-    toast('🎤 Live');
-    _sendMicState(true);
-  };
-
-  ws.onclose = () => { _voiceStarting = false; _stopVoice(); };
-  ws.onerror = () => { sys('Voice connection failed.'); _stopVoice(); };
-}
-
-function _stopVoice() {
-  _sendMicState(false);
-  if (_voiceWs) {
-    const w = _voiceWs; _voiceWs = null;
-    if (w.readyState < 2) w.close();
+  try {
+    const wCode = 'class J extends AudioWorkletProcessor{process(i){const c=i[0]?.[0];if(c)this.port.postMessage(c.slice());return true;}}registerProcessor("j",J);';
+    const burl = URL.createObjectURL(new Blob([wCode], { type: 'application/javascript' }));
+    await ctx.audioWorklet.addModule(burl);
+    URL.revokeObjectURL(burl);
+    const nd = new AudioWorkletNode(ctx, 'j');
+    nd.port.onmessage = e => _micFrame(_f32toPcm16(e.data, rate).buffer);
+    src.connect(nd); nd.connect(sink);
+    _voice.node = nd;
+  } catch (_) {
+    const sp = ctx.createScriptProcessor(4096, 1, 1);
+    sp.onaudioprocess = e => _micFrame(_f32toPcm16(e.inputBuffer.getChannelData(0), rate).buffer);
+    src.connect(sp); sp.connect(sink);
+    _voice.node = sp;
   }
-  if (_audioNd)  { try { _audioNd.disconnect(); } catch (_) {} _audioNd = null; }
-  if (_voiceCtx) { try { _voiceCtx.close(); } catch (_) {} _voiceCtx = null; }
-  if (_micStm)   { _micStm.getTracks().forEach(t => t.stop()); _micStm = null; }
-  _voiceStarting = false;
-  _micIdle();
+
+  _voice.starting = false;
+  _voice.active = true;
+  stream.getTracks().forEach(t => {
+    t.addEventListener('ended', () => {
+      if (_voice.active) _stopVoice('Microphone ended.');
+    }, { once: true });
+  });
+  if (micBtn) {
+    micBtn.textContent = '⏹';
+    micBtn.title = 'Tap to stop voice';
+    micBtn.setAttribute('aria-label', 'Stop voice input');
+    micBtn.classList.add('recording');
+  }
+  sys('Voice live — speak now. Tap ⏹ when done.');
+  toast('🎤 Live');
+  _sendMicState(true);
 }
 
-window.addEventListener('pagehide', _stopVoice);
+/* Every exit path goes here: stop button, permission denial, socket drop,
+   app switch, lock, page unload and a track that ends by itself. */
+function _stopVoice(reason) {
+  const wasActive = _voice.active || _voice.starting;
+  _voice.active = false;
+  _voice.starting = false;
+  _micPbuf = []; _micPlen = 0;
+  if (wasActive) _sendMicState(false);
+  if (_voice.node)  { try { _voice.node.disconnect(); } catch (_) {} _voice.node = null; }
+  if (_voice.src)   { try { _voice.src.disconnect(); } catch (_) {} _voice.src = null; }
+  if (_voice.sink)  { try { _voice.sink.disconnect(); } catch (_) {} _voice.sink = null; }
+  if (_voice.ctx)   { try { _voice.ctx.close(); } catch (_) {} _voice.ctx = null; }
+  if (_voice.stream) {
+    _voice.stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+    _voice.stream = null;
+  }
+  _voice.dropped = 0;
+  _micIdle();
+  if (reason && wasActive) sys(reason);
+}
+window.addEventListener('pagehide', () => _stopVoice());
+window.addEventListener('beforeunload', () => _stopVoice());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    _stopVoice('Voice stopped — app went into the background.');
+  } else {
+    _syncViewport();
+    // A backgrounded tab may have missed a PWA update or a server restart.
+    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration()
+      .then(reg => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
+    if (!sock || sock.readyState > 1) connect();
+  }
+});
 
 // ── Installable app (PWA) ───────────────────────────────────────────────────
+let _installPrompt = null;
+let _swNoticed = false;
+function _showInstall() {
+  const b = document.getElementById('install');
+  if (b) b.classList.add('show');
+}
+function _hideInstall() {
+  const b = document.getElementById('install');
+  if (b) b.classList.remove('show');
+}
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').then(reg => {
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', () => {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+            notice('Update ready', 'A new S.A.N.T.O shell is installed. Apply it to continue.',
+              'APPLY UPDATE', () => nw.postMessage({ type: 'SKIP_WAITING' }));
+          }
+        });
+      });
+      reg.update().catch(() => {});
+    }).catch(() => {
+      if (!_swNoticed) {
+        _swNoticed = true;
+        sys('Offline shell could not be installed. The app still works online.');
+      }
+    });
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+    });
   });
 }
-let _installPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   _installPrompt = e;
-  const b = document.getElementById('install');
-  if (b) b.style.display = 'block';
+  _showInstall();
 });
 window.addEventListener('appinstalled', () => {
   _installPrompt = null;
-  const b = document.getElementById('install');
-  if (b) b.style.display = 'none';
+  _hideInstall();
   toast('S.A.N.T.O installed');
 });
 async function installApp() {
@@ -759,9 +1195,12 @@ async function installApp() {
     toast('Use your browser menu → Add to Home Screen');
     return;
   }
-  _installPrompt.prompt();
-  await _installPrompt.userChoice;
+  try {
+    _installPrompt.prompt();
+    await _installPrompt.userChoice;
+  } catch (_) {
+    sys('Install prompt failed — use the browser menu → Add to Home Screen.');
+  }
   _installPrompt = null;
-  const b = document.getElementById('install');
-  if (b) b.style.display = 'none';
+  _hideInstall();
 }

@@ -2660,9 +2660,12 @@ class JarvisLive:
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,
                     )
-                    self.ui.write_log(f"[Web]: {text}")
+                    # Commands can contain private content; never echo them
+                    # into the on-screen log or stdout. The conversation panel
+                    # on the phone is the only place the text belongs.
+                    self.ui.write_log("[Web]: remote command received")
                 else:
-                    print(f"[Dashboard] Dropped command (no session): {text}")
+                    print("[Dashboard] Dropped remote command (no session)")
             except asyncio.TimeoutError:
                 pass
             except Exception as e:

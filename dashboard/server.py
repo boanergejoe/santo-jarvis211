@@ -6,7 +6,9 @@ and bridges phone commands, files and audio to the desktop session. HTTP is the
 default; HTTPS can be switched on in settings (a self-signed certificate is
 generated automatically). Commands are additionally encrypted with AES-256-GCM
 under a key derived from the pairing code with PBKDF2, on origins where the
-browser exposes crypto.subtle.
+browser exposes crypto.subtle. WebSockets normally authenticate with a
+short-lived, one-time ticket instead of a bearer token in the query string;
+the token query parameter stays supported for older installs.
 
 Wire messages are versioned in dashboard/protocol.py. Binary frames on the
 phone socket are PCM16 mono 16 kHz: inbound from the phone is microphone audio,
@@ -740,7 +742,9 @@ class _Throttle:
 
 class DashboardServer:
 
-    def __init__(self):
+    def __init__(self, persist_devices: bool = True):
+        # Tests pass False so they never touch the user's real paired devices.
+        self._persist_devices             = persist_devices
         self._ip                          = _local_ip()
         # token -> issued-at. A set had no way to expire anything; this does,
         # and `_auth` sweeps as it reads so nothing has to run a timer.
@@ -754,7 +758,9 @@ class DashboardServer:
         self._connect_callback            = None
         self._pending_keys: dict[str, float] = {}
         self._throttle                    = _Throttle()
-        self._device_sessions: dict[str, dict] = {}  # device_token → {session_key}
+        # device_token → {session_key, ...}. Loaded from config so a restart
+        # does not unpair every phone; tests can opt out of persistence.
+        self._device_sessions: dict[str, dict] = self._load_device_sessions()
         self._phone_audio_queue: asyncio.Queue    = asyncio.Queue(maxsize=200)
         # Unified phone sockets and per-device state. device_id is chosen by the
         # phone (or derived from its token) and is deliberately independent of
@@ -767,6 +773,9 @@ class DashboardServer:
         self._confirm_waiters: dict[str, asyncio.Future] = {}
         self._confirm_callback                   = None
         self._sleep_callback                     = None
+        # Short-lived, single-use WebSocket tickets. The bearer token itself
+        # stays out of the socket URL for clients that support tickets.
+        self._ws_tickets: dict[str, dict]         = {}
         self._uploads_dir                 = UPLOADS_DIR
         # Set by serve() when the port could not be taken, so the UI can say
         # why the QR code leads nowhere instead of showing it regardless.
@@ -839,6 +848,25 @@ class DashboardServer:
         """
         return f"{self._ip}:{PORT}"
 
+    def _load_device_sessions(self) -> dict:
+        if not self._persist_devices:
+            return {}
+        try:
+            from memory.config_manager import get_paired_devices
+            return get_paired_devices()
+        except Exception as exc:
+            print(f"[Dashboard] Could not load paired devices: {exc}")
+            return {}
+
+    def _persist_device_sessions(self) -> None:
+        if not self._persist_devices:
+            return
+        try:
+            from memory.config_manager import save_paired_devices
+            save_paired_devices(self._device_sessions)
+        except Exception as exc:
+            print(f"[Dashboard] Could not save paired devices: {exc}")
+
     def _aes_key(self, session_key: str) -> bytes:
         if session_key not in self._aes_cache:
             self._aes_cache[session_key] = _derive_key(session_key)
@@ -864,6 +892,25 @@ class DashboardServer:
     def set_device_mute(self, device_id: str, muted: bool) -> None:
         """Mute assistant speech playback on one phone, not on the desktop."""
         self._phone_devices.setdefault(device_id, {})["muted"] = bool(muted)
+
+    # ── one-time WebSocket tickets ──────────────────────────────────────
+
+    def new_ws_ticket(self, token: str, ttl: float = 30.0) -> str:
+        """Issue a ticket usable once, within `ttl` seconds, for one socket."""
+        now = time.time()
+        self._ws_tickets = {
+            t: v for t, v in self._ws_tickets.items() if v["expires"] > now
+        }
+        ticket = secrets.token_urlsafe(24)
+        self._ws_tickets[ticket] = {"token": token, "expires": now + ttl}
+        return ticket
+
+    def consume_ws_ticket(self, ticket: str) -> str | None:
+        """Burn a ticket and return its token, or None if used/expired."""
+        entry = self._ws_tickets.pop((ticket or "").strip(), None)
+        if not entry or entry["expires"] < time.time():
+            return None
+        return entry["token"]
 
     # ── callbacks ────────────────────────────────────────────────────────
 
@@ -967,6 +1014,18 @@ class DashboardServer:
     def _build_app(self) -> "FastAPI":
         app = FastAPI(docs_url=None, redoc_url=None)
 
+        @app.middleware("http")
+        async def _never_cache_secrets(request: Request, call_next):
+            # Pairing pages embed tokens in inline scripts for the QR flow and
+            # API replies carry them in JSON. None of that belongs in a cache.
+            response = await call_next(request)
+            path = request.url.path
+            if (path in ("/", "/login", "/auto-login")
+                    or path.startswith("/api/")
+                    or path.startswith("/uploads/")):
+                response.headers["Cache-Control"] = "no-store"
+            return response
+
         def _valid(tok: str) -> bool:
             """Is this token live? Expired ones are dropped as they are found,
             which keeps the sweep free and needs no background timer."""
@@ -984,6 +1043,15 @@ class DashboardServer:
         def _auth(req: Request) -> bool:
             return _valid(req.headers.get("authorization", "")
                           .removeprefix("Bearer ").strip())
+
+        def _ws_token(token: str = "", ticket: str = "") -> str:
+            """Authenticate a socket with a one-time ticket or legacy token."""
+            if ticket:
+                ticketed = self.consume_ws_ticket(ticket)
+                if ticketed and _valid(ticketed):
+                    return ticketed
+            tok = (token or "").strip()
+            return tok if _valid(tok) else ""
 
         def _who(req: Request) -> str:
             """The client address a throttle counts against."""
@@ -1054,16 +1122,24 @@ class DashboardServer:
                 self._throttle.clear(who)
                 del self._pending_keys[entered]          # one-time use
                 tok = secrets.token_urlsafe(32)
+                dev_tok = secrets.token_urlsafe(32)
                 self._tokens[tok] = time.time()
                 self._token_keys[tok] = entered
                 self._aes_key(entered)                   # pre-derive & cache
+                # Manual pairing now gets the same persistent device token as
+                # the QR flow, so the phone can renew after a desktop restart.
+                self._device_sessions[dev_tok] = {
+                    "session_key": entered, "name": "manual",
+                }
+                self._persist_device_sessions()
                 if self._connect_callback:
                     self._connect_callback()
                 asyncio.create_task(self.broadcast(
                     {"type": "sys", "text": "Remote connection established."}
                 ))
                 # Bearer token in response body — no cookies needed (works on any browser/HTTP)
-                return JSONResponse({"ok": True, "token": tok})
+                return JSONResponse({"ok": True, "token": tok,
+                                     "device_token": dev_tok})
             self._throttle.record_failure(who)
             return JSONResponse({"ok": False, "error": "Invalid or expired key"},
                                 status_code=401)
@@ -1090,7 +1166,10 @@ class DashboardServer:
             self._tokens[tok] = time.time()
             self._token_keys[tok] = key
             self._aes_key(key)
-            self._device_sessions[dev_tok] = {"session_key": key}
+            self._device_sessions[dev_tok] = {
+                "session_key": key, "name": "qr",
+            }
+            self._persist_device_sessions()
 
             if self._connect_callback:
                 self._connect_callback()
@@ -1115,6 +1194,24 @@ class DashboardServer:
 <p>Connecting to S.A.N.T.O…</p>
 </body></html>""")
 
+        @app.post("/api/ws-ticket")
+        async def ws_ticket_ep(req: Request):
+            """Issue a single-use ticket for /ws/phone.
+
+            A WebSocket cannot send an Authorization header from a browser, and
+            a bearer token in the query string leaks through proxy logs and
+            history. The ticket is a random, 30-second, one-time replacement.
+            Clients without this route still fall back to ?token=.
+            """
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            token = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            return JSONResponse({
+                "ok": True, "v": PROTOCOL_VERSION,
+                "ticket": self.new_ws_ticket(token),
+                "expires_in": 30,
+            })
+
         @app.post("/api/device-login")
         async def device_login_ep(req: Request):
             """Return a fresh auth token for a previously paired device token."""
@@ -1125,7 +1222,10 @@ class DashboardServer:
             dev_tok = (body.get("device_token") or "").strip()
             if not dev_tok or dev_tok not in self._device_sessions:
                 return JSONResponse({"ok": False}, status_code=401)
-            session_key = self._device_sessions[dev_tok]["session_key"]
+            record = self._device_sessions[dev_tok]
+            session_key = record["session_key"]
+            record["last_seen"] = time.time()
+            self._persist_device_sessions()
             tok = secrets.token_urlsafe(32)
             self._tokens[tok] = time.time()
             self._token_keys[tok] = session_key
@@ -1152,14 +1252,29 @@ class DashboardServer:
             # The caller's own token is kept, or pressing the button would log
             # out the person who pressed it.
             mine  = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            mine_dev = self._token_devices.get(mine, "")
             count = len(self._device_sessions)
             live  = len(self._tokens) - (1 if mine in self._tokens else 0)
             self._device_sessions.clear()
             keep = self._tokens.get(mine)
+            revoked = [t for t in self._tokens if t != mine]
             self._tokens.clear()
             self._token_keys = {k: v for k, v in self._token_keys.items() if k == mine}
+            for t in revoked:
+                self._token_devices.pop(t, None)
             if keep is not None:
                 self._tokens[mine] = keep
+            # Tickets minted before the revocation must not outlive it, and the
+            # revoked sockets must not keep working until the app restarts.
+            self._ws_tickets.clear()
+            stale = [ws for dev, ws in list(self._phone_sockets.items())
+                     if dev != mine_dev]
+            for dev, ws in list(self._phone_sockets.items()):
+                if dev != mine_dev:
+                    self._phone_sockets.pop(dev, None)
+            for ws in stale:
+                asyncio.create_task(ws.close(code=4001))
+            self._persist_device_sessions()
             return JSONResponse({"ok": True, "revoked": count, "sessions_ended": live})
 
         @app.get("/api/discovery")
@@ -1179,6 +1294,11 @@ class DashboardServer:
                 "https": use_ssl,
                 "port": SECURE_PORT if use_ssl else PORT,
                 "protocol": PROTOCOL_VERSION,
+                "features": {
+                    "ws_tickets": True,
+                    "bidirectional_audio": True,
+                    "remote_confirmation": True,
+                },
                 "audio": {
                     "codec": "pcm16",
                     "sample_rate": AUDIO_SAMPLE_RATE,
@@ -1237,9 +1357,9 @@ class DashboardServer:
         # ── Phone mic real-time audio → Gemini Live ──────────────────────────
 
         @app.websocket("/ws/phone-audio")
-        async def phone_audio_ws(websocket: WebSocket, token: str = ""):
-            tok = token.strip()
-            if not _valid(tok):
+        async def phone_audio_ws(websocket: WebSocket, token: str = "", ticket: str = ""):
+            tok = _ws_token(token, ticket)
+            if not tok:
                 await websocket.close(code=4001)
                 return
             await websocket.accept()
@@ -1357,9 +1477,9 @@ class DashboardServer:
                                 headers={"Cache-Control": "no-store"})
 
         @app.websocket("/ws")
-        async def ws_ep(websocket: WebSocket, token: str = ""):
-            tok = token.strip()
-            if not _valid(tok):
+        async def ws_ep(websocket: WebSocket, token: str = "", ticket: str = ""):
+            tok = _ws_token(token, ticket)
+            if not tok:
                 await websocket.close(code=4001)
                 return
             await websocket.accept()
@@ -1391,9 +1511,9 @@ class DashboardServer:
         # dashboard/protocol.py; binary frames are PCM16 audio. The older /ws
         # and /ws/phone-audio sockets stay available for existing installs.
         @app.websocket("/ws/phone")
-        async def phone_ws(websocket: WebSocket, token: str = ""):
-            tok = token.strip()
-            if not _valid(tok):
+        async def phone_ws(websocket: WebSocket, token: str = "", ticket: str = ""):
+            tok = _ws_token(token, ticket)
+            if not tok:
                 await websocket.close(code=4001)
                 return
             await websocket.accept()

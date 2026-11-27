@@ -160,15 +160,30 @@ It opens full-screen like a native app and talks to S.A.N.T.O on your computer.
 It is a full voice endpoint, not just a text remote: the phone streams its
 microphone to Gemini Live and plays the assistant's reply back through its own
 speaker (muteable per device). One versioned `/ws/phone` socket carries commands,
-logs, status, files and audio, with backoff, heartbeat and token renewal. Every
-desktop control is reachable from it, including the confirmation gate for
-shutdown, restart and Wi-Fi. [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) has
-the full list.
+logs, status, files and audio **in both directions**, with backoff, heartbeat
+and token renewal. Socket authentication uses a short-lived, one-time ticket,
+so the bearer token is not exposed in the WebSocket URL; older installs can
+still fall back to `?token=`. Every desktop control is reachable from it,
+including the confirmation gate for shutdown, restart and Wi-Fi. Paired devices
+are remembered across a desktop restart; **Revoke devices** clears them for
+good. [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) has the full list.
 
-Browsers require HTTPS before they will install a web app on a phone — a plain
-`http://192.168.x.x` address will open in a tab but cannot be installed. The
-full instructions, including a one-line HTTPS tunnel, are in
-[INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md).
+**HTTPS matters.** Browsers require a secure context (HTTPS or `localhost`)
+before they will install a web app or grant microphone access. AES-GCM also
+depends on `crypto.subtle`, which plain HTTP does not expose. On an insecure
+remote page, commands and uploads are **blocked** until you explicitly tap
+**Allow unencrypted** for that page; the warning is replaced with a clear
+"unencrypted mode" notice, not left stale on screen. A tunnel URL gives you
+HTTPS on a real phone — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md).
+
+Voice is a browser PWA feature, not native background recording: switching
+apps, locking the phone or hiding the tab stops the microphone and releases the
+track with a visible message. Reliable background capture needs a native app.
+Share Target and install prompts differ by browser; where they are unavailable,
+use the browser menu → Add to Home Screen and paste shared text into the command
+box. Layouts adapt from compact phones to desktop, respect notches and the
+on-screen keyboard, support text enlargement and reduced motion, and provide
+accessible names and retry states for failed commands.
 
 ---
 

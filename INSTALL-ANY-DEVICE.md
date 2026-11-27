@@ -27,8 +27,11 @@ python main.py
    type the address it shows into that device's browser.
 3. Enter the one-time pairing key.
 
-The pairing key expires after ten minutes. A paired device stays paired until you
-press **Revoke all devices** in the desktop app.
+The pairing key expires after ten minutes. Both QR pairing and manual pairing
+issue a persistent device token, so a desktop restart does **not** unpair the
+phone: the app asks for a fresh short-lived session token in the background.
+A device stays remembered until you press **Revoke all devices** in the desktop
+app, which also cuts its live socket and any pending connection tickets.
 
 ## 2. Install it
 
@@ -44,9 +47,12 @@ pairing key, token, message or command).
 
 ## 3. About HTTPS (important on phones)
 
-Browsers only allow a web app to be installed — and only allow a service worker
-to run — on a **secure origin**. `localhost` counts as secure, but a plain
-`http://192.168.x.x:PORT` address on a phone does **not**.
+Browsers only allow a web app to be installed, grant the microphone, or expose
+`crypto.subtle` (used for AES-GCM) on a **secure origin**. `localhost` counts as
+secure, but a plain `http://192.168.x.x:PORT` address on a phone does **not**.
+On such a page S.A.N.T.O shows **NO ENC** and blocks commands and uploads until
+you explicitly choose **Allow unencrypted** for that page. That is a deliberate
+warning, not a claim that plain HTTP is safe.
 
 So there are two ways to use the remote:
 
@@ -82,8 +88,17 @@ The phone is a real voice endpoint, not just a text dashboard:
   socket and played through the phone's speaker. The 🔊 button mutes playback on
   *that phone only* — it never mutes the computer's speakers.
 - **Reconnect on its own.** The single `/ws/phone` socket has exponential
-  backoff, a heartbeat, online/offline status and automatic token renewal from
-  the remembered device token. A stale token no longer means "refresh to fix".
+  backoff, a heartbeat and automatic token renewal from the remembered device
+  token. It distinguishes *Connecting*, *Reconnecting*, *Offline*, *Computer
+  unreachable* and *Session expired* in text, not just colour. An unreachable
+  computer shows a **Retry** action; a socket that drops mid-voice stops the
+  microphone cleanly. Connection tickets are short-lived and one-time, so the
+  bearer token is not placed in the WebSocket URL.
+- **Failures are recoverable.** A command whose send fails keeps its text,
+  shows a reason and a **Retry** button, and is never silently queued while
+  offline. Uploads show progress, timeout, failure and **Cancel**; downloads
+  are fetched with the session token and handed to the browser as a Blob, never
+  embedded in a link.
 - **Same desktop actions.** Commands enter the same conversation as spoken ones,
   so every Windows/macOS/Linux control is available: apps, files, volume,
   brightness, windows, browser, reminders, messaging and more. For the three
@@ -92,14 +107,25 @@ The phone is a real voice endpoint, not just a text dashboard:
 - **Files both ways.** Attachments upload to the computer; files the assistant
   receives appear as download cards on every paired device.
 - **Discovery without a native app.** `GET /api/discovery` publishes the protocol
-  version and audio format with no secrets, so a future native client can use the
-  same `/api/*` and `/ws/*` endpoints instead of inventing a new protocol.
+  version, audio format and feature flags with no secrets, so a future native
+  client can use the same `/api/*` and `/ws/*` endpoints instead of inventing a
+  new protocol.
+- **Background audio has limits.** Switching apps, locking the phone or hiding
+  the tab stops the microphone and releases the track with a visible message.
+  Browsers may suspend background capture at any time; a native app would be a
+  separate project if reliable background recording is required.
+- **Responsive and accessible.** The shell fits compact phones, tablets, desktop
+  and short landscape, respects notches and the on-screen keyboard, supports
+  browser text enlargement and reduced motion, and gives buttons accessible
+  names. The encryption warning and PWA update prompt can both be acted on and
+  dismissed.
 
 ## 4. Updating
 
-The interface version is cached under `santo-shell-v3` in `mobile/sw.js`.
+The interface version is cached under `santo-shell-v4` in `mobile/sw.js`.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
-on their next visit. API calls, tokens and commands are never cached.
+on their next visit; the client detects the update and offers **Apply update**.
+API calls, tokens, commands, uploads and downloads are never cached.
 
 ## The mobile core
 
@@ -114,8 +140,25 @@ in the desktop dashboard:
 - `mobile/sw.js` — offline shell cache; deliberately excludes `/api/`.
 - `mobile/icon-*.png` — standard and maskable icons for Android/iOS.
 - `dashboard/server.py` — the desktop-side bridge that serves `mobile/` on the
-  same origin as the API, so no CORS exception or URL token is needed.
+  same origin as the API, so no CORS exception is needed. Socket authentication
+  uses a one-time ticket instead of a URL bearer token.
 
 On Android you can share a link or a snippet from any app into S.A.N.T.O: the
-share target opens the shell with the text pre-filled, ready to send. App
-shortcuts offer **New message**, **Voice command** and **Pair a device**.
+share target opens the shell with the text pre-filled, ready to send. Support
+for PWA share targets and install prompts varies by browser — where it is not
+offered, paste into the command box and use the browser menu → Add to Home
+Screen. App shortcuts offer **New message**, **Voice command** and **Pair a
+device**.
+
+### Automated checks
+
+The browser-side suite lives outside the repo at
+`E:\FlutterTemp\opencode\test_pwa_browser.py`; it drives a real dashboard in
+Chromium across compact phone, phone, tablet, desktop and short landscape, and
+covers pairing, WAKE visibility, command retry, reconnects, offline state,
+confirmations, uploads, service worker, mic denial and the encryption notice.
+`test_phone_ws.py` covers the versioned protocol, tickets and revocation, and
+`test_device_persistence.py` covers restart/renewal. Real Android Chrome and
+iOS Safari QA — keyboard open, denied permissions, poor network and
+backgrounding — is still a manual step: no automated suite can promise
+identical behavior across every device and browser.

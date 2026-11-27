@@ -22,183 +22,283 @@
       --text:    #dde3ed;
       --muted:   #5e6a7e;
       --green:   #22c55e;
+      --red:     #f87171;
       --gdim:    rgba(34,197,94,0.14);
+      --chat-max: 100%;
+      --app-h: 100dvh;
     }
+    @supports not (height: 100dvh) { :root { --app-h: 100vh; } }
+
+    /* One height source. core.js updates --app-h from visualViewport so the
+       footer stays above the on-screen keyboard instead of being pushed off. */
     html, body {
-      height: 100%; background: var(--bg); color: var(--text);
+      height: var(--app-h);
+      background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      display: flex; flex-direction: column; overflow: hidden;
+      font-size: 16px; overflow: hidden;
     }
-    /* Mobile core: respect the notch and gesture bar, and keep every control
-       at least 44px so a thumb can hit it. 16px input text stops iOS zooming. */
+    body { display: flex; flex-direction: column; }
+
+    /* Safe-area padding lives ONLY here. No later `padding:` shorthand is
+       allowed on header/main/footer — that was what silently cancelled the
+       notch and gesture-bar protection in the previous stylesheet. */
     header {
-      padding-top: calc(12px + env(safe-area-inset-top));
-      padding-left: calc(16px + env(safe-area-inset-left));
-      padding-right: calc(16px + env(safe-area-inset-right));
+      flex-shrink: 0; display: flex; align-items: center; flex-wrap: wrap;
+      gap: 8px;
+      padding-top: calc(10px + env(safe-area-inset-top));
+      padding-right: calc(14px + env(safe-area-inset-right));
+      padding-bottom: 10px;
+      padding-left: calc(14px + env(safe-area-inset-left));
+      border-bottom: 1px solid var(--border);
+      background: rgba(7,9,15,0.96);
     }
-    footer { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
     main {
-      padding-left: max(14px, env(safe-area-inset-left));
+      flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      width: 100%; max-width: var(--chat-max); margin-inline: auto;
+      display: flex; flex-direction: column; gap: 10px;
+      padding-top: 12px;
       padding-right: max(14px, env(safe-area-inset-right));
+      padding-bottom: calc(8px + env(safe-area-inset-bottom));
+      padding-left: max(14px, env(safe-area-inset-left));
     }
-    .btn, .btn-attach, #mic-btn, #spk-btn { min-height: 44px; min-width: 44px; }
-    #inp { font-size: 16px; }
-
-    /* ── HEADER ── */
-    header {
-      flex-shrink: 0; display: flex; align-items: center; gap: 10px;
-      padding: 12px 16px; border-bottom: 1px solid var(--border);
-      background: rgba(7,9,15,0.95);
+    footer {
+      flex-shrink: 0; width: 100%; max-width: var(--chat-max); margin-inline: auto;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+      padding-top: 10px;
+      padding-right: max(14px, env(safe-area-inset-right));
+      padding-bottom: calc(10px + env(safe-area-inset-bottom));
+      padding-left: max(14px, env(safe-area-inset-left));
+      border-top: 1px solid var(--border); background: rgba(7,9,15,0.96);
     }
-    .logo { font-size: 15px; font-weight: 700; letter-spacing: 6px; }
-    .logo em { color: var(--accent); font-style: normal; }
-    .pill {
-      display: flex; align-items: center; gap: 6px; padding: 4px 11px;
-      border-radius: 99px; background: var(--surface); border: 1px solid var(--border);
-      font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
-      color: var(--muted); transition: all 0.3s;
-    }
-    .pill.on { background: var(--gdim); border-color: rgba(34,197,94,0.3); color: var(--green); }
-    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); transition: background 0.3s; }
-    .pill.on .dot { background: var(--green); animation: blink 2s infinite; }
-    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
-    .spacer { flex: 1; }
-    .enc-badge {
-      font-size: 9px; font-weight: 700; letter-spacing: 1.5px; padding: 3px 8px;
-      border-radius: 4px; display: none;
-    }
-    .enc-badge.on  { display: block; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.25); color: var(--green); }
-    .enc-badge.off { display: block; background: rgba(255,100,100,0.08); border: 1px solid rgba(255,100,100,0.2); color: #f87171; }
-    .url { font-size: 10px; font-family: monospace; color: var(--muted); padding: 4px 9px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
-
-    /* ── FEED ── */
-    main { flex: 1; overflow-y: auto; padding: 14px 16px 8px; display: flex; flex-direction: column; gap: 10px; }
     main::-webkit-scrollbar { width: 3px; }
     main::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-    .msg { max-width: 82%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.55; animation: pop 0.18s ease; }
+
+    /* ── HEADER ── */
+    .logo { font-size: 15px; font-weight: 700; letter-spacing: 5px; white-space: nowrap; }
+    .logo em { color: var(--accent); font-style: normal; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 99px; background: var(--surface); border: 1px solid var(--border);
+      font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+      color: var(--muted); white-space: nowrap; transition: background 0.2s, color 0.2s;
+    }
+    .pill.on { background: var(--gdim); border-color: rgba(34,197,94,0.3); color: var(--green); }
+    .pill.warn { background: rgba(248,113,113,0.1); border-color: rgba(248,113,113,0.3); color: var(--red); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .pill.on .dot { animation: blink 2s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+    .spacer { flex: 1 1 auto; }
+    .enc-badge {
+      font-size: 9px; font-weight: 700; letter-spacing: 1px; padding: 3px 7px;
+      border-radius: 4px; white-space: nowrap;
+    }
+    .enc-badge.on  { background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.25); color: var(--green); }
+    .enc-badge.off { background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.2); color: var(--red); }
+    .url { font-size: 10px; font-family: monospace; color: var(--muted); padding: 4px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; white-space: nowrap; }
+
+    /* ── CHAT ── */
+    .msg {
+      max-width: min(86%, 42rem); padding: 10px 14px; border-radius: 14px;
+      font-size: clamp(0.875rem, 0.84rem + 0.2vw, 0.9375rem);
+      line-height: 1.55; overflow-wrap: anywhere; animation: pop 0.18s ease;
+    }
     @keyframes pop { from { opacity:0; transform:translateY(4px); } }
     .msg-j   { align-self:flex-start; background:var(--adim);   border:1px solid rgba(99,102,241,0.18); border-bottom-left-radius:4px; }
     .msg-u   { align-self:flex-end;   background:var(--surface); border:1px solid var(--border);        border-bottom-right-radius:4px; }
-    .msg-sys { align-self:center; font-size:11px; color:var(--muted); padding:2px 0; background:transparent; border:none; letter-spacing:0.3px; }
-    .lbl { font-size:9px; font-weight:700; letter-spacing:2px; text-transform:uppercase; opacity:0.45; margin-bottom:4px; }
+    .msg-sys { align-self:center; max-width:100%; font-size:0.6875rem; color:var(--muted); padding:2px 0; background:transparent; border:none; letter-spacing:0.3px; text-align:center; }
+    .lbl { font-size:0.5625rem; font-weight:700; letter-spacing:2px; text-transform:uppercase; opacity:0.55; margin-bottom:4px; }
     .msg-j .lbl { color:var(--accent); }
     .msg-u .lbl { color:var(--muted); text-align:right; }
 
+    /* Pending / failed commands carry their own accessible state and retry. */
+    .msg-pending { border-style: dashed; }
+    .msg-failed  { border-color: rgba(248,113,113,0.5); background: rgba(248,113,113,0.08); }
+    .cmd-state { font-size:0.625rem; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:var(--muted); margin-top:8px; }
+    .cmd-state.failed { color: var(--red); }
+    .retry-btn {
+      margin-top:8px; min-height:44px; padding:8px 14px; border-radius:10px; cursor:pointer;
+      background:rgba(248,113,113,0.14); border:1px solid rgba(248,113,113,0.4);
+      color:#fca5a5; font-size:0.6875rem; font-weight:700; letter-spacing:1px;
+    }
+
+    /* ── WARNINGS ── */
+    .notice {
+      align-self:stretch; max-width:100%; border-radius:12px; padding:12px 14px;
+      font-size:0.75rem; line-height:1.6;
+      background:rgba(248,113,113,0.09); border:1px solid rgba(248,113,113,0.3);
+    }
+    .notice strong { color:#fca5a5; }
+    .notice button {
+      margin-top:10px; min-height:44px; padding:8px 14px; border-radius:10px; cursor:pointer;
+      background:var(--surface); border:1px solid var(--border); color:var(--text);
+      font-size:0.6875rem; font-weight:700; letter-spacing:1px;
+    }
+
     /* ── FILE CARD ── */
     .msg-file {
-      align-self: flex-end;
+      align-self: flex-end; max-width: min(86%, 42rem);
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 14px; border-bottom-right-radius: 4px;
       padding: 11px 14px; display: flex; align-items: center; gap: 12px;
-      max-width: 82%; animation: pop 0.18s ease;
+      animation: pop 0.18s ease;
     }
+    .msg-file.received { align-self:flex-start; border-bottom-left-radius:4px; border-bottom-right-radius:14px; }
     .fc-icon { font-size: 26px; flex-shrink: 0; }
     .fc-meta { flex: 1; min-width: 0; }
-    .fc-lbl  { font-size:9px; font-weight:700; letter-spacing:2px; text-transform:uppercase; opacity:0.45; color:var(--muted); margin-bottom:4px; }
-    .fc-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .fc-size { font-size: 11px; color: var(--muted); margin-top: 2px; }
-    .fc-bar-wrap { height: 3px; background: var(--border); border-radius: 2px; margin-top: 7px; overflow: hidden; }
-    .fc-bar { height: 100%; width: 0%; background: var(--accent); border-radius: 2px; transition: width 0.12s linear; }
-    .fc-status { font-size: 10px; font-weight: 700; letter-spacing: 1px; flex-shrink: 0; color: var(--muted); }
+    .fc-lbl  { font-size:0.5625rem; font-weight:700; letter-spacing:2px; text-transform:uppercase; opacity:0.55; color:var(--muted); margin-bottom:4px; }
+    .fc-name { font-size:0.8125rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .fc-size { font-size:0.6875rem; color: var(--muted); margin-top:2px; }
+    .fc-bar-wrap { height:3px; background:var(--border); border-radius:2px; margin-top:7px; overflow:hidden; }
+    .fc-bar { height:100%; width:0%; background:var(--accent); border-radius:2px; transition:width 0.12s linear; }
+    .fc-status { font-size:0.625rem; font-weight:700; letter-spacing:1px; flex-shrink:0; color:var(--muted); }
     .fc-status.done { color: var(--green); }
-    .fc-status.err  { color: #f87171; }
-    .fc-dl { display:block; margin-top:6px; font-size:11px; color:var(--accent); text-decoration:none; font-weight:600; }
-    .fc-dl:hover { opacity: 0.8; }
+    .fc-status.err  { color: var(--red); }
+    .fc-dl, .fc-cancel {
+      display:inline-block; margin-top:6px; font-size:0.6875rem; color:var(--accent);
+      text-decoration:none; font-weight:600; min-height:32px; line-height:32px;
+      background:none; border:none; cursor:pointer; padding:0 6px;
+    }
+    .fc-cancel { color: var(--red); margin-left:8px; }
 
-    /* ── FOOTER ── */
-    footer { flex-shrink:0; padding:10px 14px; border-top:1px solid var(--border); background:rgba(7,9,15,0.95); display:flex; gap:8px; align-items:center; }
-    #inp { flex:1; padding:11px 14px; background:var(--surface); border:1.5px solid var(--border); border-radius:12px; color:var(--text); font-size:14px; outline:none; transition:border-color 0.15s; }
+    /* ── CONTROLS ── */
+    #inp {
+      flex: 1 1 9rem; min-width: 0; padding: 11px 14px; background:var(--surface);
+      border:1.5px solid var(--border); border-radius:12px; color:var(--text);
+      font-size:16px; outline:none; transition:border-color 0.15s;
+    }
     #inp:focus { border-color: var(--accent); }
     #inp::placeholder { color: var(--muted); }
-    .btn { padding:11px 15px; border:none; border-radius:12px; font-size:11px; font-weight:700; letter-spacing:1.5px; cursor:pointer; transition:opacity 0.15s,transform 0.1s; }
+    .btn, .btn-attach, #mic-btn, #spk-btn, .retry-btn, .notice button, .fc-cancel {
+      min-height:44px; min-width:44px;
+    }
+    .btn {
+      padding:10px 13px; border:none; border-radius:12px; font-size:0.6875rem;
+      font-weight:700; letter-spacing:1px; cursor:pointer;
+      transition:opacity 0.15s, transform 0.1s; white-space:nowrap;
+    }
     .btn:active { transform: scale(0.96); }
     .btn:hover  { opacity: 0.82; }
     .btn-send { background: var(--accent); color: #fff; }
-    .btn-wake { background:var(--surface); border:1px solid var(--border); color:var(--muted); display:none; }
-    .btn-wake.show { display:block; color:var(--green); border-color:rgba(34,197,94,0.35); }
-    .btn-attach {
+    /* The WAKE control is only useful while the assistant is asleep. It must
+       be removed from layout entirely when active, or the footer wraps on a
+       narrow phone even though the button is not needed. */
+    .btn-wake { background:var(--surface); border:1px solid var(--border); color:var(--muted); }
+    #wake { display:none; }
+    #wake.show { display:block; color:var(--green); border-color:rgba(34,197,94,0.35); }
+    #install { display:none; }
+    #install.show { display:block; }
+    .btn-attach, #mic-btn, #spk-btn {
       background: var(--surface); border: 1px solid var(--border); color: var(--muted);
-      padding: 11px 13px; font-size: 16px; line-height: 1; border-radius: 12px;
-      cursor: pointer; transition: opacity 0.15s, transform 0.1s; display: flex;
-      align-items: center; justify-content: center; flex-shrink: 0;
+      padding: 10px 12px; font-size: 16px; line-height:1; border-radius:12px;
+      cursor:pointer; display:inline-flex; align-items:center; justify-content:center;
+      flex-shrink:0; transition:opacity 0.15s, transform 0.1s, background 0.2s, border-color 0.2s;
     }
-    .btn-attach:hover  { opacity: 0.82; border-color: var(--accent); color: var(--accent); }
-    .btn-attach:active { transform: scale(0.96); }
-
-    /* ── MIC BUTTON ── */
-    #mic-btn {
-      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
-      padding: 11px 13px; font-size: 16px; line-height: 1; border-radius: 12px;
-      cursor: pointer; transition: opacity 0.15s, transform 0.1s, background 0.2s, border-color 0.2s;
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    #mic-btn:hover  { opacity: 0.82; border-color: var(--accent); color: var(--accent); }
-    #mic-btn:active { transform: scale(0.96); }
-    #mic-btn.recording {
-      background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: #ef4444;
-      animation: mic-pulse 1s ease-in-out infinite;
-    }
-    #mic-btn.unsupported { opacity: 0.3; cursor: not-allowed; }
+    .btn-attach:hover, #mic-btn:hover, #spk-btn:hover { opacity:0.82; border-color:var(--accent); color:var(--accent); }
+    .btn-attach:active, #mic-btn:active { transform: scale(0.96); }
+    #mic-btn.recording { background:rgba(239,68,68,0.15); border-color:rgba(239,68,68,0.45); color:#ef4444; animation:mic-pulse 1s ease-in-out infinite; }
+    #mic-btn.unsupported { opacity:0.4; cursor:not-allowed; }
     @keyframes mic-pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.65;transform:scale(0.97)} }
+    #spk-btn.recording { background:rgba(239,68,68,0.15); border-color:rgba(239,68,68,0.45); color:#ef4444; }
+    :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
-    /* ── SPEAKER MUTE (this device only) ── */
-    #spk-btn {
-      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
-      padding: 6px 11px; font-size: 15px; line-height: 1; border-radius: 12px;
-      cursor: pointer; display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0; transition: opacity 0.15s, background 0.2s, border-color 0.2s;
-    }
-    #spk-btn:hover { opacity: 0.82; border-color: var(--accent); }
-    #spk-btn.recording { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: #ef4444; }
-
-    /* ── CONFIRMATION CARD (irreversible actions) ── */
+    /* ── CONFIRMATION ── */
     .confirm-card {
-      align-self: center; width: min(100%, 420px);
-      background: rgba(239,68,68,0.10); border: 1px solid rgba(239,68,68,0.35);
-      border-radius: 14px; padding: 16px 18px; animation: pop 0.18s ease;
+      align-self:center; width:min(100%, 26rem);
+      background:rgba(239,68,68,0.10); border:1px solid rgba(239,68,68,0.35);
+      border-radius:14px; padding:16px 18px; animation:pop 0.18s ease;
     }
-    .confirm-title { font-size: 14px; font-weight: 700; color: #fca5a5; margin-bottom: 6px; }
-    .confirm-detail { font-size: 12px; line-height: 1.55; color: var(--muted); }
-    .confirm-row { display: flex; gap: 10px; margin-top: 14px; }
+    .confirm-title { font-size:0.875rem; font-weight:700; color:#fca5a5; margin-bottom:6px; }
+    .confirm-detail { font-size:0.75rem; line-height:1.55; color:var(--muted); }
+    .confirm-row { display:flex; gap:10px; margin-top:14px; }
     .confirm-btn {
-      flex: 1; min-height: 44px; border-radius: 10px; cursor: pointer;
-      font-size: 11px; font-weight: 700; letter-spacing: 1.5px;
-      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+      flex:1; min-height:44px; border-radius:10px; cursor:pointer;
+      font-size:0.6875rem; font-weight:700; letter-spacing:1px;
+      background:var(--surface); border:1px solid var(--border); color:var(--text);
     }
-    .confirm-yes { background: rgba(239,68,68,0.22); border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+    .confirm-yes { background:rgba(239,68,68,0.22); border-color:rgba(239,68,68,0.5); color:#fca5a5; }
 
     /* ── TOAST ── */
     #toast {
-      position:fixed; top:66px; left:50%; transform:translateX(-50%) translateY(-8px);
+      position:fixed; top:calc(58px + env(safe-area-inset-top)); left:50%;
+      transform:translateX(-50%) translateY(-8px); z-index:10;
+      max-width:calc(100% - 28px); text-align:center; white-space:normal;
       background:rgba(34,197,94,0.16); border:1px solid rgba(34,197,94,0.4);
-      color:var(--green); font-size:12px; font-weight:700; letter-spacing:1px;
-      padding:7px 18px; border-radius:99px;
-      opacity:0; transition:opacity 0.22s,transform 0.22s;
-      pointer-events:none; white-space:nowrap;
+      color:var(--green); font-size:0.75rem; font-weight:700; letter-spacing:0.5px;
+      padding:7px 16px; border-radius:99px;
+      opacity:0; transition:opacity 0.22s, transform 0.22s; pointer-events:none;
     }
     #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+    /* ── RESPONSIVE BREAKPOINTS ── */
+    /* Compact phones: give the input its own row so nothing gets squeezed out. */
+    @media (max-width: 359px) {
+      .logo { font-size:0.75rem; letter-spacing:3px; }
+      .url { display:none; }
+      #inp { flex-basis:100%; order:1; }
+      footer > .btn-attach, footer > #mic-btn, footer > #wake, footer > .btn-send { order:2; }
+      footer > .btn-send { flex:1 1 auto; }
+      .btn { padding:10px 10px; }
+    }
+    /* Normal phones: one row, but every control can shrink except the input. */
+    @media (min-width: 360px) and (max-width: 599px) {
+      #inp { flex:1 1 6rem; }
+      .btn { padding:10px 11px; }
+      .enc-badge { font-size:0.5rem; }
+    }
+    /* Tablets: cap the conversation so it does not stretch across the glass. */
+    @media (min-width: 600px) {
+      :root { --chat-max: 44rem; }
+      .msg, .msg-file { max-width: min(76%, 40rem); }
+      header { justify-content:flex-start; }
+    }
+    /* Desktop: a comfortable reading column. */
+    @media (min-width: 1024px) {
+      :root { --chat-max: 52rem; }
+      .msg, .msg-file { max-width: min(68%, 42rem); }
+      .pill, .btn, .enc-badge { font-size:0.75rem; }
+      .msg { font-size:0.9375rem; }
+    }
+    /* Short landscape: reclaim vertical space; keep controls on screen. */
+    @media (max-height: 480px) and (orientation: landscape) {
+      header { padding-top:calc(4px + env(safe-area-inset-top)); padding-bottom:4px; }
+      footer { padding-top:5px; padding-bottom:calc(5px + env(safe-area-inset-bottom)); }
+      main { padding-top:6px; padding-bottom:calc(4px + env(safe-area-inset-bottom)); }
+      .logo { font-size:0.75rem; letter-spacing:3px; }
+      .url { display:none; }
+      #toast { top:calc(46px + env(safe-area-inset-top)); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration:0.01ms !important; animation-iteration-count:1 !important;
+        transition-duration:0.01ms !important; scroll-behavior:auto !important;
+      }
+    }
   </style>
 </head>
 <body>
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <header>
     <div class="logo"><em>S</em>.A.N.T.O</div>
-    <div class="pill" id="pill"><span class="dot"></span><span id="st">Connecting</span></div>
-    <div class="enc-badge" id="enc">AES-GCM</div>
+    <div class="pill" id="pill" role="status" aria-live="polite" aria-label="Connection status">
+      <span class="dot" aria-hidden="true"></span><span id="st">Connecting</span>
+    </div>
+    <span class="enc-badge" id="enc" title="Command encryption">AES-GCM</span>
     <div class="spacer"></div>
-    <button id="spk-btn" onclick="toggleMute()" title="Mute assistant voice on this phone">🔊</button>
-    <button class="btn btn-wake" id="install" onclick="installApp()"
-            style="display:none;padding:6px 11px">INSTALL</button>
-    <div class="url">__IP__:__PORT__</div>
+    <button id="spk-btn" type="button" onclick="toggleMute()" aria-label="Mute assistant voice on this phone" aria-pressed="false" title="Mute assistant voice on this phone">🔊</button>
+    <button class="btn btn-wake" id="install" type="button" onclick="installApp()" aria-label="Install S.A.N.T.O">INSTALL</button>
+    <span class="url" aria-hidden="true">__IP__:__PORT__</span>
   </header>
-  <main id="feed"></main>
+
+  <main id="feed" role="log" aria-live="polite" aria-label="Conversation with S.A.N.T.O"></main>
+
   <footer>
-    <input id="inp" placeholder="Send a command to S.A.N.T.O…" autocomplete="off">
-    <label class="btn-attach" for="file-inp" title="Send file">📎</label>
-    <input type="file" id="file-inp" multiple accept="*/*" style="display:none">
-    <button id="mic-btn" onclick="doMic()" title="Voice command">🎤</button>
-    <button class="btn btn-wake" id="wake" onclick="doWake()">WAKE</button>
-    <button class="btn btn-send" onclick="doSend()">SEND</button>
+    <input id="inp" type="text" enterkeyhint="send" placeholder="Send a command to S.A.N.T.O…"
+           autocomplete="off" aria-label="Command for S.A.N.T.O">
+    <label class="btn-attach" for="file-inp" title="Send file" aria-label="Attach a file">📎</label>
+    <input type="file" id="file-inp" multiple accept="*/*" style="display:none" aria-label="Choose files to send">
+    <button id="mic-btn" type="button" onclick="doMic()" aria-label="Start voice input" title="Voice command">🎤</button>
+    <button class="btn btn-wake" id="wake" type="button" onclick="doWake()" aria-label="Wake S.A.N.T.O">WAKE</button>
+    <button class="btn btn-send" id="send-btn" type="button" onclick="doSend()" aria-label="Send command">SEND</button>
   </footer>
 
   <script src="/core.js" defer></script>

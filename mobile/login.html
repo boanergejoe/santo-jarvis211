@@ -2,11 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-  <title>S.A.N.T.O</title>
+  <!-- Zoom is allowed on purpose: pairing is a 8-character key people read off
+       a desktop screen, often at arm's length on a phone. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>S.A.N.T.O — Pair</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#6366f1">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="S.A.N.T.O">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="icon" type="image/png" href="/icon-192.png">
@@ -20,96 +23,86 @@
       --adim:   rgba(99,102,241,0.15);
       --text:   #dde3ed;
       --muted:  #5e6a7e;
+      --red:    #f87171;
     }
-    html, body {
-      height: 100%;
-      background: var(--bg);
-      color: var(--text);
+    html {
+      background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      /* Text enlargement is a browser setting; never clamp it with px bodies. */
+      font-size: 100%;
     }
+    body {
+      min-height: 100vh; min-height: 100dvh;
+      background: var(--bg); color: var(--text);
+      display: flex; align-items: center; justify-content: center;
+      padding-top: calc(16px + env(safe-area-inset-top));
+      padding-right: max(16px, env(safe-area-inset-right));
+      padding-bottom: calc(16px + env(safe-area-inset-bottom));
+      padding-left: max(16px, env(safe-area-inset-left));
+      overflow-x: hidden;
+    }
+    /* Fluid card: it used to be a fixed 340px, which overflowed small phones
+       and left a tiny island on tablets. */
     .card {
-      width: 340px;
-      padding: 44px 36px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      text-align: center;
+      width: 100%; max-width: 26rem;
+      padding: clamp(20px, 5vw, 44px) clamp(18px, 5vw, 36px);
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 22px; text-align: center;
+      max-height: 100%; overflow-y: auto;
     }
     .logo {
-      font-size: 28px;
-      font-weight: 700;
-      letter-spacing: 10px;
-      margin-bottom: 6px;
+      font-size: clamp(1.25rem, 5vw, 1.75rem);
+      font-weight: 700; letter-spacing: clamp(4px, 2vw, 10px);
+      margin-bottom: 6px; line-height: 1.2;
     }
     .logo em { color: var(--accent); font-style: normal; }
     .sub {
-      font-size: 11px;
-      color: var(--muted);
-      letter-spacing: 3px;
-      text-transform: uppercase;
-      margin-bottom: 10px;
+      font-size: clamp(0.625rem, 2.5vw, 0.6875rem);
+      color: var(--muted); letter-spacing: 3px; text-transform: uppercase;
+      margin-bottom: 12px;
     }
-    .hint {
-      font-size: 12px;
-      color: var(--muted);
-      line-height: 1.55;
-      margin-bottom: 28px;
+    .hint, .voice-note {
+      font-size: clamp(0.75rem, 2.8vw, 0.8125rem);
+      color: var(--muted); line-height: 1.6; text-align: left;
     }
-    .key-wrap {
-      position: relative;
-      margin-bottom: 16px;
-    }
+    .hint { margin-bottom: 20px; }
+    .hint strong, .voice-note strong { color: var(--text); }
+    .key-wrap { margin-bottom: 12px; }
     .key-input {
-      width: 100%;
-      padding: 18px 14px;
+      display: block; width: 100%;
+      /* 16px minimum stops iOS Safari zooming the field on focus. */
+      padding: clamp(14px, 4vw, 18px) 8px;
       background: rgba(255,255,255,0.05);
-      border: 1.5px solid var(--border);
-      border-radius: 14px;
+      border: 1.5px solid var(--border); border-radius: 14px;
       color: var(--text);
-      font-size: 30px;
-      font-weight: 700;
-      font-family: 'Courier New', monospace;
-      text-align: center;
-      letter-spacing: 10px;
-      text-transform: uppercase;
-      outline: none;
+      font-size: clamp(1.375rem, 8vw, 1.875rem);
+      font-weight: 700; font-family: ui-monospace, 'Courier New', monospace;
+      text-align: center; letter-spacing: clamp(4px, 2.5vw, 10px);
+      text-transform: uppercase; outline: none; caret-color: var(--accent);
       transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
-      caret-color: var(--accent);
     }
     .key-input::placeholder {
-      color: rgba(94,106,126,0.5);
-      letter-spacing: 6px;
-      font-size: 20px;
+      color: rgba(94,106,126,0.5); letter-spacing: 6px; font-size: 1.125rem;
     }
     .key-input:focus {
-      border-color: var(--accent);
-      background: var(--adim);
+      border-color: var(--accent); background: var(--adim);
       box-shadow: 0 0 0 3px rgba(99,102,241,0.12);
     }
     .err {
-      font-size: 12px;
-      color: #f87171;
-      min-height: 18px;
-      margin-bottom: 14px;
+      font-size: clamp(0.75rem, 2.8vw, 0.8125rem); color: var(--red);
+      min-height: 1.4em; margin-bottom: 12px; text-align: left;
+      line-height: 1.5;
     }
     .btn {
-      width: 100%;
-      padding: 14px;
-      background: var(--accent);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 3px;
-      border: none;
-      border-radius: 12px;
-      cursor: pointer;
+      width: 100%; min-height: 48px; padding: 14px;
+      background: var(--accent); color: #fff;
+      font-size: 0.75rem; font-weight: 700; letter-spacing: 3px;
+      border: none; border-radius: 12px; cursor: pointer;
       transition: opacity 0.15s, transform 0.1s;
     }
     .btn:hover  { opacity: 0.88; }
     .btn:active { transform: scale(0.98); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     @keyframes shake {
       0%,100% { transform: translateX(0); }
       20%,60% { transform: translateX(-7px); }
@@ -117,117 +110,149 @@
     }
     .shake { animation: shake 0.35s ease; }
     .voice-note {
-      font-size: 10px;
-      color: var(--muted);
-      margin-top: 20px;
-      line-height: 1.6;
-      text-align: left;
+      margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px;
     }
     .voice-note code {
-      background: rgba(255,255,255,0.07);
-      padding: 1px 4px;
-      border-radius: 3px;
-      font-family: 'Courier New', monospace;
-      font-size: 9px;
+      background: rgba(255,255,255,0.07); padding: 1px 4px; border-radius: 3px;
+      font-family: ui-monospace, 'Courier New', monospace; font-size: 0.75em;
+      overflow-wrap: anywhere;
     }
     #reconnecting {
-      display: none;
-      color: var(--muted);
-      font-size: 12px;
-      margin-bottom: 16px;
+      display: none; color: var(--muted);
+      font-size: clamp(0.75rem, 2.8vw, 0.8125rem); margin-bottom: 16px;
+    }
+    /* Short landscape: keep the button reachable without scrolling. */
+    @media (max-height: 480px) and (orientation: landscape) {
+      body { align-items: flex-start; }
+      .card { padding: 14px 18px; }
+      .hint { margin-bottom: 10px; }
+      .voice-note { margin-top: 10px; padding-top: 8px; }
+      .logo { font-size: 1.125rem; }
+    }
+    @media (min-width: 600px) {
+      body { padding: 24px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="card" id="card">
-    <div class="logo"><em>S</em>.A.N.T.O</div>
-    <div class="sub">Remote Access</div>
-    <p id="reconnecting">Reconnecting…</p>
-    <p class="hint">Press <strong style="color:var(--text)">Remote Control</strong> in the S.A.N.T.O desktop app to get a QR code or session key.</p>
+  <main class="card" id="card">
+    <h1 class="logo"><em>S</em>.A.N.T.O</h1>
+    <p class="sub">Remote Access</p>
+    <p id="reconnecting" role="status" aria-live="polite">Reconnecting…</p>
+    <p class="hint">Press <strong>Remote Control</strong> in the S.A.N.T.O desktop app to get a QR code or session key.</p>
     <div class="key-wrap">
-      <input class="key-input" id="key" type="text" maxlength="8"
+      <label class="sub" for="key" style="display:block;margin-bottom:6px">8-character key</label>
+      <input class="key-input" id="key" type="text" inputmode="text" maxlength="8"
              autocomplete="off" autocorrect="off" spellcheck="false"
+             aria-describedby="err"
              placeholder="· · · · · · · ·">
     </div>
-    <div class="err" id="err"></div>
-    <button class="btn" onclick="doLogin()">CONNECT</button>
+    <div class="err" id="err" role="alert" aria-live="assertive"></div>
+    <button class="btn" id="connect" type="button" onclick="doLogin()">CONNECT</button>
     <p class="voice-note">
-      🎤 <strong style="color:var(--text)">Voice commands:</strong> open S.A.N.T.O over
-      <code>HTTPS</code> (a tunnel URL works) or on <code>localhost</code>, then allow
-      microphone access when the browser asks. Plain HTTP cannot use voice or encryption.
+      🎤 <strong>Voice commands:</strong> open S.A.N.T.O over <code>HTTPS</code>
+      (a tunnel URL works) or on <code>localhost</code>, then allow microphone
+      access when the browser asks. Plain HTTP cannot use voice or encryption.
     </p>
-  </div>
+  </main>
 
   <script>
-    // Try auto-reconnect with stored device token (set on first QR login)
-    (async function() {
+    'use strict';
+    const errEl = document.getElementById('err');
+    const inp = document.getElementById('key');
+    const card = document.getElementById('card');
+    const reconnecting = document.getElementById('reconnecting');
+
+    function say(msg) { errEl.textContent = msg || ''; }
+
+    // Auto-reconnect with a stored device token (set on first QR login).
+    (async function () {
       const devTok = localStorage.getItem('santo_device_token');
       if (!devTok) return;
-      document.getElementById('reconnecting').style.display = 'block';
+      reconnecting.style.display = 'block';
       try {
         const r = await fetch('/api/device-login', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
           body: JSON.stringify({ device_token: devTok }),
         });
         const d = await r.json();
-        if (d.ok && d.token) {
+        if (r.ok && d.ok && d.token) {
           sessionStorage.setItem('santo_key', d.key);
           sessionStorage.setItem('santo_token', d.token);
           location.replace('/');
           return;
         }
-      } catch (_) {}
-      // Device token rejected (server restarted) — clear it and show normal form
-      localStorage.removeItem('santo_device_token');
-      document.getElementById('reconnecting').style.display = 'none';
+        say(d.error || 'Saved device was revoked. Pair again below.');
+      } catch (_) {
+        // A server that is asleep or restarting: keep the token so this page
+        // can retry after reload instead of silently forgetting the device.
+        say('Computer is not reachable. Start S.A.N.T.O and try again.');
+      }
+      reconnecting.style.display = 'none';
     })();
 
-    const inp = document.getElementById('key');
+    if (window.isSecureContext === false && !['localhost', '127.0.0.1', '[::1]']
+        .includes(location.hostname)) {
+      say('This page is not secure. Use HTTPS for encrypted commands and voice.');
+    }
+
     inp.focus();
 
     // The desktop issues eight characters from A-H, J-K, M-N, P-Z and 2-9.
     // Typing O/I/L/0/1 can never match — filter them before they burn a try.
     inp.addEventListener('input', () => {
       inp.value = inp.value.toUpperCase().replace(/[^A-HJ-KM-NP-Z2-9]/g, '');
+      say('');
       if (inp.value.length === 8) doLogin();
     });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
+    let _busy = false;
     async function doLogin() {
+      if (_busy) return;
       const key = inp.value.trim();
-      if (key.length !== 8) { shake(); return; }
-      let data;
+      if (key.length !== 8) { shake(); say('Enter all 8 characters of the key.'); return; }
+      _busy = true;
+      const btn = document.getElementById('connect');
+      btn.disabled = true; btn.textContent = 'CONNECTING…';
       try {
         const r = await fetch('/login', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
           body: JSON.stringify({ pin: key })
         });
-        data = await r.json();
-      } catch (e) {
-        document.getElementById('err').textContent = 'Connection error';
-        shake(); return;
-      }
-      if (data.ok && data.token) {
-        sessionStorage.setItem('santo_key', key);
-        sessionStorage.setItem('santo_token', data.token);
-        location.href = '/';
-      } else {
-        inp.value = '';
-        inp.focus();
+        const data = await r.json();
+        if (r.ok && data.ok && data.token) {
+          sessionStorage.setItem('santo_key', key);
+          sessionStorage.setItem('santo_token', data.token);
+          // Manual pairing now gets a persistent device token too, so this
+          // phone can renew silently after the desktop app restarts.
+          if (data.device_token) localStorage.setItem('santo_device_token', data.device_token);
+          location.replace('/');
+          return;
+        }
         // Surface the server's real reason, including 429 retry-after text.
-        document.getElementById('err').textContent =
-          data.error || 'Invalid or expired key';
+        say(data.error || 'Invalid or expired key. Get a new one from the desktop.');
+        inp.value = ''; inp.focus(); shake();
+      } catch (_) {
+        say('Cannot reach the computer. Check that S.A.N.T.O is running.');
         shake();
+      } finally {
+        _busy = false; btn.disabled = false; btn.textContent = 'CONNECT';
       }
     }
 
     function shake() {
-      const c = document.getElementById('card');
-      c.classList.remove('shake');
-      void c.offsetWidth;
-      c.classList.add('shake');
+      card.classList.remove('shake');
+      void card.offsetWidth;
+      card.classList.add('shake');
     }
   </script>
 </body>

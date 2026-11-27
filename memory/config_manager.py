@@ -154,6 +154,26 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
     _write_config(data)
 
 
+# ── Remembered phone devices ──────────────────────────────────────────────────
+# A device token is a long-lived random credential, separate from the short
+# bearer token. Storing it here means a desktop restart does not silently
+# unpair every phone. It lives beside the other credentials in api_keys.json
+# and is always written through the atomic, locked config writer.
+
+@_locked
+def get_paired_devices() -> dict:
+    data = load_api_keys().get("paired_devices", {})
+    return dict(data) if isinstance(data, dict) else {}
+
+
+@_locked
+def save_paired_devices(devices: dict) -> None:
+    ensure_config_dir()
+    data = _read_for_write()
+    data["paired_devices"] = dict(devices or {})
+    _write_config(data)
+
+
 # ── Assistant voice ──────────────────────────────────────────────────────────
 # Gemini Live prebuilt voices. Names are proper nouns — identical in every
 # language, so this list is safe to show verbatim in any locale.
