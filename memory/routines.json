@@ -25,8 +25,8 @@
    "source": "",
    "created": 1795812017.6294105,
    "next_ts": 0.0,
-   "last_run": 1795813983.1069248,
-   "runs": 2,
+   "last_run": 1795818313.3852236,
+   "runs": 3,
    "last_result": "ran"
   },
   {
@@ -84,10 +84,10 @@
    "enabled": true,
    "source": "",
    "created": 1795812017.6383972,
-   "next_ts": 1795815000.0,
+   "next_ts": 1795818600.0,
    "last_run": 1795814008.1165853,
    "runs": 1,
-   "last_result": "ran"
+   "last_result": "skipped: missed by 55 min"
   }
  ],
  "seeded": true
