@@ -157,6 +157,14 @@ set of files for every platform. Scan the **Remote Control** QR code, then use
 **Install app** (Android/Chrome/Edge) or **Add to Home Screen** (iPhone/Safari).
 It opens full-screen like a native app and talks to S.A.N.T.O on your computer.
 
+It is a full voice endpoint, not just a text remote: the phone streams its
+microphone to Gemini Live and plays the assistant's reply back through its own
+speaker (muteable per device). One versioned `/ws/phone` socket carries commands,
+logs, status, files and audio, with backoff, heartbeat and token renewal. Every
+desktop control is reachable from it, including the confirmation gate for
+shutdown, restart and Wi-Fi. [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) has
+the full list.
+
 Browsers require HTTPS before they will install a web app on a phone — a plain
 `http://192.168.x.x` address will open in a tab but cannot be installed. The
 full instructions, including a one-line HTTPS tunnel, are in

@@ -121,6 +121,8 @@ CHANNELS            = 1
 SEND_SAMPLE_RATE    = 16000 
 RECEIVE_SAMPLE_RATE = 24000
 CHUNK_SIZE          = 1024
+# The phone socket uses the same PCM16 mono rate the mic path already uses.
+PHONE_SAMPLE_RATE   = 16000
 
 # RMS below which 16-bit PCM is treated as room silence; above _LEVEL_FULL it
 # reads as a full-height waveform. Tuned so ordinary speech lands mid-range and
@@ -192,6 +194,34 @@ _CURSOR_SLACK = 0.15
 # slightly before the sound far better than one that moves after it — the
 # broadcast limits are about 45 ms of lag against 125 ms of lead — so where
 # this is uncertain it is biased to lead.
+
+
+def _to_phone_pcm(pcm: bytes,
+                  src_rate: int = RECEIVE_SAMPLE_RATE,
+                  dst_rate: int = PHONE_SAMPLE_RATE) -> bytes:
+    """Resample assistant speech from the speaker rate to the phone wire rate.
+
+    Audio frames on /ws/phone are PCM16 mono 16 kHz. Gemini delivers 24 kHz, so
+    every block played locally is mirrored at 16 kHz for the phone. Linear
+    interpolation is cheap enough to run per 200 ms batch on the audio loop.
+    """
+    try:
+        x = np.frombuffer(pcm, dtype=np.int16)
+        if x.size == 0:
+            return b""
+        if src_rate == dst_rate:
+            return x.astype('<i2').tobytes()
+        n = int(round(x.size * dst_rate / src_rate))
+        if n < 1:
+            return b""
+        pos = np.linspace(0, x.size - 1, n)
+        lo = np.floor(pos).astype(np.int64)
+        hi = np.minimum(lo + 1, x.size - 1)
+        frac = pos - lo
+        y = x[lo].astype(np.float64) * (1.0 - frac) + x[hi].astype(np.float64) * frac
+        return np.clip(np.rint(y), -32768, 32767).astype('<i2').tobytes()
+    except Exception:
+        return b""
 
 
 def _pcm_visemes(samples, sr: int = 24000):
@@ -2163,6 +2193,20 @@ class JarvisLive:
                     except asyncio.QueueEmpty:
                         break
 
+                # Mirror this batch to every phone on the unified socket. The
+                # desktop speakers still play it; the server mutes playback
+                # per-device. Sending is a task so a slow phone can never stall
+                # the speaker, and audio is never replayed after a reconnect.
+                if self._dashboard is not None:
+                    try:
+                        phone_pcm = _to_phone_pcm(bytes(batch))
+                        if phone_pcm:
+                            asyncio.create_task(
+                                self._dashboard.broadcast_audio(phone_pcm)
+                            )
+                    except Exception:
+                        pass
+
                 # Drive the HUD waveform and the avatar's mouth from S.A.N.T.O's
                 # own voice. The batch is up to 200 ms long, so we hand over a
                 # *schedule* of 20 ms viseme frames instead of a single averaged
@@ -2536,6 +2580,62 @@ class JarvisLive:
         self.ui.write_log("SYS: Phone connected via Remote Dashboard.")
         self.ui.notify_phone_connected()
 
+    def _on_phone_wake(self) -> None:
+        """WAKE from a phone (button or device-control) wakes the desktop too."""
+        try:
+            self.wake(reason="remote phone")
+            if self._dashboard is not None:
+                asyncio.create_task(self._dashboard.broadcast(
+                    {"type": "wake"}
+                ))
+        except Exception as e:
+            print(f"[Dashboard] Wake callback error: {e}")
+
+    def _on_phone_sleep(self) -> None:
+        """SLEEP from a phone puts the desktop assistant back to sleep."""
+        try:
+            self.sleep(reason="remote phone")
+            if self._dashboard is not None:
+                asyncio.create_task(self._dashboard.broadcast(
+                    {"type": "status", "state": "sleeping"}
+                ))
+        except Exception as e:
+            print(f"[Dashboard] Sleep callback error: {e}")
+
+    def _on_confirm_show(self, title, detail, key=None) -> None:
+        """Mirror an irreversible-action prompt onto connected phones.
+
+        Called from an action's worker thread, while `ui.show_confirm` marshals
+        the HUD banner onto the Qt thread. Both devices can answer the same key.
+        """
+        self.ui.show_confirm(title, detail)
+        try:
+            d, loop = self._dashboard, getattr(self, "_loop", None)
+            if d is not None and loop is not None:
+                asyncio.run_coroutine_threadsafe(
+                    d.request_confirmation(key or "", title, detail), loop)
+        except Exception as e:
+            print(f"[Dashboard] Remote confirmation prompt failed: {e}")
+
+    def _on_confirm_hide(self) -> None:
+        """Retract the banner from the HUD and from every phone."""
+        self.ui.hide_confirm()
+        try:
+            d, loop = self._dashboard, getattr(self, "_loop", None)
+            if d is not None and loop is not None:
+                asyncio.run_coroutine_threadsafe(d.clear_confirmation(), loop)
+        except Exception as e:
+            print(f"[Dashboard] Remote confirmation clear failed: {e}")
+
+    def _on_phone_confirm(self, key: str, accepted: bool) -> None:
+        """A phone answered an irreversible-action prompt."""
+        confirm_gate.resolve(accepted, key=key)
+        try:
+            if self._dashboard is not None:
+                asyncio.create_task(self._dashboard.clear_confirmation(key))
+        except Exception:
+            pass
+
     # ── dashboard command relay ─────────────────────────────────────────────
 
     async def _process_dashboard_commands(self) -> None:
@@ -2703,8 +2803,8 @@ class JarvisLive:
         # trim is invisible without a way to say so. Both are bound once here
         # rather than passed down through every action signature.
         confirm_gate.bind(
-            show = self.ui.show_confirm,
-            hide = self.ui.hide_confirm,
+            show = self._on_confirm_show,
+            hide = self._on_confirm_hide,
             log  = self.ui.write_log,
         )
         set_trim_notifier(self.ui.write_log)
@@ -2723,6 +2823,9 @@ class JarvisLive:
             from dashboard.server import DashboardServer
             self._dashboard = DashboardServer()
             self._dashboard.set_connect_callback(self._on_phone_connected)
+            self._dashboard.set_wake_callback(self._on_phone_wake)
+            self._dashboard.set_sleep_callback(self._on_phone_sleep)
+            self._dashboard.set_confirm_callback(self._on_phone_confirm)
             self._keep_task(asyncio.create_task(self._dashboard.serve()))
             # Runs for the whole lifetime, not just inside an active session
             self._keep_task(asyncio.create_task(self._process_dashboard_commands()))

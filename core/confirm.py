@@ -60,13 +60,17 @@ _lock = threading.Lock()
 
 # Set once at startup by main.py. Signature: (title, detail) -> None for show,
 # and () -> None for hide. Both are marshalled onto the Qt thread by the UI.
-_show_cb: Optional[Callable[[str, str], None]] = None
+_show_cb: Optional[Callable[..., None]] = None
 _hide_cb: Optional[Callable[[], None]] = None
 _log_cb:  Optional[Callable[[str], None]] = None
 
 
 def bind(show, hide, log=None) -> None:
-    """Wire this module to the HUD. Called once from main.py at startup."""
+    """Wire this module to the interface. Called once from main.py.
+
+    `show` receives (title, detail, key=...) so the phone can mirror the same
+    prompt; `hide` retracts it from both the HUD and the phones.
+    """
     global _show_cb, _hide_cb, _log_cb
     _show_cb, _hide_cb, _log_cb = show, hide, log
 
@@ -98,7 +102,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
                             run=run, at=time.monotonic())
 
     try:
-        _show_cb(title, detail)
+        _show_cb(title, detail, key=key)
     except Exception as e:
         with _lock:
             _pending = None
@@ -108,19 +112,23 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
     return (
         f"[CONFIRMATION_PENDING] I have put a confirmation on screen for: {title}. "
         f"Say ONE short sentence in the user's own language telling them you need "
-        f"them to confirm it on the HUD before you do it. Do not claim it is done."
+        f"them to confirm it on the HUD or in the S.A.N.T.O phone app "
+        f"before you do it. Do not claim it is done."
     )
 
 
-def resolve(accepted: bool) -> None:
-    """Called by the UI when the user presses CONFIRM or CANCEL.
+def resolve(accepted: bool, key: str | None = None) -> None:
+    """Called by the HUD or a phone when the user presses CONFIRM/CANCEL.
 
     Runs the stored callable on a worker thread — this is invoked from the Qt
     thread, and shutting the machine down from inside a button handler would
-    freeze the interface on its way out."""
+    freeze the interface on its way out. `key` stops a late phone response from
+    resolving a different prompt that happened to arrive afterwards."""
     global _pending
 
     with _lock:
+        if key is not None and (_pending is None or _pending.key != key):
+            return
         p, _pending = _pending, None
 
     if _hide_cb:

@@ -5,7 +5,7 @@
  * Pairing keys, auth tokens, commands, uploads and history are never cached —
  * a stale token or a replayed command is worse than a slow load.
  */
-const CACHE = 'santo-shell-v2';
+const CACHE = 'santo-shell-v3';
 const SHELL = [
   '/',
   '/login',
@@ -37,8 +37,9 @@ self.addEventListener('activate', (event) => {
 
 function isApi(url) {
   const p = url.pathname;
-  return p.startsWith('/api/') || p === '/login' || p === '/auto-login'
-      || p === '/logout' || p === '/history' || p === '/upload';
+  // /uploads/ links carry the bearer token in the query string — never cache.
+  return p.startsWith('/api/') || p.startsWith('/uploads/')
+      || p === '/login' || p === '/auto-login';
 }
 
 self.addEventListener('fetch', (event) => {

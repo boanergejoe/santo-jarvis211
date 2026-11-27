@@ -1,10 +1,16 @@
 """
 dashboard/server.py — S.A.N.T.O Local HTTP Dashboard
 
-HTTPS on port 8000 with a self-signed certificate generated on first run, plus
-a second layer inside it: commands are encrypted with AES-256-GCM under a key
-derived from the pairing code with PBKDF2. Both layers are required — the
-server refuses to start without TLS rather than quietly serving in clear.
+Serves the installable phone app from mobile/ on the same origin as the API,
+and bridges phone commands, files and audio to the desktop session. HTTP is the
+default; HTTPS can be switched on in settings (a self-signed certificate is
+generated automatically). Commands are additionally encrypted with AES-256-GCM
+under a key derived from the pairing code with PBKDF2, on origins where the
+browser exposes crypto.subtle.
+
+Wire messages are versioned in dashboard/protocol.py. Binary frames on the
+phone socket are PCM16 mono 16 kHz: inbound from the phone is microphone audio,
+outbound from the desktop is assistant speech for the phone to play.
 
 Install deps:  pip install fastapi "uvicorn[standard]" cryptography
 """
@@ -12,6 +18,7 @@ Install deps:  pip install fastapi "uvicorn[standard]" cryptography
 import asyncio
 import base64
 import hashlib
+import json
 import re
 import secrets
 import socket
@@ -36,6 +43,18 @@ try:
     _UPLOAD_OK = True
 except Exception:
     pass
+
+# Single versioned protocol for the desktop, the PWA and any native client.
+try:
+    from .protocol import (
+        PROTOCOL_VERSION, AUDIO_SAMPLE_RATE, AUDIO_CHANNELS, AUDIO_SAMPLE_WIDTH,
+        AUDIO_FRAME_MS, envelope, parse_inbound,
+    )
+except ImportError:  # running the file directly rather than as dashboard.server
+    from protocol import (  # type: ignore
+        PROTOCOL_VERSION, AUDIO_SAMPLE_RATE, AUDIO_CHANNELS, AUDIO_SAMPLE_WIDTH,
+        AUDIO_FRAME_MS, envelope, parse_inbound,
+    )
 
 BASE_DIR    = Path(__file__).resolve().parent.parent
 # The phone app is a first-class module of its own: mobile/. It is served from
@@ -737,6 +756,17 @@ class DashboardServer:
         self._throttle                    = _Throttle()
         self._device_sessions: dict[str, dict] = {}  # device_token → {session_key}
         self._phone_audio_queue: asyncio.Queue    = asyncio.Queue(maxsize=200)
+        # Unified phone sockets and per-device state. device_id is chosen by the
+        # phone (or derived from its token) and is deliberately independent of
+        # the bearer token, so a device keeps its mute/wake settings across a
+        # token refresh.
+        self._phone_sockets: dict[str, WebSocket] = {}
+        self._phone_devices: dict[str, dict]      = {}
+        self._token_devices: dict[str, str]       = {}
+        # Irreversible actions can be confirmed on the phone as well as the HUD.
+        self._confirm_waiters: dict[str, asyncio.Future] = {}
+        self._confirm_callback                   = None
+        self._sleep_callback                     = None
         self._uploads_dir                 = UPLOADS_DIR
         # Set by serve() when the port could not be taken, so the UI can say
         # why the QR code leads nowhere instead of showing it regardless.
@@ -823,6 +853,18 @@ class DashboardServer:
         except Exception:
             return None
 
+    def _device_id(self, token: str) -> str:
+        """Stable identity for a session, independent of its bearer token."""
+        dev = self._token_devices.get(token)
+        if not dev:
+            dev = "d-" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
+            self._token_devices[token] = dev
+        return dev
+
+    def set_device_mute(self, device_id: str, muted: bool) -> None:
+        """Mute assistant speech playback on one phone, not on the desktop."""
+        self._phone_devices.setdefault(device_id, {})["muted"] = bool(muted)
+
     # ── callbacks ────────────────────────────────────────────────────────
 
     def set_wake_callback(self, fn) -> None:
@@ -831,19 +873,94 @@ class DashboardServer:
     def set_connect_callback(self, fn) -> None:
         self._connect_callback = fn
 
+    def set_confirm_callback(self, fn) -> None:
+        """fn(key, accepted) — called when a phone answers a HUD prompt."""
+        self._confirm_callback = fn
+
+    def set_sleep_callback(self, fn) -> None:
+        self._sleep_callback = fn
+
+    async def request_confirmation(self, key: str, title: str, detail: str,
+                                   timeout: float = 90.0) -> bool:
+        """Ask every phone to confirm an irreversible action; wait for an answer.
+
+        The desktop HUD stays authoritative; this only mirrors the prompt so a
+        phone-only user is not locked out of shutdown/restart/Wi-Fi controls.
+        """
+        if not self._phone_sockets:
+            return False
+        loop = asyncio.get_running_loop()
+        fut = loop.create_future()
+        self._confirm_waiters[key] = fut
+        try:
+            await self.broadcast(envelope(
+                "confirm_request", key=key, title=title, detail=detail,
+                timeout=int(timeout),
+            ))
+            return await asyncio.wait_for(fut, timeout=timeout)
+        except Exception:
+            return False
+        finally:
+            self._confirm_waiters.pop(key, None)
+
+    async def clear_confirmation(self, key: str = "") -> None:
+        """Retract a prompt (the HUD was answered or the action expired)."""
+        if not self._phone_sockets:
+            return
+        if key:
+            fut = self._confirm_waiters.pop(key, None)
+            if fut and not fut.done():
+                fut.cancel()
+        else:
+            for fut in self._confirm_waiters.values():
+                if not fut.done():
+                    fut.cancel()
+            self._confirm_waiters.clear()
+        await self.broadcast(envelope("confirm_clear", key=key))
+
     # ── broadcast ────────────────────────────────────────────────────────
 
     async def broadcast(self, msg: dict) -> None:
-        self._history.append(msg)
-        if len(self._history) > 300:
-            self._history = self._history[-300:]
+        """Send a versioned JSON event to every phone (old and new sockets)."""
+        msg = dict(msg)
+        msg.setdefault("v", PROTOCOL_VERSION)
+        # Confirmation prompts are live state, not conversation history.
+        if msg.get("type") not in ("confirm_request", "confirm_clear"):
+            self._history.append(msg)
+            if len(self._history) > 300:
+                self._history = self._history[-300:]
         dead: set[WebSocket] = set()
-        for ws in list(self._clients):
+        targets = list(self._clients)
+        targets += [ws for ws in self._phone_sockets.values() if ws not in self._clients]
+        for ws in targets:
             try:
                 await ws.send_json(msg)
             except Exception:
                 dead.add(ws)
         self._clients -= dead
+        for dev, ws in list(self._phone_sockets.items()):
+            if ws in dead:
+                self._phone_sockets.pop(dev, None)
+
+    async def broadcast_audio(self, pcm: bytes) -> None:
+        """Stream assistant PCM16 audio to every unmuted phone.
+
+        Audio is never added to the replay history — no client should hear a
+        sentence again after reconnecting. Binary frames are the audio; the
+        format is announced once with `audio_format` when the socket opens.
+        """
+        if not pcm:
+            return
+        dead: list[str] = []
+        for dev, ws in list(self._phone_sockets.items()):
+            if self._phone_devices.get(dev, {}).get("muted"):
+                continue
+            try:
+                await ws.send_bytes(pcm)
+            except Exception:
+                dead.append(dev)
+        for dev in dead:
+            self._phone_sockets.pop(dev, None)
 
     # ── FastAPI app ───────────────────────────────────────────────────────
 
@@ -1045,6 +1162,51 @@ class DashboardServer:
                 self._tokens[mine] = keep
             return JSONResponse({"ok": True, "revoked": count, "sessions_ended": live})
 
+        @app.get("/api/discovery")
+        async def discovery():
+            """LAN discovery for the PWA and future native Android clients.
+
+            Deliberately contains no token and no pairing key: it identifies the
+            desktop and publishes the protocol/audio contract so a client can
+            adapt without guessing. The phone normally arrives here through the
+            QR code, which is still the only thing it needs to type/scan.
+            """
+            use_ssl = self._ssl_enabled()
+            return JSONResponse({
+                "v": PROTOCOL_VERSION,
+                "type": "discovery",
+                "name": "S.A.N.T.O",
+                "https": use_ssl,
+                "port": SECURE_PORT if use_ssl else PORT,
+                "protocol": PROTOCOL_VERSION,
+                "audio": {
+                    "codec": "pcm16",
+                    "sample_rate": AUDIO_SAMPLE_RATE,
+                    "channels": AUDIO_CHANNELS,
+                    "sample_width": AUDIO_SAMPLE_WIDTH,
+                },
+            })
+
+        @app.post("/api/device-control")
+        async def device_control(req: Request):
+            """Device-specific mute / wake controls (Bearer authenticated)."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            token = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            body = await req.json()
+            action = (body.get("action") or "").lower()
+            if action not in ("mute", "unmute", "wake", "sleep"):
+                return JSONResponse({"error": "Unknown action"}, status_code=400)
+            dev = (body.get("device_id") or "").strip() or self._device_id(token)
+            if action in ("mute", "unmute"):
+                self.set_device_mute(dev, action == "mute")
+            elif action == "wake" and self._wake_callback:
+                self._wake_callback()
+            elif action == "sleep" and self._sleep_callback:
+                self._sleep_callback()
+            await self.broadcast(envelope("sys", text=f"Device {dev}: {action}"))
+            return JSONResponse({"ok": True, "device_id": dev, "action": action})
+
         @app.post("/api/command")
         async def command(req: Request):
             if not _auth(req):
@@ -1145,8 +1307,12 @@ class DashboardServer:
                         pass
                     return JSONResponse({"error": str(exc)}, status_code=500)
 
+                # Include the uploading device so the phone can suppress its
+                # own duplicate "Received" card while other devices still see it.
+                tok_up = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
                 asyncio.create_task(self.broadcast({
                     "type": "file_received",
+                    "device_id": self._device_id(tok_up),
                     "name": dest.name,
                     "size": size,
                     "saved_to": str(self._uploads_dir),
@@ -1186,7 +1352,9 @@ class DashboardServer:
             path = self._uploads_dir / safe
             if not path.exists() or not path.is_file():
                 return JSONResponse({"error": "Not found"}, status_code=404)
-            return FileResponse(str(path), filename=safe)
+            # The URL carries the bearer token; never let a cache keep it.
+            return FileResponse(str(path), filename=safe,
+                                headers={"Cache-Control": "no-store"})
 
         @app.websocket("/ws")
         async def ws_ep(websocket: WebSocket, token: str = ""):
@@ -1215,6 +1383,130 @@ class DashboardServer:
                 pass
             finally:
                 self._clients.discard(websocket)
+
+        # ── Unified bidirectional phone socket ───────────────────────────────
+        #
+        # One connection for commands, status, logs, file events and audio in
+        # both directions. Text frames are versioned JSON envelopes from
+        # dashboard/protocol.py; binary frames are PCM16 audio. The older /ws
+        # and /ws/phone-audio sockets stay available for existing installs.
+        @app.websocket("/ws/phone")
+        async def phone_ws(websocket: WebSocket, token: str = ""):
+            tok = token.strip()
+            if not _valid(tok):
+                await websocket.close(code=4001)
+                return
+            await websocket.accept()
+            dev = self._device_id(tok)
+            self._phone_devices.setdefault(dev, {"name": "", "muted": False})
+            self._phone_sockets[dev] = websocket
+
+            async def _send(msg: dict) -> bool:
+                try:
+                    await websocket.send_json(msg)
+                    return True
+                except Exception:
+                    return False
+
+            try:
+                await _send(envelope(
+                    "hello", device_id=dev, protocol=PROTOCOL_VERSION,
+                ))
+                await _send(envelope(
+                    "audio_format", codec="pcm16", sample_rate=AUDIO_SAMPLE_RATE,
+                    channels=AUDIO_CHANNELS, sample_width=AUDIO_SAMPLE_WIDTH,
+                    frame_ms=AUDIO_FRAME_MS,
+                ))
+                for entry in self._history[-50:]:
+                    if not await _send(entry):
+                        break
+
+                while True:
+                    frame = await websocket.receive()
+                    raw = frame.get("bytes")
+                    if raw is not None:
+                        # Microphone audio from the phone → Gemini Live.
+                        try:
+                            self._phone_audio_queue.put_nowait(
+                                {"data": raw, "mime_type": "audio/pcm"}
+                            )
+                        except asyncio.QueueFull:
+                            pass  # drop a frame rather than stall the phone
+                        continue
+                    text = frame.get("text")
+                    if not text:
+                        continue
+                    try:
+                        data = json.loads(text)
+                    except (ValueError, TypeError):
+                        continue
+                    msg = parse_inbound(data)
+                    if msg is None:
+                        continue
+                    kind = msg.type
+
+                    if kind == "hello":
+                        wanted = (msg.device_id or "").strip()
+                        if wanted and re.fullmatch(r"[A-Za-z0-9_-]{4,64}", wanted):
+                            self._token_devices[tok] = wanted
+                            self._phone_sockets.pop(dev, None)
+                            dev = wanted
+                            self._phone_sockets[dev] = websocket
+                        # Keep the device's mute preference across reconnects.
+                        self._phone_devices.setdefault(
+                            dev, {"name": "", "muted": False}
+                        )["name"] = msg.device_name or ""
+                        await _send(envelope("hello", device_id=dev,
+                                             protocol=PROTOCOL_VERSION))
+
+                    elif kind == "command":
+                        body = msg.model_dump(exclude_none=True)
+                        enc = body.get("enc") or ""
+                        text_cmd = self._decrypt(tok, enc) if enc else (body.get("text") or "").strip()
+                        if text_cmd:
+                            await self._command_queue.put(text_cmd)
+                            if self._wake_callback:
+                                self._wake_callback()
+
+                    elif kind == "control":
+                        action = msg.action
+                        if action in ("mute", "unmute"):
+                            self.set_device_mute(dev, action == "mute")
+                        elif action == "wake" and self._wake_callback:
+                            self._wake_callback()
+                        elif action == "sleep" and self._sleep_callback:
+                            self._sleep_callback()
+                        await self.broadcast(envelope(
+                            "sys", text=f"Phone {dev}: {action}"
+                        ))
+
+                    elif kind == "mic_state":
+                        state = "live" if msg.active else "stopped"
+                        await self.broadcast(envelope(
+                            "sys", text=f"Phone microphone {state}."
+                        ))
+
+                    elif kind == "ping":
+                        await _send(envelope("pong", device_id=dev))
+
+                    elif kind == "confirm_response":
+                        key = (msg.key or "").strip()
+                        fut = self._confirm_waiters.get(key)
+                        if fut is not None and not fut.done():
+                            fut.set_result(bool(msg.accepted))
+                        if self._confirm_callback:
+                            try:
+                                self._confirm_callback(key, bool(msg.accepted))
+                            except Exception:
+                                pass
+            except (WebSocketDisconnect, RuntimeError):
+                pass
+            finally:
+                if self._phone_sockets.get(dev) is websocket:
+                    self._phone_sockets.pop(dev, None)
+                await self.broadcast(envelope(
+                    "sys", text=f"Phone {dev} disconnected."
+                ))
 
         return app
 

@@ -145,16 +145,16 @@
     <p id="reconnecting">Reconnecting…</p>
     <p class="hint">Press <strong style="color:var(--text)">Remote Control</strong> in the S.A.N.T.O desktop app to get a QR code or session key.</p>
     <div class="key-wrap">
-      <input class="key-input" id="key" type="text" maxlength="6"
+      <input class="key-input" id="key" type="text" maxlength="8"
              autocomplete="off" autocorrect="off" spellcheck="false"
-             placeholder="· · · · · ·">
+             placeholder="· · · · · · · ·">
     </div>
     <div class="err" id="err"></div>
     <button class="btn" onclick="doLogin()">CONNECT</button>
     <p class="voice-note">
-      🎤 <strong style="color:var(--text)">Voice commands:</strong> open
-      <code>chrome://flags</code> on your phone, search
-      <code>Insecure origins treated as secure</code>, add your S.A.N.T.O URL, tap Relaunch.
+      🎤 <strong style="color:var(--text)">Voice commands:</strong> open S.A.N.T.O over
+      <code>HTTPS</code> (a tunnel URL works) or on <code>localhost</code>, then allow
+      microphone access when the browser asks. Plain HTTP cannot use voice or encryption.
     </p>
   </div>
 
@@ -186,15 +186,17 @@
     const inp = document.getElementById('key');
     inp.focus();
 
+    // The desktop issues eight characters from A-H, J-K, M-N, P-Z and 2-9.
+    // Typing O/I/L/0/1 can never match — filter them before they burn a try.
     inp.addEventListener('input', () => {
-      inp.value = inp.value.toUpperCase().replace(/[^A-Z2-9]/g, '');
-      if (inp.value.length === 6) doLogin();
+      inp.value = inp.value.toUpperCase().replace(/[^A-HJ-KM-NP-Z2-9]/g, '');
+      if (inp.value.length === 8) doLogin();
     });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
     async function doLogin() {
       const key = inp.value.trim();
-      if (key.length < 6) { shake(); return; }
+      if (key.length !== 8) { shake(); return; }
       let data;
       try {
         const r = await fetch('/login', {
@@ -214,7 +216,9 @@
       } else {
         inp.value = '';
         inp.focus();
-        document.getElementById('err').textContent = 'Invalid or expired key';
+        // Surface the server's real reason, including 429 retry-after text.
+        document.getElementById('err').textContent =
+          data.error || 'Invalid or expired key';
         shake();
       }
     }

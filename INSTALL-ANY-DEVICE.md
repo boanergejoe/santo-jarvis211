@@ -73,9 +73,31 @@ installation reliable across every phone and browser.
 > and text go to the computer, and the computer's tools, files and desktop actions
 > answer back. That is why a phone with no Python installed can use it.
 
+### What the phone can do
+
+The phone is a real voice endpoint, not just a text dashboard:
+
+- **Speak and hear.** Microphone audio is streamed to Gemini Live as PCM16 mono
+  16 kHz. The assistant's reply is mirrored back to every phone over the same
+  socket and played through the phone's speaker. The 🔊 button mutes playback on
+  *that phone only* — it never mutes the computer's speakers.
+- **Reconnect on its own.** The single `/ws/phone` socket has exponential
+  backoff, a heartbeat, online/offline status and automatic token renewal from
+  the remembered device token. A stale token no longer means "refresh to fix".
+- **Same desktop actions.** Commands enter the same conversation as spoken ones,
+  so every Windows/macOS/Linux control is available: apps, files, volume,
+  brightness, windows, browser, reminders, messaging and more. For the three
+  irreversible ones (shutdown, restart, Wi-Fi), the confirmation banner appears
+  on the phone as well as the desktop — either device can approve it.
+- **Files both ways.** Attachments upload to the computer; files the assistant
+  receives appear as download cards on every paired device.
+- **Discovery without a native app.** `GET /api/discovery` publishes the protocol
+  version and audio format with no secrets, so a future native client can use the
+  same `/api/*` and `/ws/*` endpoints instead of inventing a new protocol.
+
 ## 4. Updating
 
-The interface version is cached under `santo-shell-v2` in `mobile/sw.js`.
+The interface version is cached under `santo-shell-v3` in `mobile/sw.js`.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit. API calls, tokens and commands are never cached.
 
