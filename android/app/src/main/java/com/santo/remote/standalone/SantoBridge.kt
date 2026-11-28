@@ -89,6 +89,26 @@ class SantoBridge(
             .toString()
     }
 
+    /**
+     * Save as soon as the user finishes entering a key. This is deliberately
+     * independent of the live check: a connection problem must never leave a
+     * pasted key lost when the field is cleared. The check still runs from the
+     * SAVE KEY button and reports what Gemini actually said.
+     */
+    @JavascriptInterface
+    fun saveKeyNow(value: String): String {
+        val key = value.trim().take(200)
+        if (key.isEmpty()) return json(false, "Paste a Gemini API key first.").toString()
+        if (!repository.saveKey(key)) {
+            return json(false, ("That key could not be saved. "
+                + redact(repository.keyError(), key)).trim())
+                .put("hasKey", repository.hasKey())
+                .toString()
+        }
+        validatedKey = key
+        return json(true, "Key saved on this phone.").put("hasKey", true).toString()
+    }
+
     @JavascriptInterface
     fun hasKey(): String = json(true).put("hasKey", repository.hasKey()).toString()
 

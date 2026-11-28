@@ -120,6 +120,20 @@ def source_checks():
           "the UI says plainly when a saved key was not confirmed")
     check("isSafeModel(model)" in client,
           "a live-discovered model is used for answers, not merely stored")
+    check("fun saveKeyNow(value: String): String" in bridge,
+          "a native save path works without waiting for a live key check")
+    save_now = re.search(r"fun saveKeyNow\(value: String\): String \{(.*?)\n    \}", bridge, re.S)
+    check(save_now is not None and "repository.saveKey(key)" in save_now.group(1)
+          and "validatedKey = key" in save_now.group(1),
+          "auto-save stores through the native repository and marks the key usable")
+    check("function looksLikeKey" in js and "keyTimer = setTimeout(autoSaveKey, 700)" in js,
+          "a complete key is saved as soon as it is entered")
+    check('id="key-note"' in html and "function setKeyNote" in js,
+          "key problems stay visible next to the field")
+    fail_body = re.search(r"if \(!result \|\| !result\.ok\) \{(.*?)\n        \}", js, re.S)
+    check(fail_body is not None and "setKeyNote(" in fail_body.group(1)
+          and "$('key').value = ''" not in fail_body.group(1),
+          "a failed key check keeps the entered key and shows why")
 
     # Screen access and background operation are consent-based and visible.
     screen_service = (KOTLIN / "standalone" / "SantoScreenService.kt").read_text(encoding="utf-8")
@@ -188,6 +202,12 @@ FAKE_BRIDGE = r"""
       rec("setKey", value);
       hasKey = !!String(value || "").trim();
       return JSON.stringify({ ok: true, hasKey: hasKey, error: "" });
+    },
+    saveKeyNow: value => {
+      rec("saveKeyNow", value);
+      hasKey = !!String(value || "").trim();
+      return JSON.stringify({ ok: hasKey, hasKey: hasKey,
+        error: hasKey ? "" : "Paste a Gemini API key first." });
     },
     clearKey: () => { rec("clearKey"); hasKey = false;
       return JSON.stringify({ ok: true, hasKey: false, error: "" }); },
@@ -271,17 +291,45 @@ def browser_check():
             check(page.locator("#permissions .perm").count() == 4,
                   "phone permissions are listed in settings")
 
-            # A rejected key must never flip the app into the ready state.
+            # A rejected key stays visible with the reason; the field is never
+            # silently cleared and a placeholder is never stored.
             page.fill("#key", "BAD_KEY")
             page.click("#save-key")
-            page.wait_for_function("document.getElementById('key').value === ''", timeout=5000)
+            page.wait_for_function(
+                "document.getElementById('key-note').textContent.length > 0", timeout=5000)
+            check(page.locator("#key").input_value() == "BAD_KEY",
+                  "a rejected key stays in the field instead of vanishing")
+            check("Gemini rejected this API key." in page.locator("#key-note").inner_text(),
+                  "the rejection reason stays on screen next to the field")
             check(page.locator("#st").inner_text() == "ADD KEY",
                   "a rejected key leaves the assistant not ready")
             check(page.locator("#settings").is_visible(),
                   "a rejected key keeps settings open")
             check(page.evaluate("window.__calls.some(c => c[0] === 'checkKey' && c[1] === 'BAD_KEY')"),
                   "entered key is checked with the native bridge")
+            check(not page.evaluate("window.__calls.some(c => c[0] === 'saveKeyNow')"),
+                  "a non-Gemini value is never auto-stored")
 
+            # A complete Gemini key is stored by the phone as soon as it is
+            # entered, with no second tap and no successful live check.
+            auto_key = "AIzaSyD" + "1234567890abcdef" * 3
+            page.fill("#key", auto_key)
+            page.wait_for_function(
+                "window.__calls.some(c => c[0] === 'saveKeyNow')", timeout=5000)
+            check(page.evaluate("(k) => window.__calls.some(c => c[0] === 'saveKeyNow' "
+                                "&& c[1] === k)", auto_key),
+                  "a pasted Gemini key is saved natively without pressing SAVE KEY")
+            check(page.locator("#st").inner_text() == "LOCAL",
+                  "auto-saved key makes the assistant ready at once")
+            check(not page.locator("#settings").is_visible(),
+                  "settings close after a key is auto-saved")
+            check("Saved on this phone" in page.locator("#key-note").inner_text(),
+                  "auto-save explains that the key is on this phone")
+            check(auto_key not in page.content(),
+                  "the auto-saved key is not rendered into the DOM")
+
+            # Continue with a live-validated key for the rest of the session.
+            page.click("#settings-btn")
             page.fill("#key", TEST_KEY)
             page.click("#save-key")
             page.wait_for_function(

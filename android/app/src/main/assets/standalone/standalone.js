@@ -24,6 +24,7 @@
   var confirmId = null;
   var seq = 0;
   var toastTimer = null;
+  var keyTimer = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -58,6 +59,39 @@
   function setStatus(text, cls) {
     $('st').textContent = text;
     $('pill').className = 'pill' + (cls ? ' ' + cls : '');
+  }
+
+  function setKeyNote(message, isError) {
+    var node = $('key-note');
+    if (!node) return;
+    node.textContent = message || '';
+    node.className = isError ? 'hint err' : 'hint';
+  }
+
+  // Only complete Gemini-looking keys are stored. Partial typing and test
+  // placeholders must never replace a working key already on the phone.
+  function looksLikeKey(value) {
+    return /^AIza[0-9A-Za-z_-]{20,}$/.test(value);
+  }
+
+  // A complete Gemini key is stored at once, without waiting for a network
+  // check or a second tap. Users can paste a key and immediately send a command.
+  function autoSaveKey() {
+    keyTimer = null;
+    var value = $('key').value.trim();
+    if (!looksLikeKey(value)) return;
+    var saved = call('saveKeyNow', value);
+    if (!saved || !saved.ok) {
+      setKeyNote((saved && saved.error) || 'Android could not store that key.', true);
+      return;
+    }
+    state.hasKey = true;
+    setStatus('LOCAL', 'on');
+    avatarState('active');
+    setKeyNote('Saved on this phone. You can close Settings and send a command.');
+    $('key').value = '';
+    openSettings(false);
+    toast('Key saved on this phone. S.A.N.T.O is ready.');
   }
 
   function avatarState(name) {
@@ -444,10 +478,19 @@
     $('settings-btn').addEventListener('click', function () { openSettings(true); refreshPermissions(); });
     $('close-settings').addEventListener('click', function () { openSettings(false); });
     $('panel-close').addEventListener('click', closePanel);
+    // Save as soon as a complete key is entered. The debounce keeps partial
+    // typing from replacing a working key already stored on the phone.
+    $('key').addEventListener('input', function () {
+      if (keyTimer) clearTimeout(keyTimer);
+      keyTimer = setTimeout(autoSaveKey, 700);
+    });
     $('save-key').addEventListener('click', function () {
+      if (keyTimer) { clearTimeout(keyTimer); keyTimer = null; }
       var value = $('key').value.trim();
       if (!value) {
-        toast('Paste a Gemini API key first.', true);
+        // A pasted key may already have been auto-saved and its field cleared.
+        if (state.hasKey) toast('Key already saved on this phone. S.A.N.T.O is ready.');
+        else toast('Paste a Gemini API key first.', true);
         return;
       }
       var id = 'k' + (++seq);
@@ -464,21 +507,40 @@
       pending[id] = function (result) {
         clearTimeout(checkTimer);
         state.checkingKey = false;
-        $('key').value = '';
         if (!result || !result.ok) {
-          toast((result && result.error) || 'That key could not be verified.', true);
+          // Never throw away a real key when the check cannot confirm it: the
+          // network may be down or the provider may be wrong. Keep it on screen
+          // with the reason so the user can replace it if it is incorrect.
+          var reason = (result && result.error) || 'That key could not be verified.';
+          var stored = null;
+          if (looksLikeKey(value)) {
+            stored = call('saveKeyNow', value);
+            state.hasKey = !!(stored && stored.hasKey);
+          }
+          setKeyNote(reason + (state.hasKey ? ' The key is saved; replace it if it is wrong.'
+                                            : ' It was not stored on this phone.'), true);
+          toast(reason, true);
           setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
+          avatarState(state.hasKey ? 'active' : 'sleeping');
           return;
         }
         if (result.model) { state.model = result.model; $('model').value = result.model; }
         var saved = call('setKey', value);
         state.hasKey = !!(result.hasKey || saved.hasKey);
         if (!state.hasKey) {
-          toast((saved && saved.error) || 'That key could not be stored on this phone.', true);
+          var fallback = call('saveKeyNow', value);
+          state.hasKey = !!(fallback && fallback.hasKey);
+        }
+        if (!state.hasKey) {
+          var storedError = (saved && saved.error) || 'That key could not be stored on this phone.';
+          setKeyNote(storedError, true);
+          toast(storedError, true);
           setStatus('ADD KEY', 'warn');
           avatarState('sleeping');
           return;
         }
+        setKeyNote('');
+        $('key').value = '';
         openSettings(false);
         setStatus('LOCAL', 'on');
         avatarState('active');
@@ -499,9 +561,11 @@
       }
     });
     $('remove-key').addEventListener('click', function () {
+      if (keyTimer) { clearTimeout(keyTimer); keyTimer = null; }
       call('clearKey');
       state.hasKey = false;
       $('key').value = '';
+      setKeyNote('');
       setStatus('ADD KEY', 'warn');
       avatarState('sleeping');
       toast('Key removed from this device.');

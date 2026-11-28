@@ -120,6 +120,7 @@
       background:var(--adim); color:var(--accent); font-size:.625rem; font-weight:700; letter-spacing:1px; }
     .perm.on button { border-color:var(--border); color:var(--muted); background:var(--surface); }
     .hint { font-size:.6875rem!important; margin-top:8px!important; margin-bottom:0!important; }
+    .hint.err { color:var(--red); }
     @media (max-width:359px) { .logo { font-size:.75rem; letter-spacing:3px; } #inp { flex-basis:100%; order:1; }
       footer > #mic, footer > #send { order:2; } footer > #send { flex:1 1 auto; } }
     @media (max-height:480px) and (orientation:landscape) { #avatar-stage { height:76px; min-height:70px; }
@@ -168,6 +169,7 @@
         <button id="save-key" type="button">SAVE KEY</button>
         <button id="remove-key" type="button">REMOVE</button>
       </div>
+      <p id="key-note" class="hint"></p>
       <label for="model">Model</label>
       <select id="model"></select>
       <label>Phone access</label>

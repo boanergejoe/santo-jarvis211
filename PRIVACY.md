@@ -61,8 +61,10 @@ Standalone mode on Android has no desktop and no pairing token:
 - Your Gemini API key is encrypted with a non-exportable Android Keystore key and
   is sent only as an HTTPS header to `generativelanguage.googleapis.com`. It is
   never shown to the page's JavaScript, written to logs or bundled in the APK.
-  A live check runs before saving, but a reachable key is still stored if that
-  check cannot confirm a model name; the app reports it as unconfirmed.
+  From `v1.1.9` a complete key is saved as soon as you paste it, without waiting
+  for a network check. **SAVE KEY** still performs a live check and reports what
+  Gemini said; if it fails or is inconclusive the key and the reason stay on
+  screen instead of the field being cleared.
 - Chat text and history stay on the phone. Assistant replies come directly from
   Gemini; there is no S.A.N.T.O server in the path.
 - **Screen access** is off until you enable it in Android's Accessibility

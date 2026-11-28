@@ -10,12 +10,13 @@ it with **Add to Home Screen** / **Install app**, after which it opens full-scre
 like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
-`v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
-`v1.1.8`, is **published and downloadable** from
+`v1.0.0` was source-only: a zip and tar.gz with checksums. The last published
+release, `v1.1.8`, is **downloadable** from
 [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.8):
 it includes a signed Android APK with standalone and desktop-remote modes,
-source archives and `SHA256SUMS.txt`. Windows, macOS and Linux installers are
-not built; `python setup.py` is the supported desktop install path.
+source archives and `SHA256SUMS.txt`. `v1.1.9` is pending publication with the
+Android key auto-save fix. Windows, macOS and Linux installers are not built;
+`python setup.py` is the supported desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
@@ -176,17 +177,19 @@ The phone is a real voice endpoint, not just a text dashboard:
 Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access and
-background tasks described below are all in the published `v1.1.8` APK.
+background tasks described below are all in the published `v1.1.8` APK, with
+the key auto-save behaviour below added in `v1.1.9`.
 
-1. Open **Settings** and paste your own **Gemini API key**, then **SAVE KEY**.
-   The app makes a live request to Gemini first. A key Gemini explicitly rejects
-   shows the reason and nothing is stored. A working key is saved, closes
-   Settings and is ready for the first command without a restart — even if the
-   model list was unreachable or used a name this build does not know, in which
-   case the app says the check was inconclusive instead of claiming success.
-   The key is encrypted on the device with an Android Keystore key that cannot
-   be exported. It is not bundled in the APK, is never shown back to the page's
-   JavaScript, and is only used for direct HTTPS requests to Gemini.
+1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
+   complete key is saved on the phone immediately — you can close Settings and
+   send a command without pressing **SAVE KEY**. **SAVE KEY** still makes a live
+   request to Gemini and reports exactly what it said. If the check fails or is
+   inconclusive, the key stays in the field with the reason beside it instead of
+   the field going empty; a real-looking key that Gemini rejects remains stored,
+   so chat will show Gemini's own error and you can replace it. The key is
+   encrypted on the device with an Android Keystore key that cannot be exported.
+   It is not bundled in the APK, is never shown back to the page's JavaScript,
+   and is only used for direct HTTPS requests to Gemini.
 2. Pick a model, then type a message or tap the microphone. Ask it to *open an
    app*, *set the volume to 40*, *turn on the flashlight*, *copy this to the
    clipboard*, *show my battery*, *send a text*, *write a note* and so on. Replies

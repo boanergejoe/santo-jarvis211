@@ -28,6 +28,7 @@ as a bearer credential.
 | Secret | Where it lives | Notes |
 |---|---|---|
 | Gemini / plugin API keys | `config/api_keys.json` on the desktop | Git-ignored. Never commit it. |
+| Gemini key (standalone APK) | Keystore-wrapped encrypted preference via `SantoBridge.saveKeyNow` / `setKey` | From `v1.1.9` a complete key is saved as soon as it is entered; it is never returned to WebView JavaScript, written to logs, or copied into the desktop config file. |
 | Dashboard TLS key | `config/certs/` on the desktop | Generated locally; git-ignored. |
 | Paired device tokens | `config/api_keys.json` via `memory/config_manager.py` | Survive a desktop restart until that device is revoked or **Revoke all devices** is pressed. |
 | Session token + pairing key | Browser `sessionStorage` (`santo_token`, `santo_key`) | Lasts for the tab/session; the desktop token expires after 12 hours. |

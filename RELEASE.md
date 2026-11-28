@@ -7,6 +7,14 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+- `v1.1.9` is **pending release** with the Android auto-save fix: a complete
+  Gemini key pasted into Settings is stored at once through the native
+  `saveKeyNow` bridge and the existing Keystore-backed repository, without
+  waiting for a live check or a second tap. A failed check now keeps the key and
+  the provider's reason on screen instead of clearing the field. Only
+  Gemini-looking keys are auto-stored, so partial typing cannot replace a
+  working key; no key is returned to JavaScript or written directly to
+  `config/api_keys.json`.
 - `v1.1.8` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.8>. It was
   tagged at `175c50a`, whose CI matrix passed, and Release run
@@ -147,8 +155,9 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
   added to the APK. Direct APK:
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.5/santo-remote-v1.1.5.apk>.
 - `v1.1.6`–`v1.1.8`: same four assets and filename pattern. Direct APK for the
-  current `v1.1.8`:
+  last published build, `v1.1.8`:
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.8/santo-remote-v1.1.8.apk>.
+  `v1.1.9` keeps the same four-asset layout when published.
   Keep using the latest GitHub Release link rather than a hardcoded version if
   you want the current build.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate
@@ -184,6 +193,9 @@ Kotlin WebView wrapper.
 - All model calls have finite timeouts and a small fallback ladder, with errors
   redacted so a key cannot leak into the chat view. From `v1.1.8` a model name
   discovered by the live check is also used for answers, not just stored.
+  From `v1.1.9` a complete key is saved natively as soon as it is entered, and a
+  failed check leaves the key visible with the provider's reason instead of
+  clearing the field.
 - From `v1.1.7`, screen text is available only through an Android accessibility
   service the user enables in system settings; it reads visible text on request,
   excludes password fields and S.A.N.T.O's own settings from `v1.1.8`, and is
