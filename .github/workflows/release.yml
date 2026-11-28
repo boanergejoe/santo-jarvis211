@@ -40,11 +40,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android build tools
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      # The third-party setup-android action still asks sdkmanager for the
+      # retired `tools` package and fails before our own steps run. Ubuntu
+      # runners ship the SDK already, so install only what Gradle needs.
+      - name: Ensure Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER=""
+          for DIR in "$ANDROID_HOME/cmdline-tools/latest/bin" "$ANDROID_HOME"/cmdline-tools/*/bin; do
+            if [ -x "$DIR/sdkmanager" ]; then SDKMANAGER="$DIR/sdkmanager"; break; fi
+          done
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under ANDROID_HOME=$ANDROID_HOME" >&2
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Resolve and validate tag
         id: release_tag
