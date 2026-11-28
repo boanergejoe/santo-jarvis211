@@ -1,0 +1,94 @@
+package com.santo.remote.standalone
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** Local, non-secret settings and conversation history for standalone mode. */
+class StandaloneRepository(context: Context) {
+    private val secure = SecureKeyStore(context)
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun hasKey(): Boolean = secure.hasSecret()
+
+    fun saveKey(value: String): Boolean = secure.saveSecret(value)
+
+    fun loadKey(): String? = secure.loadSecret()
+
+    fun clearKey() = secure.clearSecret()
+
+    fun model(): String {
+        val stored = prefs.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
+        return if (stored in MODELS) stored else DEFAULT_MODEL
+    }
+
+    fun selectModel(value: String): Boolean {
+        if (value !in MODELS) return false
+        prefs.edit().putString(KEY_MODEL, value).apply()
+        return true
+    }
+
+    fun muted(): Boolean = prefs.getBoolean(KEY_MUTED, false)
+
+    fun setMuted(value: Boolean) {
+        prefs.edit().putBoolean(KEY_MUTED, value).apply()
+    }
+
+    fun history(): List<ChatMessage> {
+        val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val result = mutableListOf<ChatMessage>()
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val role = item.optString("role")
+                val text = item.optString("text")
+                if ((role == "user" || role == "assistant") && text.isNotBlank()) {
+                    result.add(ChatMessage(role, text, item.optLong("ts", System.currentTimeMillis())))
+                }
+            }
+            result.takeLast(HISTORY_LIMIT)
+        } catch (_: JSONException) {
+            prefs.edit().remove(KEY_HISTORY).apply()
+            emptyList()
+        }
+    }
+
+    fun append(role: String, text: String) {
+        val item = JSONObject()
+            .put("role", if (role == "assistant") "assistant" else "user")
+            .put("text", text.take(MAX_STORED_CHARS))
+            .put("ts", System.currentTimeMillis())
+        val current = JSONArray()
+        for (message in history().takeLast(HISTORY_LIMIT - 1)) {
+            current.put(JSONObject()
+                .put("role", message.role)
+                .put("text", message.text)
+                .put("ts", message.ts))
+        }
+        current.put(item)
+        prefs.edit().putString(KEY_HISTORY, current.toString()).apply()
+    }
+
+    fun clearHistory() = prefs.edit().remove(KEY_HISTORY).apply()
+
+    fun status(): JSONObject = JSONObject()
+        .put("ok", true)
+        .put("hasKey", hasKey())
+        .put("model", model())
+        .put("muted", muted())
+        .put("standalone", true)
+        .put("models", JSONArray(MODELS))
+
+    private companion object {
+        const val PREFS = "santo_standalone"
+        const val KEY_MODEL = "model"
+        const val KEY_MUTED = "muted"
+        const val KEY_HISTORY = "history"
+        const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+        const val HISTORY_LIMIT = 80
+        const val MAX_STORED_CHARS = 12_000
+        val MODELS = GeminiClient.MODELS
+    }
+}

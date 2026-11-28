@@ -1,0 +1,397 @@
+/* S.A.N.T.O standalone shell.
+ *
+ * This file is bundled inside the APK. It makes no browser network calls, has
+ * no desktop URL and no API key: every privileged action goes through the
+ * narrow SantoBridge and
+ * all answers come from native direct-to-model calls or local storage. There
+ * are no browser network requests in this file.
+ */
+(function () {
+  'use strict';
+
+  var bridge = window.SantoBridge;
+  var state = {
+    hasKey: false,
+    model: '',
+    models: [],
+    muted: false,
+    busy: false,
+    listening: false,
+    speaking: false
+  };
+  var pending = {};
+  var seq = 0;
+  var toastTimer = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function parse(raw, fallback) {
+    try {
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function native(method) {
+    if (!bridge || typeof bridge[method] !== 'function') {
+      throw new Error('The standalone native bridge is unavailable.');
+    }
+    return bridge[method].apply(bridge, Array.prototype.slice.call(arguments, 1));
+  }
+
+  function call(method) {
+    return parse(native.apply(null, arguments), { ok: false, error: 'Invalid native response.' });
+  }
+
+  function toast(message, isError) {
+    var node = $('toast');
+    if (!node) return;
+    node.textContent = message || '';
+    node.className = isError ? 'show err' : 'show';
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { node.className = ''; }, 3200);
+  }
+
+  function setStatus(text, cls) {
+    $('st').textContent = text;
+    $('pill').className = 'pill' + (cls ? ' ' + cls : '');
+  }
+
+  function avatarState(name) {
+    if (window.SantoAvatar && window.SantoAvatar.ready) window.SantoAvatar.setState(name);
+  }
+
+  function scrollBottom() {
+    var feed = $('feed');
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function addMessage(role, text, extraClass) {
+    var node = document.createElement('div');
+    var kind = role === 'user' ? 'msg-u' : role === 'system' ? 'msg-sys' : 'msg-j';
+    node.className = 'msg ' + kind + (extraClass ? ' ' + extraClass : '');
+    var label = document.createElement('span');
+    label.className = 'lbl';
+    label.textContent = role === 'user' ? 'YOU' : role === 'system' ? '' : 'S.A.N.T.O';
+    node.appendChild(label);
+    var body = document.createElement('span');
+    body.textContent = text;
+    node.appendChild(body);
+    $('feed').appendChild(node);
+    scrollBottom();
+  }
+
+  function renderHistory(items) {
+    var feed = $('feed');
+    feed.textContent = '';
+    if (!items || !items.length) {
+      addMessage('system', 'Standalone mode is ready. No desktop is needed. Add a Gemini key in Settings, then chat or tap the microphone.');
+      return;
+    }
+    for (var i = 0; i < items.length; i++) {
+      addMessage(items[i].role, items[i].text);
+    }
+  }
+
+  function openSettings(show) {
+    $('settings').className = show ? 'show' : '';
+    if (show) $('key').focus();
+  }
+
+  function fillModels(models, current) {
+    var select = $('model');
+    select.textContent = '';
+    var list = models && models.length ? models : [current || 'gemini-3.5-flash-lite'];
+    for (var i = 0; i < list.length; i++) {
+      var option = document.createElement('option');
+      option.value = list[i];
+      option.textContent = list[i];
+      select.appendChild(option);
+    }
+    if (current) select.value = current;
+  }
+
+  function resetVoice() {
+    state.listening = false;
+    $('mic').className = '';
+    setStatus(state.busy ? 'THINKING' : (state.hasKey ? 'LOCAL' : 'ADD KEY'),
+      state.busy ? 'on' : (state.hasKey ? 'on' : 'warn'));
+    avatarState(state.busy ? 'thinking' : 'active');
+  }
+
+  function closePanel() {
+    $('panel').hidden = true;
+    $('panel-body').textContent = '';
+  }
+
+  function renderPanel(panel) {
+    if (!panel || typeof panel !== 'object') return;
+    var body = $('panel-body');
+    body.textContent = '';
+    $('panel-kind').textContent = panel.kind === 'quiz' ? 'QUIZ' : 'REVIEW';
+
+    var title = document.createElement('div');
+    title.className = 'panel-title';
+    title.textContent = panel.title || (panel.kind === 'quiz' ? 'Quick quiz' : 'Review');
+    body.appendChild(title);
+
+    if (panel.kind === 'quiz') {
+      var questions = Array.isArray(panel.questions) ? panel.questions : [];
+      if (!questions.length) {
+        var empty = document.createElement('div');
+        empty.className = 'panel-summary';
+        empty.textContent = 'No questions were returned. Ask again with a topic.';
+        body.appendChild(empty);
+      }
+      questions.forEach(function (q, index) {
+        var prompt = document.createElement('div');
+        prompt.className = 'q';
+        prompt.textContent = (index + 1) + '. ' + (q.question || '');
+        body.appendChild(prompt);
+        var options = Array.isArray(q.options) ? q.options : [];
+        options.forEach(function (option) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'opt';
+          button.textContent = option;
+          button.addEventListener('click', function () {
+            $('inp').value = option;
+            doSend();
+          });
+          body.appendChild(button);
+        });
+        if (q.note) {
+          var note = document.createElement('div');
+          note.className = 'note';
+          note.textContent = q.note;
+          body.appendChild(note);
+        }
+      });
+    } else {
+      var summary = document.createElement('div');
+      summary.className = 'panel-summary';
+      summary.textContent = panel.summary || '';
+      body.appendChild(summary);
+      var findings = Array.isArray(panel.findings) ? panel.findings : [];
+      findings.forEach(function (finding) {
+        var card = document.createElement('div');
+        card.className = 'finding' + (finding.severity === 'serious' ? ' serious' :
+          finding.severity === 'caution' ? ' caution' : '');
+        var strong = document.createElement('strong');
+        strong.textContent = finding.title || '';
+        var detail = document.createElement('span');
+        detail.textContent = finding.detail || '';
+        card.appendChild(strong);
+        card.appendChild(detail);
+        body.appendChild(card);
+      });
+    }
+    $('panel').hidden = false;
+  }
+
+  function handleReply(text) {
+    var value = String(text || '').trim();
+    var unwrapped = value.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    var panel = null;
+    if (unwrapped.charAt(0) === '{' && unwrapped.indexOf('santo_panel') !== -1) {
+      var parsed = parse(unwrapped, null);
+      if (parsed && parsed.santo_panel) panel = parsed.santo_panel;
+    }
+    if (panel) {
+      renderPanel(panel);
+      addMessage('assistant', 'I put the result in the panel above.');
+    } else {
+      addMessage('assistant', value);
+    }
+  }
+
+  function send(text, showUser) {
+    var value = String(text || '').trim();
+    if (!value) return;
+    if (!state.hasKey) {
+      toast('Add your Gemini API key in Settings first.', true);
+      openSettings(true);
+      return;
+    }
+    if (state.busy) {
+      toast('S.A.N.T.O is still answering. Please wait.');
+      return;
+    }
+    if (showUser) addMessage('user', value);
+
+    var id = 'r' + (++seq);
+    pending[id] = function (result) {
+      state.busy = false;
+      if (result && result.ok) {
+        // The user turn is already in the DOM and the native side has saved
+        // both turns to local history. Re-rendering here would duplicate the
+        // answer and lose the scroll position, so just show this reply.
+        handleReply(result.text);
+        if (!state.muted) native('speak', result.text || '');
+      } else {
+        addMessage('assistant', (result && result.error) || 'S.A.N.T.O could not answer that.', ' err');
+      }
+      resetVoice();
+    };
+    state.busy = true;
+    setStatus('THINKING', 'on');
+    avatarState('thinking');
+    try {
+      native('sendPrompt', value, id);
+    } catch (e) {
+      delete pending[id];
+      state.busy = false;
+      addMessage('assistant', e.message || 'The native bridge failed.', ' err');
+      resetVoice();
+    }
+  }
+
+  function doSend() {
+    var input = $('inp');
+    var value = input.value.trim();
+    if (!value) return;
+    input.value = '';
+    send(value, true);
+  }
+
+  function refreshStatus() {
+    var response = call('status');
+    if (!response || !response.ok || !response.state) {
+      setStatus('UNAVAILABLE', 'warn');
+      addMessage('system', 'Standalone mode could not start. Reopen the app.');
+      return false;
+    }
+    state.hasKey = !!response.state.hasKey;
+    state.model = response.state.model || '';
+    state.models = response.state.models || [];
+    state.muted = !!response.state.muted;
+    fillModels(state.models, state.model);
+    $('speaking').checked = !state.muted;
+    $('mute').textContent = state.muted ? '🔇' : '🔊';
+    setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
+    avatarState(state.hasKey ? 'active' : 'sleeping');
+    if (!state.hasKey) openSettings(true);
+    return true;
+  }
+
+  function loadHistory() {
+    var items = call('history');
+    renderHistory(Array.isArray(items) ? items : []);
+  }
+
+  window.__santoNativeResult = function (id, raw) {
+    var callback = pending[id];
+    if (!callback) return;
+    delete pending[id];
+    callback(parse(raw, { ok: false, error: 'Invalid model response.' }));
+  };
+
+  window.__santoVoice = function (raw) {
+    var event = parse(raw, {});
+    if (event.state === 'listening') {
+      state.listening = true;
+      $('mic').className = 'recording';
+      setStatus('LISTENING', 'on');
+      avatarState('listening');
+      return;
+    }
+    if (event.state === 'processing') {
+      state.listening = false;
+      $('mic').className = '';
+      setStatus('THINKING', 'on');
+      avatarState('thinking');
+      return;
+    }
+    if (event.state === 'idle') {
+      resetVoice();
+      return;
+    }
+    if (typeof event.speaking === 'boolean') {
+      state.speaking = event.speaking;
+      if (event.speaking && window.SantoAvatar && window.SantoAvatar.speak) {
+        window.SantoAvatar.speak(0.55, 0.6);
+      }
+      avatarState(event.speaking ? 'active' : (state.busy ? 'thinking' : 'active'));
+      return;
+    }
+    if (event.text) {
+      resetVoice();
+      $('inp').value = event.text;
+      doSend();
+      return;
+    }
+    if (event.error) {
+      toast(event.error, true);
+      resetVoice();
+    }
+  };
+
+  function wire() {
+    $('send').addEventListener('click', doSend);
+    $('inp').addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        doSend();
+      }
+    });
+    $('mic').addEventListener('click', function () {
+      if (state.listening) native('stopVoice');
+      else native('startVoice');
+    });
+    $('settings-btn').addEventListener('click', function () { openSettings(true); });
+    $('close-settings').addEventListener('click', function () { openSettings(false); });
+    $('panel-close').addEventListener('click', closePanel);
+    $('save-key').addEventListener('click', function () {
+      var value = $('key').value.trim();
+      var result = call('setKey', value);
+      if (!result.ok) {
+        toast(result.error || 'That key could not be saved.', true);
+        return;
+      }
+      $('key').value = '';
+      state.hasKey = !!result.hasKey;
+      openSettings(false);
+      setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
+      avatarState(state.hasKey ? 'active' : 'sleeping');
+      toast(state.hasKey ? 'Key saved on this device.' : 'Key removed.');
+    });
+    $('remove-key').addEventListener('click', function () {
+      call('clearKey');
+      state.hasKey = false;
+      $('key').value = '';
+      setStatus('ADD KEY', 'warn');
+      avatarState('sleeping');
+      toast('Key removed from this device.');
+    });
+    $('model').addEventListener('change', function () {
+      var result = call('selectModel', $('model').value);
+      toast(result.ok ? 'Model updated.' : (result.error || 'Model could not be updated.'), !result.ok);
+    });
+    $('speaking').addEventListener('change', function () {
+      var muted = !$('speaking').checked;
+      state.muted = muted;
+      call('setMuted', muted);
+      $('mute').textContent = muted ? '🔇' : '🔊';
+    });
+    $('mute').addEventListener('click', function () {
+      $('speaking').checked = !$('speaking').checked;
+      $('speaking').dispatchEvent(new Event('change'));
+    });
+    $('clear-history').addEventListener('click', function () {
+      call('clearHistory');
+      renderHistory([]);
+      closePanel();
+      toast('Conversation cleared.');
+    });
+    $('remote-btn').addEventListener('click', function () { native('openRemote'); });
+  }
+
+  if (!bridge) {
+    setStatus('UNAVAILABLE', 'warn');
+    document.body.insertAdjacentText('afterbegin', 'Standalone mode needs the S.A.N.T.O Android bridge.');
+    return;
+  }
+  wire();
+  if (refreshStatus()) loadHistory();
+})();

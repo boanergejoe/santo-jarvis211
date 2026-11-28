@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">S.A.N.T.O Remote</string>
-    <string name="setup_title">Connect to S.A.N.T.O</string>
-    <string name="setup_help">This APK is a remote client. S.A.N.T.O must be running on your computer and reachable over HTTPS.</string>
+    <string name="app_name">S.A.N.T.O</string>
+    <string name="setup_title">Choose how to use S.A.N.T.O</string>
+    <string name="setup_help">Standalone runs on this phone with your own model key. Remote control connects to S.A.N.T.O running on a computer.</string>
+    <string name="start_standalone">Standalone assistant</string>
+    <string name="standalone_help">No desktop pairing. Voice, chat and history stay on this phone; model replies need internet.</string>
+    <string name="remote_title">Desktop remote</string>
     <string name="url_hint">https://your-desktop:8443</string>
     <string name="connect">Connect</string>
     <string name="scan_qr">Scan desktop QR code</string>
@@ -10,7 +13,7 @@
     <string name="change">Change</string>
     <string name="bad_url">Enter a valid HTTPS dashboard address.</string>
     <string name="http_rejected">HTTPS is required. Enable dashboard_https or use a trusted HTTPS tunnel.</string>
-    <string name="navigation_blocked">Blocked navigation outside the selected S.A.N.T.O dashboard.</string>
+    <string name="navigation_blocked">Blocked navigation outside the selected S.A.N.T.O screen.</string>
     <string name="certificate_rejected">Certificate rejected. The desktop must present a valid HTTPS certificate.</string>
     <string name="download_saved">Download saved</string>
     <string name="download_failed">Download could not be saved</string>

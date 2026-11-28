@@ -10,12 +10,15 @@ python tests/run_all.py
 The two adb harnesses are opt-in (`--device` / `--wrapper`) because they need a
 connected Android device; see the device sections below.
 
-That script installs nothing. It runs `py_compile`, `node --check`, the PWA
-route smoke test, the versioned protocol/ticket/revocation test, paired-device
-persistence, the HTTPS QR/manual-URL test, and the real Chromium browser suite.
-The browser suite checks that the 3-D head paints at every viewport width, that
-its state follows the desktop, and that content/review/quiz panels reach the
-phone and return quiz answers as commands.
+That script installs nothing. It runs `py_compile`, `node --check` (including
+the APK's standalone JavaScript), the PWA route smoke test, the versioned
+protocol/ticket/revocation test, paired-device persistence, the HTTPS
+QR/manual-URL test, and two real Chromium browser suites. The remote PWA suite
+checks that the 3-D head paints at every viewport width, that its state follows
+the desktop, and that content/review/quiz panels reach the phone and return quiz
+answers as commands. The standalone suite loads the exact APK shell with a fake
+native bridge and checks no-key state, BYOK save, chat, local history, the
+bundled avatar and review/quiz panels without a desktop or a real key.
 First-time browser setup:
 
 ```bash
@@ -32,6 +35,8 @@ cannot be installed; the Python-side checks still run.
 |---|---|---|
 | `python tests/run_all.py` | Windows, project `.venv` | `ALL_OK` |
 | `python tests/test_pwa_browser.py` | Headless Chromium, fake microphone | `ALL_OK`; `320×640` Send on screen at `bottom=630`, plus an explicit stale `--app-h` guard |
+| `python tests/test_standalone_ui.py` | Headless Chromium, fake `SantoBridge`, no desktop or key | `ALL_OK`; no-key BYOK prompt, key never in DOM, chat/local history, no duplicated reply, bundled avatar, review/quiz panels, remote mode still reachable, no page errors |
+| `gradlew assembleDebug` after the standalone change | Windows, JDK 17 + Android SDK 34 | `BUILD SUCCESSFUL`; APK contains `StandaloneActivity`, `RemoteActivity`, `MainActivity` and `assets/standalone/...` |
 | Phone avatar + assistant panels | Same Chromium run | `ALL_OK`; head paints at 320–1440px, follows sleep state, panel/quiz events render and quiz answers return as commands |
 | `python tests/android_device_check.py --adb … --serial emulator-5554` | Android emulator, `sdk_gphone64_x86_64` | `ALL_OK` — permissions, keyboard, audio, HOME-backgrounding, socket drop/reconnect and screen off/on |
 | Android Media Session metadata | Same emulator | `INFO absent` — Chrome may not publish it without a real audio track; the app's own audio state is still checked |
@@ -89,6 +94,26 @@ $env:ANDROID_HOME = $sdk
 & "$sdk\emulator\emulator.exe" -avd santo_test -no-snapshot -no-boot-anim `
   -gpu swiftshader_indirect
 ```
+
+### Standalone APK shell automation
+
+`tests/test_standalone_ui.py` does not need a phone, a desktop, a tunnel or a real
+key. It copies the APK's `assets/standalone/` shell plus the shared avatar files
+from `mobile/` into a temporary folder, injects a fake `SantoBridge` into
+Chromium and drives the real bundled HTML/JS. Source assertions also guard the
+security boundaries: no desktop URL, no browser network requests, no embedded
+key literal, direct HTTPS model calls in native Kotlin, and Keystore-backed BYOK
+with no `getKey`-style bridge method. The fake bridge records calls so the test
+can prove where the key and prompts go.
+
+```bash
+python tests/test_standalone_ui.py
+```
+
+This is a browser check of the shell, **not** a test of the Android Keystore,
+the real HTTPS model request or phone speech engines. Those need a device and a
+user-supplied key. Remote-mode emulator automation remains the separate harness
+below.
 
 ### Android WebView APK wrapper automation
 
@@ -189,10 +214,11 @@ foreground service, which is a separate project.
 | Android emulator | `sdk_gphone64_x86_64`, Chrome via adb | `adb reverse` to localhost | `ALL_OK` 2026-11-28; Media Session metadata `INFO absent`. Not a physical-device result. |
 | Android emulator (APK wrapper, debug) | `sdk_gphone64_x86_64`, native WebView app | `adb reverse` to localhost, debug build | `ALL_OK` 2026-11-28; install, pairing, socket, mic permission request/grant and authenticated blob download verified; audio-source start `INFO absent` on the emulator. |
 | Android emulator (APK wrapper, signed) | `sdk_gphone64_x86_64`, native WebView app | Cloudflare quick tunnel to the local dashboard | `ALL_OK` 2026-11-28; same checks over HTTPS with the signed APK, including the blob download bridge. Audio-source start still `INFO absent` on the emulator. |
-| Physical Android | — | — | Pending — plug in a device with USB debugging and run the harness (add `--require-audio`), then complete the 14 checks above. |
+| Physical Android (remote mode) | — | — | Pending — plug in a device with USB debugging and run the harness (add `--require-audio`), then complete the 14 checks above. |
+| Physical Android (standalone mode) | — | — | Pending — open the APK, save a real BYOK key, check direct replies, voice input/output, Keystore persistence across restart, key removal and switching back to remote. Browser fake-bridge checks are not device sign-off. |
 | iPhone / iPad | — | — | Pending — physical Safari check required; no iOS automation is included. |
 
-Do not mark the release as physically QA'd until the two pending rows contain
+Do not mark the release as physically QA'd until the three pending rows contain
 real results. Automated and emulator evidence — including the signed APK over
-HTTPS — can be published before then, but the platform notes must remain honest
-about what was and was not tested.
+HTTPS and the standalone browser suite — can be published before then, but the
+platform notes must remain honest about what was and was not tested.

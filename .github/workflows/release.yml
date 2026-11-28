@@ -124,7 +124,7 @@ jobs:
           printf '%s' "$SANTO_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/santo-release.jks"
           echo "SANTO_KEYSTORE_FILE=$RUNNER_TEMP/santo-release.jks" >> "$GITHUB_ENV"
 
-      - name: Build signed Android remote APK
+      - name: Build signed Android APK
         env:
           SANTO_KEYSTORE_PASSWORD: ${{ secrets.SANTO_KEYSTORE_PASSWORD }}
           SANTO_KEY_ALIAS: ${{ secrets.SANTO_KEY_ALIAS }}
@@ -186,26 +186,39 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "S.A.N.T.O $TAG — source archives and Android remote APK"
+            echo "S.A.N.T.O $TAG — source archives and signed Android APK"
             echo
             echo "This release contains source archives and a signed Android APK."
             echo "There are no Windows, macOS or Linux installers yet. Install with"
             echo "\`python setup.py\`, or manually with \`pip install -r requirements.txt\`."
             echo
-            echo "The APK is a remote client, not a standalone assistant. S.A.N.T.O must"
-            echo "be running on your computer and reachable at an HTTPS address. Type"
-            echo "that address into the app or scan the desktop QR code, then pair with"
-            echo "the key shown in Remote Control. For QR pairing with the APK, set"
+            echo "The APK now opens a chooser with two modes. **Standalone assistant**"
+            echo "needs no desktop and no pairing: chat and settings stay on the phone,"
+            echo "speech uses the phone's own recognizer and speaker, and the same 3-D"
+            echo "head and review/quiz panels are bundled. Model replies go directly"
+            echo "from the phone to Gemini over HTTPS with a Gemini API key you enter"
+            echo "yourself. No key is bundled in the APK: it is encrypted with the"
+            echo "Android Keystore and is never exposed to the page's JavaScript."
+            echo "Standalone is not offline — without internet there are no model"
+            echo "replies — and it cannot control a computer, files or other apps."
+            echo
+            echo "**Desktop remote** is unchanged for existing users: it still needs"
+            echo "S.A.N.T.O running on your computer at an HTTPS address. Type that"
+            echo "address into the app or scan the desktop QR code, then pair with the"
+            echo "key shown in Remote Control. For QR pairing with the APK, set"
             echo "dashboard_public_url to a trusted HTTPS tunnel origin before opening"
             echo "Remote Control; the default LAN http:// QR is rejected by the APK."
             echo "The mobile PWA remains available from the same HTTPS address for"
-            echo "iPhone/iPad and desktop browsers. An AAB for Google Play is not"
-            echo "published here; the APK is the direct-install build."
+            echo "iPhone/iPad and desktop browsers (remote mode only). An AAB for"
+            echo "Google Play is not published here; the APK is the direct-install build."
             echo
             echo "Automated gate: CI matrix on Windows, macOS and Linux ran \`tests/run_all.py\`,"
-            echo "including the real Chromium PWA suite and the 320px Send-button regression check."
-            echo "The Android emulator result summary and the remaining physical-device"
-            echo "checklist are in https://github.com/boanergejoe/santo-jarvis211/blob/$TAG/TESTING-MOBILE.md"
+            echo "including the real Chromium remote-PWA suite and the standalone shell"
+            echo "suite with a fake native bridge, plus the 320px Send-button regression."
+            echo "The Android debug APK was compiled in CI. Standalone has not had"
+            echo "physical-device QA; the emulator result summary and the remaining"
+            echo "physical-device checklist are in"
+            echo "https://github.com/boanergejoe/santo-jarvis211/blob/$TAG/TESTING-MOBILE.md"
             echo "Raw screenshots and logcat are local QA artifacts, not release assets."
             echo "An emulator is not physical-device sign-off."
             echo

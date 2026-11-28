@@ -13,12 +13,34 @@ def releaseKeyAlias = envOrProperty('SANTO_KEY_ALIAS', 'santoKeyAlias')
 def releaseKeyPassword = envOrProperty('SANTO_KEY_PASSWORD', 'santoKeyPassword')
 def releaseSigningReady = releaseStore && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
 
+// Standalone mode reuses the exact avatar renderer and mesh the desktop PWA
+// ships, rather than keeping a second copy in the APK source tree.
+def generatedStandaloneAssets = file("$buildDir/generated/santo-standalone-assets")
+tasks.register('copyStandaloneAssets', Copy) {
+    from(file('../../mobile')) {
+        include 'avatar-mesh.js'
+        include 'avatar.js'
+        include 'icon-192.png'
+        include 'icon-512.png'
+    }
+    into file("$generatedStandaloneAssets/standalone/shared")
+}
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    dependsOn 'copyStandaloneAssets'
+}
+
 android {
     namespace 'com.santo.remote'
     compileSdk 34
 
     buildFeatures {
         buildConfig true
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += [generatedStandaloneAssets]
+        }
     }
 
     defaultConfig {

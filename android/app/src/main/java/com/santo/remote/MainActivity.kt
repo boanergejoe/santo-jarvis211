@@ -7,11 +7,12 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.zxing.integration.android.IntentIntegrator
+import com.santo.remote.standalone.StandaloneActivity
 
 /**
- * Launcher / setup screen. The APK is a remote client: this activity only
- * collects the desktop dashboard address (or scans its QR code) and hands it
- * to [RemoteActivity], which owns the locked-down WebView.
+ * Launcher / mode chooser. Standalone runs entirely on the phone; the remote
+ * path keeps collecting the desktop dashboard address (or scanning its QR code)
+ * and hands it to [RemoteActivity], which owns the locked-down remote WebView.
  */
 class MainActivity : AppCompatActivity() {
     companion object {
@@ -29,6 +30,11 @@ class MainActivity : AppCompatActivity() {
 
         urlField = findViewById(R.id.url)
         urlField.setText(savedOrigin())
+
+        findViewById<Button>(R.id.standalone).setOnClickListener {
+            startActivity(Intent(this, StandaloneActivity::class.java))
+            finish()
+        }
 
         findViewById<Button>(R.id.connect).setOnClickListener {
             try {

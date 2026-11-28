@@ -1,11 +1,20 @@
 # Release decisions
 
-`v1.0.0` was the source-only release. The Android remote APK is planned for the
-`v1.1.x` line, built from a tag only after the six-job CI matrix passes. There is
-no Google Play AAB in these GitHub releases; the APK is the direct-install file.
+`v1.0.0` was the source-only release. The Android APK is built from a tag only
+after the six-job CI matrix passes. From `v1.1.5` the APK offers two modes:
+a standalone phone-local assistant and the original desktop remote. There is no
+Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-28
 
+- `v1.1.4` is published at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.4>, pointing
+  at `4b8f723`. That APK is the original remote-only client.
+- `v1.1.5` is tagged from the commit that adds standalone mode. It keeps the
+  same signing identity and the `santo-remote-vX.Y.Z.apk` filename for continuity
+  with existing download links, but the APK now contains both modes described in
+  [Android client](#android-client). Check the Releases page for its published
+  status; do not treat an unpublished tag as a download.
 - All four required repository Actions secrets now exist:
   `SANTO_KEYSTORE_BASE64`, `SANTO_KEYSTORE_PASSWORD`, `SANTO_KEY_ALIAS` and
   `SANTO_KEY_PASSWORD`. Only their names are recorded here; values are never
@@ -80,6 +89,10 @@ no Google Play AAB in these GitHub releases; the APK is the direct-install file.
 - `v1.1.3`: the first published APK release — the same source archives plus
   `santo-remote-v1.1.3.apk` and its SHA-256 entry in `SHA256SUMS.txt`. Direct APK:
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.3/santo-remote-v1.1.3.apk>.
+- `v1.1.4`: remote-only APK at `4b8f723`, same asset layout.
+- `v1.1.5`: same asset layout and filename pattern, with the standalone mode
+  added to the APK. Keep using the latest GitHub Release link rather than a
+  hardcoded version if you want the current build.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate
   non-goals; `python setup.py` is the supported install path, and
   `python setup.py --check` is the fast integrity check used by CI.
@@ -91,14 +104,29 @@ or GitHub Pages would not provide the desktop bridge the remote controls.
 
 ## Android client
 
-The APK is a small Kotlin **WebView wrapper** around the existing PWA, not a
-standalone assistant and not a fully native reimplementation. It packages the
-remote UI so Android users have a direct GitHub download, but S.A.N.T.O must
-still be running on a computer and reachable over HTTPS. In the published
-`v1.1.3` APK that UI is a full remote assistant console: voice, text, files,
-confirmations, the animated 3-D head and mirrored content/review/quiz panels. The
-heavy work still happens on the desktop, where the model, plugins and
-computer-control keys live.
+From `v1.1.5` the APK opens a mode chooser; before that it was a remote-only
+Kotlin WebView wrapper.
+
+### Standalone assistant (new in v1.1.5)
+
+- Runs on the phone with **no desktop pairing and no dashboard address**. The
+  shell is bundled in `assets/standalone/`, so there is no server to reach.
+- Chat history and settings are local. Voice input/output use the phone's own
+  `SpeechRecognizer` and `TextToSpeech`. The same 3-D head and review/quiz panels
+  as the remote UI are bundled rather than reimplemented.
+- Replies come from direct HTTPS `generateContent` calls in native Kotlin. The
+  user supplies a Gemini API key in Settings; **no key is bundled or committed**.
+  It is AES-GCM encrypted with a random key wrapped by a non-exportable Android
+  Keystore RSA key, and is never returned to WebView JavaScript or written to logs.
+- The narrow `SantoBridge` exposes only status, history, key set/delete, model,
+  mute, prompts, voice, speech, clear-chat and opening the remote setup. It cannot
+  open arbitrary URLs, read files or start desktop transport.
+- Standalone is **not offline**: model replies need internet and a valid key. It
+  cannot control a computer, files or other apps; that is what remote mode is for.
+- All model calls have finite timeouts and a small fallback ladder, with errors
+  redacted so a key cannot leak into the chat view.
+
+### Desktop remote (unchanged)
 
 - Setup accepts an HTTPS dashboard address, or scans the desktop QR code when
   that QR advertises an HTTPS origin. The desktop defaults to a plain LAN `http://`
@@ -160,8 +188,8 @@ tag: `v1.1.0`–`v1.1.2` are kept as historical failed release attempts.
 
 ```bash
 git push origin main
-git tag -a v1.1.4 <final-green-commit> -m "S.A.N.T.O v1.1.4"
-git push origin v1.1.4
+git tag -a v1.1.5 <final-green-commit> -m "S.A.N.T.O v1.1.5"
+git push origin v1.1.5
 ```
 
 The workflow requires the tag commit to equal the commit whose CI matrix ran, so
@@ -191,14 +219,18 @@ Third-party components keep their own notices, listed in [`readme.md`](readme.md
 ## Release gate and QA limits
 
 - Before tagging: all six CI jobs (Windows, macOS and Linux × Python 3.11 and
-  3.14) must pass `tests/run_all.py`, including the real Chromium PWA suite, and
-  the `Android wrapper / assembleDebug` job must compile the Kotlin sources.
+  3.14) must pass `tests/run_all.py`, including the real Chromium remote-PWA
+  suite and `tests/test_standalone_ui.py` (bundled shell with a fake native
+  bridge, no key and no desktop), and the `Android APK / assembleDebug` job must
+  compile the Kotlin sources including the standalone package.
 - The wrapper is checked separately with `tests/android_wrapper_check.py`: APK
   installation, setup screen, exact manual URL entry, pairing, WebSocket
   connection, WebView microphone permission and authenticated download. The QR
   scanner button is only checked for presence, not driven through the camera.
   An emulator is not physical-device sign-off.
 - Physical Android and physical iPhone/iPad Safari checks remain pending until
-  they are run on real hardware. Release notes must keep that limit visible.
+  they are run on real hardware. Standalone mode in particular has only had
+  source checks, a debug APK build and a browser run with a fake bridge; it has
+  not been exercised on a real phone. Release notes must keep that limit visible.
 - Review [`SECURITY.md`](SECURITY.md) and [`PRIVACY.md`](PRIVACY.md) before
   exposing the remote to a network.

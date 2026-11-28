@@ -8,6 +8,8 @@ requirements.txt. If Chromium is missing, install it once with:
 
     python -m playwright install chromium
 
+Browser checks cover the remote PWA (test_pwa_browser.py) and the APK's bundled
+standalone shell (test_standalone_ui.py); both use Playwright Chromium.
 Set SANTO_SKIP_BROWSER=1 to run only the Python-side checks on a machine where
 Chromium cannot be installed (CI, offline box). Add --device to also run the
 adb device harness when an Android phone or emulator is connected; add --wrapper
@@ -67,7 +69,9 @@ except Exception as exc:
 
 node = shutil.which("node")
 if node:
-    for js in (ROOT / "mobile" / "core.js", ROOT / "mobile" / "sw.js"):
+    for js in (ROOT / "mobile" / "core.js", ROOT / "mobile" / "sw.js",
+               ROOT / "android" / "app" / "src" / "main" / "assets" /
+               "standalone" / "standalone.js"):
         result = subprocess.run([node, "--check", str(js)], cwd=str(ROOT))
         if result.returncode != 0:
             failed.append(f"node --check {js.name}")
@@ -80,8 +84,10 @@ for script in ("test_shell_routes.py", "test_phone_ws.py",
 
 if os.environ.get("SANTO_SKIP_BROWSER") == "1":
     print("\nSKIP test_pwa_browser.py (SANTO_SKIP_BROWSER=1)")
+    print("SKIP test_standalone_ui.py (SANTO_SKIP_BROWSER=1)")
 else:
     run("test_pwa_browser.py", [sys.executable, str(TESTS / "test_pwa_browser.py")])
+    run("test_standalone_ui.py", [sys.executable, str(TESTS / "test_standalone_ui.py")])
 
 if "--device" in sys.argv:
     extra = [a for a in sys.argv[1:] if a != "--device"]

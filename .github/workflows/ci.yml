@@ -64,7 +64,7 @@ jobs:
   # the Android wrapper. Compile the debug APK on every push/PR so a broken
   # Kotlin change cannot reach a release tag.
   android-build:
-    name: Android wrapper / assembleDebug
+    name: Android APK / assembleDebug
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -96,7 +96,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Compile the Android remote wrapper
+      - name: Compile the Android APK (remote and standalone)
         shell: bash
         run: |
           set -euo pipefail

@@ -17,14 +17,22 @@ it includes a signed Android APK, source archives and `SHA256SUMS.txt`. Windows,
 macOS and Linux installers are not built; `python setup.py` is the supported
 desktop install path.
 
-The APK is a **remote client**, not a standalone assistant. S.A.N.T.O must be
-running on your computer and reachable over HTTPS. Install the APK, type the
-desktop's HTTPS address (or scan the QR code from **Remote Control**), and pair
-with the key the desktop shows. The desktop's default QR contains a plain LAN
-`http://` address, which the APK rejects; for QR pairing, set
-`dashboard_public_url` to a trusted HTTPS tunnel or proxy origin before opening
-**Remote Control** (see §3). The PWA remains available from the same address for
-iPhone/iPad and desktop browsers. No AAB is published for Google Play.
+From `v1.1.5` the APK opens a chooser with two modes:
+
+- **Standalone assistant** runs on the phone with no desktop, no pairing and no
+  dashboard address. Chat and settings stay local, voice uses the phone's own
+  speech engines, and replies come from Gemini over the internet with a key you
+  enter yourself. See [Standalone mode on Android](#standalone-mode-on-android).
+- **Desktop remote** is the original mode and is unchanged. S.A.N.T.O must be
+  running on your computer and reachable over HTTPS. Type the desktop's HTTPS
+  address (or scan the QR code from **Remote Control**) and pair with the key the
+  desktop shows. The desktop's default QR contains a plain LAN `http://` address,
+  which the APK rejects; for QR pairing, set `dashboard_public_url` to a trusted
+  HTTPS tunnel or proxy origin before opening **Remote Control** (see §3).
+
+The installable PWA remains available from the same HTTPS address for
+iPhone/iPad and desktop browsers; it is a remote control and needs the desktop.
+No AAB is published for Google Play.
 
 The source is at **https://github.com/boanergejoe/santo-jarvis211.git**:
 
@@ -58,7 +66,7 @@ app, which also cuts its live socket and any pending connection tickets.
 
 | Device | Steps |
 |---|---|
-| **Android APK** | Download [`santo-remote-v1.1.3.apk`](https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.3/santo-remote-v1.1.3.apk) from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/latest), allow installation of unknown apps for your browser/file manager, install, then enter the desktop HTTPS address or scan its QR code. Verify it against `SHA256SUMS.txt` first: the file lists `dist/...` paths, so place the three downloaded assets in a `dist` folder beside the checksum file. |
+| **Android APK** | Download the signed `santo-remote-vX.Y.Z.apk` from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/latest) (the `v1.1.3` direct link still works for the older remote-only build), allow installation of unknown apps for your browser/file manager, install, then choose **Standalone assistant** or **Desktop remote** on the first screen. Verify the download against `SHA256SUMS.txt` first: the file lists `dist/...` paths, so place the three downloaded assets in a `dist` folder beside the checksum file. |
 | **Android (Chrome)** | Open the address → menu `⋮` → **Install app** / **Add to Home screen**. |
 | **iPhone / iPad (Safari)** | Open the address → **Share** → **Add to Home Screen**. Chrome/Firefox on iOS cannot install PWAs; use Safari once. |
 | **Windows / macOS / Linux (Chrome or Edge)** | Open the address → click the install icon in the address bar, or menu → **Save and share** → **Install page as app**. |
@@ -160,6 +168,31 @@ The phone is a real voice endpoint, not just a text dashboard:
   names. The encryption warning and PWA update prompt can both be acted on and
   dismissed.
 
+## Standalone mode on Android
+
+Available from `v1.1.5`. Tap **Standalone assistant** on the APK's first screen.
+Nothing needs to be running on a computer and no address or pairing key is asked
+for; the interface is bundled inside the APK.
+
+1. Open **Settings** and paste your own **Gemini API key**, then **SAVE KEY**.
+   The key is encrypted on the device with an Android Keystore key that cannot be
+   exported. It is not bundled in the APK, is never shown back to the page's
+   JavaScript, and is only used for direct HTTPS requests to Gemini.
+2. Pick a model, then type a message or tap the microphone. Replies are spoken
+   through the phone's speaker unless you mute the 🔊 button or untick **Speak
+   replies aloud**. Chat history is stored locally and **CLEAR CHAT** removes it.
+3. **REMOVE** deletes the saved key from the device. **DESKTOP REMOTE** switches
+   to the original mode without reinstalling.
+
+Standalone is **not offline**: without internet there are no model replies, and
+a valid key with an available model is required. There is no on-device model. It
+also cannot run desktop commands, read computer files or control other apps —
+that is the separate Desktop remote mode. Because it has no desktop bridge, it
+does not support file uploads/downloads or desktop confirmations.
+
+The shell is Android-only in the APK. The PWA at the desktop's HTTPS address is
+the remote client for iPhone/iPad and desktop browsers.
+
 ## 4. Updating
 
 The interface version is cached under `santo-shell-v7` in `mobile/sw.js`.
@@ -208,9 +241,12 @@ confirmations, uploads, service worker, mic denial, mic survival across a
 socket drop and a hidden tab, explicit stop, the encryption notice, and socket
 ticket security. `test_phone_ws.py` covers the versioned protocol, tickets and
 revocation; `test_device_persistence.py` covers restart/renewal;
-`test_shell_routes.py` covers the served PWA routes. This command skips the two
-adb harnesses unless you pass `--device` or `--wrapper` with a connected device
-and APK; see [TESTING-MOBILE.md](TESTING-MOBILE.md) for those commands.
+`test_shell_routes.py` covers the served PWA routes, and
+`test_standalone_ui.py` checks the APK's bundled standalone shell with a fake
+native bridge: no desktop URL, no embedded key, key state, chat, local history,
+the shared avatar and review/quiz panels. This command skips the two adb
+harnesses unless you pass `--device` or `--wrapper` with a connected device and
+APK; see [TESTING-MOBILE.md](TESTING-MOBILE.md) for those commands.
 
 Real Android Chrome and iOS Safari QA is still a manual step, with a device-by-
 device checklist in [TESTING-MOBILE.md](TESTING-MOBILE.md): microphone

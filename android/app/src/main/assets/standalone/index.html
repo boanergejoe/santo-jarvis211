@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>S.A.N.T.O Standalone</title>
+  <meta name="theme-color" content="#07090f">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:#07090f; --surface:rgba(255,255,255,.045); --border:rgba(255,255,255,.08);
+      --accent:#22d3ee; --adim:rgba(34,211,238,.13); --text:#dce7ef; --muted:#66758a;
+      --green:#22c55e; --red:#f87171; --gdim:rgba(34,197,94,.14);
+      --app-h:100dvh;
+    }
+    @supports not (height:100dvh) { :root { --app-h:100vh; } html,body { max-height:100vh; } }
+    html,body { height:var(--app-h); background:var(--bg); color:var(--text); overflow:hidden;
+      font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:16px; }
+    body { display:flex; flex-direction:column; }
+    header { flex-shrink:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+      padding-top:calc(10px + env(safe-area-inset-top));
+      padding-right:calc(14px + env(safe-area-inset-right)); padding-bottom:10px;
+      padding-left:calc(14px + env(safe-area-inset-left));
+      border-bottom:1px solid var(--border); background:rgba(7,9,15,.97); }
+    .logo { font-size:15px; font-weight:700; letter-spacing:5px; white-space:nowrap; }
+    .logo em { color:var(--accent); font-style:normal; }
+    .pill { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:99px;
+      background:var(--surface); border:1px solid var(--border); color:var(--muted);
+      font-size:10px; font-weight:700; letter-spacing:1px; text-transform:uppercase; white-space:nowrap; }
+    .pill.on { background:var(--gdim); border-color:rgba(34,197,94,.3); color:var(--green); }
+    .pill.warn { background:rgba(248,113,113,.1); border-color:rgba(248,113,113,.3); color:var(--red); }
+    .dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+    .pill.on .dot { animation:blink 2s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+    .spacer { flex:1 1 auto; }
+    header button, footer button { min-height:44px; min-width:44px; cursor:pointer; border-radius:11px;
+      background:var(--surface); border:1px solid var(--border); color:var(--muted);
+      font-size:11px; font-weight:700; letter-spacing:1px; }
+    header button:active, footer button:active { transform:scale(.96); }
+    #avatar-stage { position:relative; flex:0 0 auto; width:100%; height:clamp(104px,18dvh,168px);
+      min-height:88px; overflow:hidden; border-bottom:1px solid var(--border);
+      background:radial-gradient(ellipse at 50% 62%,var(--adim) 0%,transparent 68%); }
+    #avatar { display:block; width:100%; height:100%; }
+    #avatar-cap { position:absolute; right:calc(12px + env(safe-area-inset-right)); bottom:6px;
+      font-size:.5rem; font-weight:700; letter-spacing:2px; text-transform:uppercase;
+      color:var(--muted); pointer-events:none; }
+    #panel { flex:0 1 auto; max-height:38dvh; overflow-y:auto; padding:12px 16px;
+      border-bottom:1px solid var(--border); background:rgba(15,18,28,.97); }
+    #panel[hidden] { display:none; }
+    .panel-head { display:flex; align-items:center; gap:10px; margin-bottom:8px; color:var(--accent);
+      font-size:.625rem; font-weight:700; letter-spacing:2px; text-transform:uppercase; }
+    .panel-head button { margin-left:auto; min-height:32px; min-width:0; padding:0 10px; }
+    .panel-title { font-size:.9375rem; font-weight:700; margin-bottom:8px; }
+    .panel-summary { font-size:.8125rem; line-height:1.55; white-space:pre-wrap; }
+    .finding { margin-top:8px; padding:9px 11px; border-radius:9px; background:var(--surface);
+      border:1px solid var(--border); }
+    .finding.serious { border-color:rgba(248,113,113,.35); }
+    .finding.caution { border-color:rgba(234,179,8,.35); }
+    .finding strong { display:block; font-size:.75rem; margin-bottom:3px; }
+    .finding span { font-size:.75rem; color:var(--muted); line-height:1.5; }
+    .q { font-size:.875rem; font-weight:600; margin:12px 0 8px; }
+    .opt { display:block; width:100%; min-height:44px; margin:6px 0; padding:10px 12px; text-align:left;
+      border-radius:10px; background:var(--surface); border:1px solid var(--border); color:var(--text); font-size:.8125rem; }
+    .note { margin-top:8px; font-size:.75rem; color:var(--green); line-height:1.5; }
+    main { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+      display:flex; flex-direction:column; gap:10px; width:100%; max-width:44rem; margin-inline:auto;
+      padding-top:12px; padding-right:max(14px,env(safe-area-inset-right));
+      padding-bottom:calc(8px + env(safe-area-inset-bottom)); padding-left:max(14px,env(safe-area-inset-left)); }
+    .msg { max-width:min(86%,42rem); padding:10px 14px; border-radius:14px;
+      font-size:clamp(.875rem,.84rem + .2vw,.9375rem); line-height:1.55; overflow-wrap:anywhere; }
+    .msg-j { align-self:flex-start; background:var(--adim); border:1px solid rgba(34,211,238,.18);
+      border-bottom-left-radius:4px; }
+    .msg-u { align-self:flex-end; background:var(--surface); border:1px solid var(--border);
+      border-bottom-right-radius:4px; }
+    .msg-sys { align-self:center; max-width:100%; font-size:.6875rem; color:var(--muted);
+      text-align:center; background:none; border:none; padding:2px 0; }
+    .msg.err { border-color:rgba(248,113,113,.5); background:rgba(248,113,113,.08); }
+    .lbl { display:block; font-size:.5625rem; font-weight:700; letter-spacing:2px;
+      text-transform:uppercase; opacity:.55; margin-bottom:4px; }
+    footer { flex-shrink:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap; width:100%;
+      max-width:44rem; margin-inline:auto;
+      padding-top:10px; padding-right:max(14px,env(safe-area-inset-right));
+      padding-bottom:calc(10px + env(safe-area-inset-bottom)); padding-left:max(14px,env(safe-area-inset-left));
+      border-top:1px solid var(--border); background:rgba(7,9,15,.97); }
+    #inp { flex:1 1 9rem; min-width:0; min-height:44px; padding:11px 14px; border-radius:12px;
+      border:1.5px solid var(--border); background:var(--surface); color:var(--text); font-size:16px; outline:none; }
+    #inp:focus { border-color:var(--accent); }
+    #send { background:var(--accent); border-color:var(--accent); color:#041015; }
+    #mic.recording { color:#ef4444; border-color:rgba(239,68,68,.45); background:rgba(239,68,68,.15); }
+    #toast { position:fixed; top:calc(58px + env(safe-area-inset-top)); left:50%; z-index:20;
+      transform:translateX(-50%) translateY(-8px); max-width:calc(100% - 28px); text-align:center;
+      padding:7px 16px; border-radius:99px; background:rgba(34,197,94,.16);
+      border:1px solid rgba(34,197,94,.4); color:var(--green); font-size:.75rem; font-weight:700;
+      opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
+    #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+    #toast.err { background:rgba(248,113,113,.14); border-color:rgba(248,113,113,.4); color:var(--red); }
+    #settings { position:fixed; inset:0; z-index:30; display:none; padding:24px; overflow-y:auto;
+      background:rgba(3,5,9,.97); }
+    #settings.show { display:block; }
+    .card { width:min(100%,32rem); margin:0 auto; padding:20px; border-radius:18px;
+      background:var(--surface); border:1px solid var(--border); }
+    .card h2 { font-size:1.1rem; margin-bottom:10px; }
+    .card p { font-size:.75rem; line-height:1.6; color:var(--muted); margin-bottom:14px; }
+    .card label { display:block; font-size:.625rem; font-weight:700; letter-spacing:2px;
+      text-transform:uppercase; color:var(--muted); margin:14px 0 6px; }
+    .card input[type=password], .card select { width:100%; min-height:44px; padding:10px 12px;
+      border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:16px; }
+    .row { display:flex; gap:8px; margin-top:10px; }
+    .row button { flex:1; }
+    .check { display:flex; align-items:center; gap:10px; margin-top:14px; font-size:.8125rem; }
+    .check input { width:18px; height:18px; accent-color:var(--accent); }
+    @media (max-width:359px) { .logo { font-size:.75rem; letter-spacing:3px; } #inp { flex-basis:100%; order:1; }
+      footer > #mic, footer > #send { order:2; } footer > #send { flex:1 1 auto; } }
+    @media (max-height:480px) and (orientation:landscape) { #avatar-stage { height:76px; min-height:70px; }
+      #panel { max-height:30dvh; } header,footer { padding-top:5px; padding-bottom:5px; } }
+    @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important;
+      animation-iteration-count:1!important; transition-duration:.01ms!important; } }
+  </style>
+</head>
+<body>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <header>
+    <div class="logo"><em>S</em>.A.N.T.O</div>
+    <div class="pill" id="pill" role="status" aria-live="polite"><span class="dot"></span><span id="st">Starting</span></div>
+    <div class="spacer"></div>
+    <button id="mute" type="button" aria-label="Mute assistant voice">🔊</button>
+    <button id="settings-btn" type="button" aria-label="Open settings">SETTINGS</button>
+  </header>
+
+  <div id="avatar-stage" role="img" aria-label="Animated S.A.N.T.O head">
+    <canvas id="avatar"></canvas>
+    <span id="avatar-cap" aria-hidden="true">LOCAL · STANDALONE</span>
+  </div>
+
+  <section id="panel" hidden role="region" aria-label="Assistant panel">
+    <div class="panel-head"><span id="panel-kind">ASSISTANT</span>
+      <button id="panel-close" type="button" aria-label="Close panel">CLOSE</button></div>
+    <div id="panel-body"></div>
+  </section>
+
+  <main id="feed" role="log" aria-live="polite" aria-label="Conversation with S.A.N.T.O"></main>
+
+  <footer>
+    <input id="inp" type="text" enterkeyhint="send" autocomplete="off"
+           placeholder="Ask S.A.N.T.O anything…" aria-label="Message for S.A.N.T.O">
+    <button id="mic" type="button" aria-label="Start voice input" title="Voice input">🎤</button>
+    <button id="send" type="button" aria-label="Send message">SEND</button>
+  </footer>
+
+  <div id="settings" role="dialog" aria-modal="true" aria-label="Standalone settings">
+    <div class="card">
+      <h2>Standalone settings</h2>
+      <p>No desktop pairing. Your key is encrypted with the Android Keystore and never leaves this phone except in direct requests to Gemini. Replies need internet.</p>
+      <label for="key">Gemini API key</label>
+      <input id="key" type="password" autocomplete="off" placeholder="Paste your Gemini API key">
+      <div class="row">
+        <button id="save-key" type="button">SAVE KEY</button>
+        <button id="remove-key" type="button">REMOVE</button>
+      </div>
+      <label for="model">Model</label>
+      <select id="model"></select>
+      <label class="check"><input id="speaking" type="checkbox" checked> Speak replies aloud</label>
+      <div class="row">
+        <button id="clear-history" type="button">CLEAR CHAT</button>
+        <button id="remote-btn" type="button">DESKTOP REMOTE</button>
+      </div>
+      <div class="row"><button id="close-settings" type="button">BACK TO CHAT</button></div>
+    </div>
+  </div>
+
+  <script src="shared/avatar-mesh.js"></script>
+  <script src="shared/avatar.js"></script>
+  <script src="standalone.js"></script>
+</body>
+</html>
