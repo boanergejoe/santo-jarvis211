@@ -11,11 +11,11 @@ like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
 `v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
-`v1.1.3`, is **published and downloadable** from
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.3):
-it includes a signed Android APK, source archives and `SHA256SUMS.txt`. Windows,
-macOS and Linux installers are not built; `python setup.py` is the supported
-desktop install path.
+`v1.1.5`, is **published and downloadable** from
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.5):
+it includes a signed Android APK with standalone and desktop-remote modes,
+source archives and `SHA256SUMS.txt`. Windows, macOS and Linux installers are
+not built; `python setup.py` is the supported desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
