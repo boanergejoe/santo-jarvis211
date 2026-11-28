@@ -15,6 +15,14 @@ no Google Play AAB in these GitHub releases; the APK is the direct-install file.
   digest `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`.
   The Release workflow pins that digest so a different keystore cannot silently
   publish a "signed" APK.
+- `v1.1.3` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.3>. It was
+  tagged at `85dc901`, whose six-job CI matrix passed, and Release run
+  `46170185212` succeeded. It adds the phone-rendered 3-D head, mirrored
+  content/review/quiz panels and a deterministic fix for the macOS
+  upload-cancel test. Published assets: the signed APK, source zip, source
+  tar.gz and `SHA256SUMS.txt`. The downloaded APK hash is
+  `81ab396e8784d6a00e854d286a07cd9c6250eaa27fca75ec7652a56c8aa7f6d6`.
 - `v1.1.1` was tagged at `33f4344` and its six-job Python/PWA CI matrix passed.
   The Release run built and signed the APK, then correctly failed at
   `Verify signed APK and checksums`: the GitHub keystore produced signer digest
@@ -25,12 +33,8 @@ no Google Play AAB in these GitHub releases; the APK is the direct-install file.
   right version, but the job failed because `SHA256SUMS.txt` records paths from
   the repository root while the verification step ran from inside `dist/`.
   **No GitHub Release or assets were published under `v1.1.2`.**
-- A follow-up `v1.1.3` is being prepared with that checksum-path fix. It adds the
-  phone-rendered 3-D head, mirrored content/review/quiz panels and a deterministic
-  fix for the macOS upload-cancel test. It will be tagged only after that commit's
-  CI matrix passes.
 - `v1.1.0` is tagged at `441611e` and its six-job Python/PWA CI matrix passed.
-  **No release assets are published yet.** The Release run stopped at
+  **No release assets were published under `v1.1.0`.** The Release run stopped at
   `Prepare Android signing keystore` because `SANTO_KEYSTORE_BASE64` was not
   configured.
 - The Android project has also been compiled locally with JDK 17 and Android SDK
@@ -73,8 +77,9 @@ no Google Play AAB in these GitHub releases; the APK is the direct-install file.
 ## What a release contains
 
 - `v1.0.0`: source zip, source tar.gz and `SHA256SUMS.txt`.
-- `v1.1.0` and later, once a Release run succeeds: the same source archives plus
-  `santo-remote-vX.Y.Z.apk` and its SHA-256 entry in `SHA256SUMS.txt`.
+- `v1.1.3`: the first published APK release — the same source archives plus
+  `santo-remote-v1.1.3.apk` and its SHA-256 entry in `SHA256SUMS.txt`. Direct APK:
+  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.3/santo-remote-v1.1.3.apk>.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate
   non-goals; `python setup.py` is the supported install path, and
   `python setup.py --check` is the fast integrity check used by CI.
@@ -89,10 +94,11 @@ or GitHub Pages would not provide the desktop bridge the remote controls.
 The APK is a small Kotlin **WebView wrapper** around the existing PWA, not a
 standalone assistant and not a fully native reimplementation. It packages the
 remote UI so Android users have a direct GitHub download, but S.A.N.T.O must
-still be running on a computer and reachable over HTTPS. From `v1.1.1` that UI
-is a full remote assistant console: voice, text, files, confirmations, the
-animated 3-D head and mirrored content/review/quiz panels. The heavy work still
-happens on the desktop, where the model, plugins and computer-control keys live.
+still be running on a computer and reachable over HTTPS. In the published
+`v1.1.3` APK that UI is a full remote assistant console: voice, text, files,
+confirmations, the animated 3-D head and mirrored content/review/quiz panels. The
+heavy work still happens on the desktop, where the model, plugins and
+computer-control keys live.
 
 - Setup accepts an HTTPS dashboard address, or scans the desktop QR code when
   that QR advertises an HTTPS origin. The desktop defaults to a plain LAN `http://`
@@ -148,22 +154,29 @@ repository secret** and add the four names above. Use the passwords and alias
 from the `keytool` run. Never paste a keystore or password into an issue, a
 commit, or release notes.
 
-After the secrets exist, move the existing tag to the final commit and push the
-branch first — no new tag name is needed:
+After the secrets exist, push `main`, wait for its CI matrix to pass, then tag
+that exact commit with a **new** plain `vX.Y.Z` tag. Never force-move a public
+tag: `v1.1.0`–`v1.1.2` are kept as historical failed release attempts.
 
 ```bash
 git push origin main
-git tag -f v1.1.0 <final-commit>
-git push origin refs/tags/v1.1.0 --force
+git tag -a v1.1.4 <final-green-commit> -m "S.A.N.T.O v1.1.4"
+git push origin v1.1.4
 ```
 
 The workflow requires the tag commit to equal the commit whose CI matrix ran, so
-a dispatch from stale `main` is rejected. Then run
-**Actions → Release → Run workflow → `main`, tag `v1.1.0`**. Confirm the release
-contains `santo-remote-v1.1.0.apk`, the source archives and a `SHA256SUMS.txt`
-covering all three, and check the APK hash before sharing it:
+a dispatch from stale `main` is rejected. Pushing the tag starts the Release job
+automatically; **Actions → Release → Run workflow** is only for recovering an
+existing tag from the branch whose CI ran on that exact commit. Confirm the
+release contains `santo-remote-vX.Y.Z.apk`, the source archives and a
+`SHA256SUMS.txt` covering all three.
+
+`SHA256SUMS.txt` lists paths as `dist/...`. To verify a download, put the three
+assets in a `dist` folder beside it:
 
 ```bash
+mkdir -p dist
+mv santo-remote-vX.Y.Z.apk santo-jarvis-vX.Y.Z-source.* dist/
 sha256sum -c SHA256SUMS.txt
 ```
 

@@ -10,9 +10,10 @@ it with **Add to Home Screen** / **Install app**, after which it opens full-scre
 like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
-`v1.0.0` was source-only: a zip and tar.gz with checksums. `v1.1.0` is intended
-to add a signed Android APK, but the APK is **not downloadable yet**: the Release
-workflow still needs its four signing secrets and a successful run. Windows,
+`v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
+`v1.1.3`, is **published and downloadable** from
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.3):
+it includes a signed Android APK, source archives and `SHA256SUMS.txt`. Windows,
 macOS and Linux installers are not built; `python setup.py` is the supported
 desktop install path.
 
@@ -57,7 +58,7 @@ app, which also cuts its live socket and any pending connection tickets.
 
 | Device | Steps |
 |---|---|
-| **Android APK** | Download `santo-remote-vX.Y.Z.apk` from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/latest), allow installation of unknown apps for your browser/file manager, install, then enter the desktop HTTPS address or scan its QR code. Verify the file against `SHA256SUMS.txt` on the release page before opening it. |
+| **Android APK** | Download [`santo-remote-v1.1.3.apk`](https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.3/santo-remote-v1.1.3.apk) from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/latest), allow installation of unknown apps for your browser/file manager, install, then enter the desktop HTTPS address or scan its QR code. Verify it against `SHA256SUMS.txt` first: the file lists `dist/...` paths, so place the three downloaded assets in a `dist` folder beside the checksum file. |
 | **Android (Chrome)** | Open the address → menu `⋮` → **Install app** / **Add to Home screen**. |
 | **iPhone / iPad (Safari)** | Open the address → **Share** → **Add to Home Screen**. Chrome/Firefox on iOS cannot install PWAs; use Safari once. |
 | **Windows / macOS / Linux (Chrome or Edge)** | Open the address → click the install icon in the address bar, or menu → **Save and share** → **Install page as app**. |

@@ -37,6 +37,7 @@ cannot be installed; the Python-side checks still run.
 | Android Media Session metadata | Same emulator | `INFO absent` — Chrome may not publish it without a real audio track; the app's own audio state is still checked |
 | Android WebView APK wrapper (debug) | Emulator `sdk_gphone64_x86_64`, `adb reverse` | `ALL_OK` — install, setup, QR button presence, exact manual URL entry, pairing, socket, WebView mic request + Android grant, authenticated blob download; audio-source start `INFO absent` (emulator has no usable mic) |
 | Android WebView APK wrapper (signed release) | Emulator `sdk_gphone64_x86_64`, trusted HTTPS tunnel | `ALL_OK` — signed JKS APK installs, accepts only the HTTPS origin, pairs, opens the socket, requests/grants the mic and saves the authenticated download; audio-source start `INFO absent` (emulator has no usable mic) |
+| GitHub Release `v1.1.3` | Release run `46170185212`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all three downloaded hashes match; APK hash `81ab396e8784d6a00e854d286a07cd9c6250eaa27fca75ec7652a56c8aa7f6d6` |
 | Physical Android device | Not connected | Pending |
 | Physical iPhone / iPad | Not available | Pending |
 
