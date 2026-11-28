@@ -33,42 +33,71 @@ function _commandsAllowed() { return _secureOrigin || _allowInsecure; }
 function _authHeader() { return { 'Authorization': `Bearer ${_authToken}` }; }
 function _noStore() { return { 'Cache-Control': 'no-store' }; }
 
+// Every network call has a deadline. A fetch that hangs forever on a sleeping
+// computer or a half-connected network is indistinguishable from a frozen app;
+// the deadline lets the caller show a real "not sent" state and offer a retry.
+const _FETCH_TIMEOUT_MS = 10000;
+const _DOWNLOAD_TIMEOUT_MS = 30000;
+
+async function _timedRequest(url, opts = {}, read = 'response',
+                             ms = _FETCH_TIMEOUT_MS) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
+    let data = null;
+    if (read === 'json') {
+      try { data = await r.json(); } catch (_) { data = null; }
+    } else if (read === 'blob') {
+      data = await r.blob();
+    } else if (read === 'text') {
+      data = await r.text();
+    }
+    return { response: r, data };
+  } catch (_) {
+    // Abort, DNS failure and offline all arrive here. Callers must surface it.
+    return { response: null, data: null, failed: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function _authFetch(url, opts = {}, read = 'response',
+                          ms = _FETCH_TIMEOUT_MS) {
+  const send = () => _timedRequest(url, Object.assign({}, opts, {
+    headers: Object.assign({}, _noStore(), opts.headers, _authHeader()),
+  }), read, ms);
+  let out = await send();
+  if (out.response && out.response.status === 401 && await _refreshSession()) {
+    out = await send();
+  }
+  return out;
+}
+
 let _refreshing = null;
 async function _refreshSession() {
   if (!_deviceToken) return false;
   if (!_refreshing) {
     _refreshing = (async () => {
-      try {
-        const r = await fetch('/api/device-login', {
-          method: 'POST',
-          headers: Object.assign({ 'Content-Type': 'application/json' }, _noStore()),
-          body: JSON.stringify({ device_token: _deviceToken }),
-        });
-        if (!r.ok) return false;
-        const d = await r.json();
-        if (!d.ok || !d.token) return false;
-        _authToken  = d.token;
-        _sessionKey = d.key || _sessionKey;
-        sessionStorage.setItem('santo_token', _authToken);
-        sessionStorage.setItem('santo_key', _sessionKey);
-        await _initCrypto(_sessionKey);
-        // A renewed pairing key may fix encryption; repaint badge and notice.
-        if (typeof _paintEncryptionNotice === 'function') _paintEncryptionNotice();
-        return true;
-      } catch (_) { return false; }
+      const out = await _timedRequest('/api/device-login', {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, _noStore()),
+        body: JSON.stringify({ device_token: _deviceToken }),
+      }, 'json', 8000);
+      const r = out.response;
+      const d = out.data;
+      if (!r || !r.ok || !d || !d.ok || !d.token) return false;
+      _authToken  = d.token;
+      _sessionKey = d.key || _sessionKey;
+      sessionStorage.setItem('santo_token', _authToken);
+      sessionStorage.setItem('santo_key', _sessionKey);
+      await _initCrypto(_sessionKey);
+      // A renewed pairing key may fix encryption; repaint badge and notice.
+      if (typeof _paintEncryptionNotice === 'function') _paintEncryptionNotice();
+      return true;
     })().finally(() => { _refreshing = null; });
   }
   return _refreshing;
-}
-
-async function _authFetch(url, opts = {}) {
-  opts.headers = Object.assign({}, _noStore(), opts.headers, _authHeader());
-  let r = await fetch(url, opts);
-  if (r.status === 401 && await _refreshSession()) {
-    opts.headers = Object.assign({}, opts.headers, _authHeader());
-    r = await fetch(url, opts);
-  }
-  return r;
 }
 
 // ── AES-256-GCM encryption (Web Crypto) ─────────────────────────────────────
@@ -354,8 +383,9 @@ function toggleMute() {
     _playQueue = [];
     if (_playCtx) _dropScheduled(_playCtx);
   }
-  _sendControl(_muted ? 'mute' : 'unmute');
+  const sent = _sendControl(_muted ? 'mute' : 'unmute');
   toast(_muted ? 'Assistant voice muted on this device' : 'Assistant voice on');
+  if (!sent) sys('Mute saved on this phone — it will apply when connected.');
 }
 _paintMute();
 
@@ -363,6 +393,9 @@ _paintMute();
 let _confirmEl = null;
 let _confirmKey = '';
 let _confirmTimer = null;
+let _confirmState = null;
+let _confirmRetry = null;
+let _confirmAccepted = false;
 
 function _dismissConfirm() {
   clearTimeout(_confirmTimer);
@@ -370,16 +403,29 @@ function _dismissConfirm() {
   if (_confirmEl && _confirmEl.parentNode) _confirmEl.remove();
   _confirmEl = null;
   _confirmKey = '';
+  _confirmState = null;
+  _confirmRetry = null;
+}
+function _confirmFailed() {
+  if (!_confirmEl) return;
+  if (_confirmState) {
+    _confirmState.textContent = 'Not sent — no connection. Tap RETRY when connected.';
+  }
+  if (_confirmRetry) _confirmRetry.style.display = '';
 }
 function _answerConfirm(accepted) {
   const key = _confirmKey;
   if (!key) return;
   if (sock && sock.readyState === 1) {
-    sock.send(JSON.stringify({ v: 1, type: 'confirm_response', key, accepted }));
-  } else {
-    sys('Connection lost — that confirmation could not be sent.');
+    try {
+      sock.send(JSON.stringify({ v: 1, type: 'confirm_response', key, accepted }));
+      _dismissConfirm();
+      return;
+    } catch (_) { /* fall through to the visible retry state */ }
   }
-  _dismissConfirm();
+  _confirmAccepted = !!accepted;
+  _confirmFailed();
+  sys('Connection lost — that confirmation could not be sent.');
 }
 function _showConfirm(m) {
   _dismissConfirm();
@@ -395,6 +441,8 @@ function _showConfirm(m) {
   const detail = document.createElement('div');
   detail.className = 'confirm-detail';
   detail.textContent = m.detail || '';
+  const state = document.createElement('div');
+  state.className = 'confirm-state';
   const row = document.createElement('div');
   row.className = 'confirm-row';
   const no = document.createElement('button');
@@ -403,11 +451,17 @@ function _showConfirm(m) {
   const yes = document.createElement('button');
   yes.className = 'confirm-btn confirm-yes'; yes.type = 'button'; yes.textContent = 'CONFIRM';
   yes.onclick = () => _answerConfirm(true);
-  row.append(no, yes);
-  card.append(title, detail, row);
+  const retry = document.createElement('button');
+  retry.className = 'confirm-btn confirm-retry'; retry.type = 'button';
+  retry.textContent = 'RETRY'; retry.style.display = 'none';
+  retry.onclick = () => _answerConfirm(_confirmAccepted);
+  row.append(no, yes, retry);
+  card.append(title, detail, state, row);
   feed.appendChild(card);
   feed.scrollTop = feed.scrollHeight;
   _confirmEl = card;
+  _confirmState = state;
+  _confirmRetry = retry;
   yes.focus({ preventScroll: true });
   const secs = Math.max(10, Number(m.timeout) || 90);
   _confirmTimer = setTimeout(() => {
@@ -426,8 +480,10 @@ let _unreachableNotice = null;
 
 function _sendControl(action) {
   if (sock && sock.readyState === 1) {
-    sock.send(JSON.stringify({ v: 1, type: 'control', device_id: _deviceId, action }));
-    return true;
+    try {
+      sock.send(JSON.stringify({ v: 1, type: 'control', device_id: _deviceId, action }));
+      return true;
+    } catch (_) { /* the socket closed between check and send */ }
   }
   return false;
 }
@@ -438,16 +494,12 @@ function _sendControl(action) {
    merely fails to issue a ticket must never cause the token to be placed in a
    URL — we retry the ticket instead. */
 const _discoveryReady = (async () => {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 3000);
-  try {
-    const r = await fetch('/api/discovery', { headers: _noStore(), signal: ctl.signal });
-    if (!r.ok) return null;
-    const d = await r.json();
-    if (d && d.audio && d.audio.sample_rate) _audioMeta = d.audio;
-    return d;
-  } catch (_) { return null; }
-  finally { clearTimeout(timer); }
+  const out = await _timedRequest(
+    '/api/discovery', { headers: _noStore() }, 'json', 3000);
+  if (!out.response || !out.response.ok || !out.data) return null;
+  const d = out.data;
+  if (d.audio && d.audio.sample_rate) _audioMeta = d.audio;
+  return d;
 })();
 
 let _ticketRouteMissing = false;
@@ -455,15 +507,14 @@ let _legacyWsWarned    = false;
 let _ticketFailWarned  = false;
 
 async function _wsTicket() {
-  try {
-    const r = await _authFetch('/api/ws-ticket', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    });
-    _ticketRouteMissing = (r.status === 404 || r.status === 405);
-    if (!r.ok) return '';
-    const d = await r.json();
-    return d.ticket || '';
-  } catch (_) { return ''; }
+  const out = await _authFetch('/api/ws-ticket', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  }, 'json', 8000);
+  const r = out.response;
+  if (!r) return '';
+  _ticketRouteMissing = (r.status === 404 || r.status === 405);
+  if (!r.ok) return '';
+  return (out.data && out.data.ticket) || '';
 }
 function _legacySocketAllowed(discovery) {
   return !!(discovery && discovery.features && discovery.features.ws_tickets === false)
@@ -483,6 +534,14 @@ async function connect() {
   clearTimeout(_retryTimer);
   setLink(navigator.onLine === false ? 'offline' : 'connecting');
   const discovery = await _discoveryReady;
+  if (navigator.onLine === false) {
+    // No network: stay visibly offline and wait for the browser's online event
+    // instead of burning through ticket requests against a dead LAN.
+    setLink('offline');
+    _connecting = false;
+    _scheduleReconnect();
+    return;
+  }
   const ticket = await _wsTicket();
   if (ticket) _ticketFailWarned = false;
   if (!ticket) {
@@ -499,7 +558,7 @@ async function connect() {
         _ticketFailWarned = true;
         sys('Secure session ticket unavailable — retrying without the token in the URL.');
       }
-      setLink('reconnecting');
+      setLink(navigator.onLine === false ? 'offline' : 'reconnecting');
       _connecting = false;
       _scheduleReconnect();
       return;
@@ -524,6 +583,9 @@ async function connect() {
       v: 1, type: 'hello', device_id: _deviceId,
       device_name: navigator.userAgent.includes('Android') ? 'Android' : 'Remote',
     }));
+    // Mute is per-device on the desktop. A restarted desktop loses that
+    // setting, so re-announce the phone's choice on every fresh session.
+    _sendControl(_muted ? 'mute' : 'unmute');
     // The microphone is user intent, not a property of one socket. If it was
     // live when the old socket died, it is still capturing; tell the new
     // session about it instead of forcing the user to tap the button again.
@@ -535,7 +597,7 @@ async function connect() {
     if (sock !== ws) return;
     sock = null;
     _connecting = false;
-    _dismissConfirm();
+    _confirmFailed(); // keep the answer card so it can be retried after reconnect
     // Keep the mic and its tracks alive across a drop. _micFrame already
     // ignores frames while there is no open socket, so audio is simply not
     // forwarded until the new session is ready; _resumeVoice() re-announces it.
@@ -725,13 +787,14 @@ function _fmtSize(bytes) {
 async function _download(name, btn) {
   if (!btn || btn.disabled) return;
   btn.disabled = true;
-  const old = btn.textContent;
   btn.textContent = 'Downloading…';
   try {
-    const r = await _authFetch('/uploads/' + encodeURIComponent(name));
-    if (!r.ok) throw new Error(String(r.status));
-    const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
+    const out = await _authFetch(
+      '/uploads/' + encodeURIComponent(name), {}, 'blob', _DOWNLOAD_TIMEOUT_MS);
+    if (!out.response || !out.response.ok || !out.data) {
+      throw new Error(out.response ? String(out.response.status) : 'offline');
+    }
+    const url = URL.createObjectURL(out.data);
     const a = document.createElement('a');
     a.href = url; a.download = name; a.style.display = 'none';
     document.body.appendChild(a); a.click(); a.remove();
@@ -777,6 +840,7 @@ function _uploadFile(file) {
   feed.scrollTop = feed.scrollHeight;
 
   const xhr = new XMLHttpRequest();
+  let retried = false;              // one refresh + resend, never an infinite loop
   _uploads.set(id, xhr);
   xhr.open('POST', '/api/upload');
   xhr.setRequestHeader('Authorization', _authHeader().Authorization);
@@ -807,11 +871,15 @@ function _uploadFile(file) {
     if (st)  st.textContent  = pct + '%';
   };
   xhr.onload = () => {
-    if (xhr.status === 401) {
+    if (xhr.status === 401 && !retried) {
+      retried = true;
+      const lbl = card.querySelector('.fc-lbl');
+      if (lbl) lbl.textContent = 'Renewing session…';
       _refreshSession().then(ok => {
         if (!ok) { failed('Session expired — pair again'); finish(); return; }
         xhr.open('POST', '/api/upload');
         xhr.setRequestHeader('Authorization', _authHeader().Authorization);
+        xhr.setRequestHeader('Cache-Control', 'no-store');
         xhr.send(_uploadBody(file));
       });
       return;
@@ -919,19 +987,20 @@ async function _sendCommand(text, card) {
   _markCommand(card, 'pending');
   try {
     const enc = await _encrypt(text);
-    const r = await _authFetch('/api/command', {
+    const out = await _authFetch('/api/command', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(enc ? { enc } : { text }),
-    });
-    if (r.ok) {
+    }, 'json', 10000);
+    const r = out.response;
+    if (r && r.ok) {
       _markCommand(card, 'sent');
       if (inp.value.trim() === text) inp.value = '';
       inp.focus({ preventScroll: true });
       return true;
     }
-    let err = `Command failed (${r.status})`;
-    try { err = (await r.json()).error || err; } catch (_) {}
+    let err = r ? `Command failed (${r.status})` : 'Not sent — no connection';
+    if (out.data && out.data.error) err = out.data.error;
     _markCommand(card, 'failed', err);
     sys(err);
     return false;
@@ -963,13 +1032,28 @@ function doSend() {
   _sendCommand(txt, card);   // input is cleared only on success
 }
 
+let _wakeNotice = null;
+function _wakeFailed(text) {
+  if (_wakeNotice && _wakeNotice.parentNode) _wakeNotice.remove();
+  _wakeNotice = notice('Wake signal failed', text, 'RETRY', () => {
+    if (_wakeNotice && _wakeNotice.parentNode) _wakeNotice.remove();
+    _wakeNotice = null;
+    doWake();
+  });
+}
 async function doWake() {
   if (!_commandsAllowed()) { sys('Wake blocked on an insecure page. Use HTTPS.'); return; }
   sys('Sending wake signal…');
-  try {
-    const r = await _authFetch('/api/wake', { method: 'POST' });
-    if (!r.ok) sys('Wake signal failed.');
-  } catch (_) { sys('Wake signal failed — no connection.'); }
+  const out = await _authFetch('/api/wake', { method: 'POST' }, 'none', 8000);
+  if (out.response && out.response.ok) {
+    if (_wakeNotice && _wakeNotice.parentNode) _wakeNotice.remove();
+    _wakeNotice = null;
+    sys('Wake signal sent.');
+    return;
+  }
+  _wakeFailed(out.response
+    ? `The computer replied with ${out.response.status}. Start it and retry.`
+    : 'The computer is not reachable. Nothing was queued; retry when it is back.');
 }
 if (inp) inp.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); }

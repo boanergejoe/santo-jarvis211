@@ -154,6 +154,7 @@
              placeholder="· · · · · · · ·">
     </div>
     <div class="err" id="err" role="alert" aria-live="assertive"></div>
+    <button class="btn" id="retry-device" type="button" style="display:none;margin-bottom:12px">RETRY CONNECTION</button>
     <button class="btn" id="connect" type="button" onclick="doLogin()">CONNECT</button>
     <p class="voice-note">
       🎤 <strong>Voice commands:</strong> open S.A.N.T.O over <code>HTTPS</code>
@@ -168,16 +169,37 @@
     const inp = document.getElementById('key');
     const card = document.getElementById('card');
     const reconnecting = document.getElementById('reconnecting');
+    const retryBtn = document.getElementById('retry-device');
 
     function say(msg) { errEl.textContent = msg || ''; }
 
+    // A dead LAN must not leave this page waiting forever. Every pairing call
+    // gets a deadline and a visible retry instead.
+    async function timedFetch(url, opts = {}, ms = 8000) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), ms);
+      try {
+        return await fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     // Auto-reconnect with a stored device token (set on first QR login).
-    (async function () {
+    let _autoBusy = false;
+    let _retryPending = false;
+    async function tryDeviceLogin() {
       const devTok = localStorage.getItem('santo_device_token');
       if (!devTok) return;
+      if (_autoBusy) { _retryPending = true; return; }
+      _autoBusy = true;
+      reconnecting.textContent = navigator.onLine === false
+        ? 'Offline — this app is ready; it will reconnect when the computer is back.'
+        : 'Reconnecting…';
       reconnecting.style.display = 'block';
+      retryBtn.style.display = 'none';
       try {
-        const r = await fetch('/api/device-login', {
+        const r = await timedFetch('/api/device-login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
           body: JSON.stringify({ device_token: devTok }),
@@ -191,12 +213,29 @@
         }
         say(d.error || 'Saved device was revoked. Pair again below.');
       } catch (_) {
-        // A server that is asleep or restarting: keep the token so this page
-        // can retry after reload instead of silently forgetting the device.
-        say('Computer is not reachable. Start S.A.N.T.O and try again.');
+        // Keep the token. The cached page stays usable offline and retries
+        // automatically when the browser reports the network is back.
+        say(navigator.onLine === false
+          ? 'Offline — pairing can wait. Reconnect when S.A.N.T.O is running.'
+          : 'Computer is not reachable. Start S.A.N.T.O and try again.');
+        retryBtn.style.display = 'block';
+      } finally {
+        _autoBusy = false;
+        reconnecting.style.display = 'none';
+        if (_retryPending) { _retryPending = false; tryDeviceLogin(); }
       }
-      reconnecting.style.display = 'none';
-    })();
+    }
+    retryBtn.onclick = () => tryDeviceLogin();
+    window.addEventListener('online', () => {
+      if (localStorage.getItem('santo_device_token')) tryDeviceLogin();
+    });
+    window.addEventListener('offline', () => {
+      if (localStorage.getItem('santo_device_token')) {
+        say('Offline — the saved device will reconnect automatically.');
+        retryBtn.style.display = 'block';
+      }
+    });
+    tryDeviceLogin();
 
     if (window.isSecureContext === false && !['localhost', '127.0.0.1', '[::1]']
         .includes(location.hostname)) {
@@ -223,7 +262,7 @@
       const btn = document.getElementById('connect');
       btn.disabled = true; btn.textContent = 'CONNECTING…';
       try {
-        const r = await fetch('/login', {
+        const r = await timedFetch('/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
           body: JSON.stringify({ pin: key })
@@ -242,7 +281,9 @@
         say(data.error || 'Invalid or expired key. Get a new one from the desktop.');
         inp.value = ''; inp.focus(); shake();
       } catch (_) {
-        say('Cannot reach the computer. Check that S.A.N.T.O is running.');
+        say(navigator.onLine === false
+          ? 'Offline — the pairing screen is ready; reconnect when S.A.N.T.O is running.'
+          : 'Cannot reach the computer. Check that S.A.N.T.O is running.');
         shake();
       } finally {
         _busy = false; btn.disabled = false; btn.textContent = 'CONNECT';

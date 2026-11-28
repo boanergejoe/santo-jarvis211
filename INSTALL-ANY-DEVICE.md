@@ -9,14 +9,22 @@ Nothing is compiled per platform and no app store is involved: a browser install
 it with **Add to Home Screen** / **Install app**, after which it opens full-screen
 like a normal app.
 
-The source is at **https://github.com/boanergejoe/santo.git**:
+The first public release is **source-only**: [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases)
+provide a source zip and tar.gz with checksums. Windows, macOS and Linux
+installers are not built yet; `python setup.py` is the supported install path.
+
+The source is at **https://github.com/boanergejoe/santo-jarvis211.git**:
 
 ```bash
-git clone https://github.com/boanergejoe/santo.git
-cd santo
+git clone https://github.com/boanergejoe/santo-jarvis211.git
+cd santo-jarvis211
 python setup.py
 python main.py
 ```
+
+Before sharing a tunnel URL, read [SECURITY.md](SECURITY.md) and
+[PRIVACY.md](PRIVACY.md): a paired phone can control the desktop, and voice and
+text are sent to whichever AI provider you configure.
 
 ---
 
@@ -127,7 +135,7 @@ The phone is a real voice endpoint, not just a text dashboard:
 
 ## 4. Updating
 
-The interface version is cached under `santo-shell-v6` in `mobile/sw.js`.
+The interface version is cached under `santo-shell-v7` in `mobile/sw.js`.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.

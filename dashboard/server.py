@@ -1463,9 +1463,12 @@ class DashboardServer:
             return JSONResponse({"files": files})
 
         @app.get("/uploads/{filename}")
-        async def download_file(filename: str, token: str = ""):
-            # Auth via query param — browser <a download> can't send custom headers
-            tok = token.strip()
+        async def download_file(filename: str, req: Request, token: str = ""):
+            # Older browser links use ?token= because <a download> cannot send
+            # a header. The PWA uses an authenticated fetch, which keeps the
+            # bearer token out of the URL entirely. Accept both.
+            tok = token.strip() or (req.headers.get("authorization", "")
+                                    .removeprefix("Bearer ").strip())
             if not _valid(tok):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
             safe = re.sub(r'[/\\]', '', filename)

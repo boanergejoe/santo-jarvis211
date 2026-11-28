@@ -8,7 +8,7 @@
  * A new shell version replaces the old cache on activate. The client listens
  * for `updatefound`, shows an "Apply update" notice, and posts SKIP_WAITING.
  */
-const CACHE = 'santo-shell-v6';
+const CACHE = 'santo-shell-v7';
 const SHELL = [
   '/',
   '/login',
@@ -42,43 +42,45 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
-function isApi(url) {
+function isLive(url) {
   const p = url.pathname;
-  // /uploads/ links and /api replies carry secrets — never cache them.
+  // APIs and uploads carry secrets or side effects. /login is a STATIC page —
+  // its POST endpoint is a different method and is never intercepted here.
   return p.startsWith('/api/') || p.startsWith('/uploads/')
-      || p === '/login' || p === '/auto-login';
+      || p === '/auto-login';
 }
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-
-  // Never touch live data. A cached pairing key or command is a security bug.
-  if (isApi(new URL(req.url))) return;
-
+  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.origin !== self.location.origin || isLive(url)) return;
 
   // Navigations: fresh page when online, cached shell when the PC is asleep.
+  // Query strings (share targets) never become cache keys; they fall back to
+  // the clean '/login' or '/' shell.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).then((res) => {
-        if (res.ok) {
+        if (res.ok && !url.search && SHELL.includes(url.pathname)) {
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('/', copy));
+          caches.open(CACHE).then((c) => c.put(url.pathname, copy));
         }
         return res;
-      }).catch(async () => (await caches.match('/')) || Response.error())
+      }).catch(async () =>
+        (await caches.match(url.pathname)) || (await caches.match('/'))
+        || Response.error())
     );
     return;
   }
 
   // Static shell assets: cache first; a new build gets a new CACHE name.
-  if (SHELL.includes(url.pathname)) {
+  if (SHELL.includes(url.pathname) && !url.search) {
     event.respondWith(
-      caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      caches.match(url.pathname).then((hit) => hit || fetch(req).then((res) => {
         if (res.ok) {
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          caches.open(CACHE).then((c) => c.put(url.pathname, copy));
         }
         return res;
       }))
@@ -86,14 +88,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Anything else: try the network, fall back to the cache.
-  event.respondWith(
-    fetch(req).then((res) => {
-      if (res.ok && !res.headers.get('Cache-Control')?.includes('no-store')) {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy));
-      }
-      return res;
-    }).catch(async () => (await caches.match(req)) || Response.error())
-  );
+  // Anything else is live data (or an unknown URL). Fetch it, but never keep
+  // it: an offline shell must not become a cache of tokens or commands.
+  event.respondWith(fetch(req));
 });

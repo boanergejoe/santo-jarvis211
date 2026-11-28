@@ -11,6 +11,9 @@ Two things it deliberately does NOT install:
     ⚙ → WAKE WORD inside the app;
   * anything for the avatar — the holographic head renders in software on the
     PyQt6 and numpy already listed here. No GPU, no OpenGL, no extra packages.
+
+`python setup.py --check` validates the interpreter and shipped assets without
+installing anything. CI uses it as the fast setup gate on every supported OS.
 """
 import platform
 import subprocess
@@ -22,6 +25,15 @@ HERE = Path(__file__).resolve().parent
 
 MIN_PY = (3, 11)        # hard floor: below this the syntax used here won't parse
 MAX_PY = (3, 14)        # highest version this is actually tested on
+
+
+def _utf8_output() -> None:
+    """Windows consoles default to cp1252; setup prints emoji status lines."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
 
 def _run(label: str, args: list[str]) -> None:
@@ -67,9 +79,19 @@ def _check_assets() -> None:
 
 
 def main() -> None:
+    _utf8_output()
     print(f"⚙  MARK LIV setup — detected OS: {OS or 'unknown'}, "
           f"Python {sys.version_info[0]}.{sys.version_info[1]}")
     _check_python()
+
+    if "--check" in sys.argv:
+        _check_assets()
+        requirements = HERE / "requirements.txt"
+        if not requirements.is_file():
+            print(f"\n❌ Missing {requirements.name} — the clone is incomplete.")
+            sys.exit(1)
+        print("\n✅ Setup check passed (nothing installed).")
+        return
 
     # requirements.txt filters OS-specific extras by itself via pip markers.
     _run("Installing Python dependencies (OS-specific extras auto-filtered)…",

@@ -19,6 +19,21 @@ python -m playwright install chromium
 Use `SANTO_SKIP_BROWSER=1 python tests/run_all.py` on a machine where Chromium
 cannot be installed; the Python-side checks still run.
 
+### Recorded results — 2026-11-28
+
+| Check | Environment | Result |
+|---|---|---|
+| `python tests/run_all.py` | Windows, project `.venv` | `ALL_OK` |
+| `python tests/test_pwa_browser.py` | Headless Chromium, fake microphone | `ALL_OK`; `320×640` Send on screen at `bottom=630`, plus an explicit stale `--app-h` guard |
+| `python tests/android_device_check.py --adb … --serial emulator-5554` | Android emulator, `sdk_gphone64_x86_64` | `ALL_OK` — permissions, keyboard, audio, HOME-backgrounding, socket drop/reconnect and screen off/on |
+| Android Media Session metadata | Same emulator | `INFO absent` — Chrome may not publish it without a real audio track; the app's own audio state is still checked |
+| Physical Android device | Not connected | Pending |
+| Physical iPhone / iPad | Not available | Pending |
+
+These results are a release gate for the automated and emulator layers only.
+An emulator is not a physical device; the checklist below remains the record for
+real Android and iOS sign-off.
+
 ### Real Android device / emulator automation
 
 `tests/android_device_check.py` drives an actual Android browser over adb, so
@@ -33,9 +48,15 @@ python tests/android_device_check.py --adb E:\path\to\adb.exe --serial <serial> 
 ```
 
 Evidence (screenshots and logcat) is written to `tests/_android_artifacts/`,
-which is gitignored. The script dismisses Chrome's first-run flow, grants and
-revokes the microphone permission, and reports each permission/keyboard/audio/
-background check individually. It exits 3 with an explicit message when no
+which is gitignored. The script starts from a clean Chrome tab, dismisses stale
+system ANR dialogs and Chrome's first-run flow, grants and revokes the
+microphone permission, and reports each permission/keyboard/audio/background
+check individually. After screen off/on it re-opens the PWA so the persisted
+device token's automatic reconnect is verified; strict in-page microphone
+survival is `INFO` because browsers cannot guarantee it. Chrome's profile is
+reset between the deny and grant passes so a saved site denial cannot fake a
+grant failure. It exits 3 with an
+explicit message when no
 device or browser is present — it never pretends a hardware check passed. A
 physical device still has to be plugged in; an emulator is not a substitute for
 final hardware QA. Android Media Session metadata is reported as `INFO`, not a
@@ -61,7 +82,8 @@ $env:ANDROID_HOME = $sdk
 
 - Responsive shell at 320, 359, **360**, 375, 390, 600, 768, 1024, 1440 and
   844×390 CSS pixels: no horizontal document **or body** overflow, controls on
-  screen.
+  screen. The 320px case also injects a stale `--app-h` value to prove the CSS
+  viewport cap keeps Send on screen.
 - Manual pairing, persistent device token, renewal after a simulated desktop
   restart, revocation, and QR pairing.
 - One-time WebSocket tickets; the bearer token is verified absent from socket
@@ -69,8 +91,13 @@ $env:ANDROID_HOME = $sdk
   than leak the token; the legacy token URL is allowed only when discovery
   explicitly advertises an old desktop, and is announced in the log.
 - Command failure state, text preservation and retry; dropped sockets;
-  distinct offline/reconnecting states; remote confirmations.
-- Upload failure and cancel; service-worker shell cache; encryption-notice
+  distinct offline/reconnecting states; a command sent while offline is refused
+  (never queued) and retried successfully after reconnect; remote confirmations
+  keep a retry path when the socket drops.
+- Upload failure and cancel, plus a successful upload → authenticated download
+  round-trip; every fetch has a deadline so a dead LAN cannot hang the shell.
+- Service-worker shell cache, offline reload of the installed app, offline
+  pairing screen, automatic reconnect from that screen, and encryption-notice
   dismissal.
 - Microphone: starts with fake media, survives a dropped socket and a hidden
   tab, resumes visibly, and stops on explicit action or permission denial.
@@ -105,3 +132,13 @@ or reverse proxy), and any deviation. Background capture is explicitly
 best-effort: a browser may suspend it regardless of this app's behavior.
 Guaranteeing native-style background recording needs a native client with a
 foreground service, which is a separate project.
+
+| Device | OS / browser | HTTPS method | Result / deviations |
+|---|---|---|---|
+| Android emulator | `sdk_gphone64_x86_64`, Chrome via adb | `adb reverse` to localhost | `ALL_OK` 2026-11-28; Media Session metadata `INFO absent`. Not a physical-device result. |
+| Physical Android | — | — | Pending — plug in a device with USB debugging and run the harness, then complete the 14 checks above. |
+| iPhone / iPad | — | — | Pending — physical Safari check required; no iOS automation is included. |
+
+Do not mark the release as physically QA'd until the two pending rows contain
+real results. The PWA can be published as a source release before then, but the
+platform notes must remain honest about what was and was not tested.

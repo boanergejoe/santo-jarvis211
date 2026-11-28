@@ -27,12 +27,19 @@
       --chat-max: 100%;
       --app-h: 100dvh;
     }
-    @supports not (height: 100dvh) { :root { --app-h: 100vh; } }
+    @supports not (height: 100dvh) {
+      :root { --app-h: 100vh; }
+      html, body { max-height: 100vh; }
+    }
 
     /* One height source. core.js updates --app-h from visualViewport so the
-       footer stays above the on-screen keyboard instead of being pushed off. */
+       footer stays above the on-screen keyboard instead of being pushed off.
+       max-height is the safety floor: if a browser reports a stale visual
+       viewport after a resize, the shell still cannot grow past the real
+       viewport and push Send below the fold. */
     html, body {
       height: var(--app-h);
+      max-height: 100dvh;
       background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       font-size: 16px; overflow: hidden;
@@ -209,6 +216,8 @@
     }
     .confirm-title { font-size:0.875rem; font-weight:700; color:#fca5a5; margin-bottom:6px; }
     .confirm-detail { font-size:0.75rem; line-height:1.55; color:var(--muted); }
+    .confirm-state { font-size:0.6875rem; line-height:1.5; color:var(--red); margin-top:8px; }
+    .confirm-state:empty { display:none; }
     .confirm-row { display:flex; gap:10px; margin-top:14px; }
     .confirm-btn {
       flex:1; min-height:44px; border-radius:10px; cursor:pointer;
@@ -216,6 +225,7 @@
       background:var(--surface); border:1px solid var(--border); color:var(--text);
     }
     .confirm-yes { background:rgba(239,68,68,0.22); border-color:rgba(239,68,68,0.5); color:#fca5a5; }
+    .confirm-retry { flex:0 0 auto; padding:0 12px; color:#fca5a5; }
 
     /* ── TOAST ── */
     #toast {

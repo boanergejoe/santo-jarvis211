@@ -143,26 +143,59 @@ with sync_playwright() as p:
           f"bearer token stays out of the socket URL: {ws_urls}")
 
     # ── responsive shell, including the 1px-overflow boundary at 360 ──────
+    layout_probe = """() => {
+      const send  = document.getElementById('send-btn').getBoundingClientRect();
+      const input = document.getElementById('inp').getBoundingClientRect();
+      return {
+        doc: document.documentElement.scrollWidth,
+        body: document.body.scrollWidth,
+        inner: window.innerWidth,
+        height: window.innerHeight,
+        sendBottom: Math.round(send.bottom),
+        sendRight: Math.round(send.right),
+        send: send.right <= window.innerWidth + 1
+              && send.bottom <= window.innerHeight + 1,
+        input: input.width > 60 && input.right <= window.innerWidth + 1,
+      };
+    }"""
     for w, h, label in [(320, 640, "compact phone"), (359, 740, "small phone"),
                         (360, 740, "360 boundary"), (375, 812, "phone"),
                         (390, 844, "phone"), (600, 900, "small tablet"),
                         (768, 1024, "tablet"), (1024, 768, "landscape tablet"),
                         (1440, 900, "desktop"), (844, 390, "short landscape")]:
         page.set_viewport_size({"width": w, "height": h})
-        page.wait_for_timeout(120)
-        metrics = stable_eval("""() => ({
-          doc: document.documentElement.scrollWidth,
-          body: document.body.scrollWidth,
-          inner: window.innerWidth,
-          send: (() => { const r = document.getElementById('send-btn').getBoundingClientRect();
-                         return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1; })(),
-          input: (() => { const r = document.getElementById('inp').getBoundingClientRect();
-                          return r.width > 60 && r.right <= window.innerWidth + 1; })(),
-        })""")
-        check(metrics["doc"] <= metrics["inner"] + 1
-              and metrics["body"] <= metrics["inner"] + 1
-              and metrics["send"] and metrics["input"],
-              f"layout: {label} ({w}x{h}) {metrics}")
+        page.wait_for_function(
+            "([w,h]) => window.innerWidth === w && window.innerHeight === h",
+            arg=[w, h], timeout=5000)
+        # A viewport resize can be reported before ResizeObserver and the flex
+        # layout have settled. Wait two painted frames, then retry the
+        # measurement briefly instead of failing on a half-applied height.
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        metrics = None
+        fits = False
+        for _ in range(5):
+            metrics = stable_eval(layout_probe)
+            fits = (metrics["doc"] <= metrics["inner"] + 1
+                    and metrics["body"] <= metrics["inner"] + 1
+                    and metrics["send"] and metrics["input"])
+            if fits:
+                break
+            page.wait_for_timeout(100)
+        check(fits, f"layout: {label} ({w}x{h}) {metrics}")
+
+        # Guard the exact reviewer regression: a stale --app-h from a mobile
+        # browser must not be able to push the Send button below the fold.
+        if label == "compact phone":
+            page.evaluate(
+                "document.documentElement.style.setProperty('--app-h','1200px')")
+            page.wait_for_timeout(60)
+            stale = stable_eval(layout_probe)
+            check(stale["send"] and stale["sendBottom"] <= h + 1,
+                  f"compact shell ignores a stale JS viewport: {stale}")
+            page.evaluate(
+                "document.documentElement.style.removeProperty('--app-h');"
+                "window.dispatchEvent(new Event('resize'))")
 
     # ── WAKE hidden while active, shown while sleeping ─────────────────────
     check(not page.locator("#wake").is_visible(), "WAKE hidden while active")
@@ -196,13 +229,25 @@ with sync_playwright() as p:
     page.wait_for_function(connected(), timeout=10000)
     check(True, "dropped socket recovers")
 
-    # ── offline state is distinct ──────────────────────────────────────────
+    # ── offline state is distinct; commands fail visibly, never queue ─────
     context.set_offline(True)
     page.wait_for_function(
         "document.getElementById('st').textContent === 'Offline'", timeout=5000)
+    page.fill("#inp", "offline command")
+    page.click("#send-btn")
+    page.wait_for_selector(".msg-failed .retry-btn", timeout=5000)
+    check(page.input_value("#inp") == "offline command",
+          "offline command text is preserved, not silently queued")
+    offline_reason = page.locator(".msg-failed .cmd-state").first.inner_text()
+    check("not sent" in offline_reason.lower(),
+          f"offline command has a visible reason: {offline_reason}")
     context.set_offline(False)
     page.wait_for_function(connected(), timeout=10000)
     check(True, "offline and reconnecting are distinct states")
+    page.click(".msg-failed .retry-btn")
+    page.wait_for_function(
+        "document.querySelector('.msg-pending') === null", timeout=5000)
+    check(page.input_value("#inp") == "", "offline command retries after reconnect")
 
     # ── remote confirmation ────────────────────────────────────────────────
     post("/test/confirm")
@@ -239,11 +284,49 @@ with sync_playwright() as p:
         timeout=5000)
     check(True, "upload cancel works")
 
+    # ── successful upload → authenticated download round-trip ──────────────
+    payload = b"santo download check"
+    dl_name = f"download-check-{int(time.time() * 1000)}.txt"
+    with page.expect_download(timeout=15000) as download_info:
+        page.set_input_files("#file-inp", {
+            "name": dl_name, "mimeType": "text/plain", "buffer": payload,
+        })
+        page.wait_for_selector(".msg-file:not(.received) .fc-dl", timeout=10000)
+        page.click(".msg-file:not(.received) .fc-dl")
+    download = download_info.value
+    check(download.suggested_filename == dl_name,
+          f"download keeps the saved name: {download.suggested_filename}")
+    check(Path(download.path()).read_bytes() == payload,
+          "authenticated download succeeds")
+
     # ── service worker shell only ──────────────────────────────────────────
     page.wait_for_function("!!navigator.serviceWorker.controller", timeout=10000)
     caches = page.evaluate("caches.keys()")
     check(any(k.startswith("santo-shell-") for k in caches),
           f"service worker shell cached {caches}")
+
+    # ── installed shell is usable with no internet ─────────────────────────
+    context.set_offline(True)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_function(
+        "['Offline','Reconnecting','Computer unreachable'].includes("
+        "document.getElementById('st').textContent)", timeout=5000)
+    check(page.locator("#feed").is_visible() and page.locator("#send-btn").is_visible(),
+          "installed shell loads with no internet")
+    check(True, "offline startup has a clear status")
+    # A fresh offline launch has no session token: core.js must land on the
+    # cached pairing page, not on a browser error screen.
+    page.evaluate("sessionStorage.removeItem('santo_token')")
+    page.goto(BASE + "/", wait_until="domcontentloaded")
+    page.wait_for_url("**/login", timeout=5000)
+    check(page.locator("#key").is_visible(), "cached pairing shell loads offline")
+    check("Offline" in (page.locator("#reconnecting").inner_text()
+                        + page.locator("#err").inner_text()),
+          "offline pairing screen explains the state")
+    context.set_offline(False)
+    page.wait_for_url("**/", timeout=10000)
+    page.wait_for_function(connected(), timeout=10000)
+    check(True, "saved device reconnects from the offline pairing shell")
 
     # ── background mic: survives a dropped socket and a hidden tab ─────────
     page.click("#mic-btn")
@@ -298,7 +381,10 @@ with sync_playwright() as p:
     check(not errors, f"no uncaught page errors: {errors}")
 
     # ── encryption notice dismisses cleanly (no stale warning) ────────────
-    ctx2 = browser.new_context(viewport={"width": 390, "height": 844})
+    # Secondary contexts block the service worker: a first-run claim can reload
+    # the page mid-assertion and erase the notice being checked here.
+    ctx2 = browser.new_context(viewport={"width": 390, "height": 844},
+                               service_workers="block")
     ctx2.add_init_script(
         "try { Object.defineProperty(window.crypto, 'subtle', "
         "{ get: () => undefined, configurable: true }); } catch (e) {}")
@@ -317,7 +403,8 @@ with sync_playwright() as p:
     # ── a current desktop that fails to issue a ticket must NOT leak ───────
     # The bearer token is never placed in a WebSocket URL just because a ticket
     # request failed. The client retries the ticket instead.
-    ctx3 = browser.new_context(viewport={"width": 390, "height": 844})
+    ctx3 = browser.new_context(viewport={"width": 390, "height": 844},
+                               service_workers="block")
     p3 = ctx3.new_page()
     secure_urls = []
     p3.on("websocket", lambda ws: secure_urls.append(ws.url))
@@ -329,13 +416,16 @@ with sync_playwright() as p:
     p3.route("**/api/ws-ticket",
              lambda route: route.fulfill(status=500, body="{}"))
     post("/test/drop")
-    p3.wait_for_timeout(2500)
+    p3.wait_for_function(
+        "Array.from(document.querySelectorAll('.msg-sys')).some("
+        "e => e.textContent.includes('Secure session ticket unavailable'))",
+        timeout=10000)
+    # Give the backoff a moment to make more than one attempt; none may fall
+    # back to a token URL just because the ticket endpoint answered 500.
+    p3.wait_for_timeout(1500)
     check(bool(secure_urls) and not any("token=" in u for u in secure_urls),
           f"ticket failure does not leak the bearer token: {secure_urls}")
-    check(p3.evaluate(
-        "Array.from(document.querySelectorAll('.msg-sys')).some("
-        "e => e.textContent.includes('Secure session ticket unavailable'))"),
-        "ticket failure is visible to the user")
+    check(True, "ticket failure is visible to the user")
     p3.unroute("**/api/ws-ticket")
     p3.wait_for_function(connected(), timeout=10000)
     check(any("ticket=" in u for u in secure_urls),
@@ -343,7 +433,8 @@ with sync_playwright() as p:
     ctx3.close()
 
     # ── only an old desktop is allowed the legacy token URL ───────────────
-    ctx4 = browser.new_context(viewport={"width": 390, "height": 844})
+    ctx4 = browser.new_context(viewport={"width": 390, "height": 844},
+                               service_workers="block")
     p4 = ctx4.new_page()
     legacy_urls = []
     p4.on("websocket", lambda ws: legacy_urls.append(ws.url))
@@ -367,10 +458,14 @@ with sync_playwright() as p:
     p4.wait_for_function(connected(), timeout=10000)
     check(any("token=" in u for u in legacy_urls),
           f"legacy desktop keeps the token fallback: {legacy_urls}")
-    check(p4.evaluate(
+    # The service worker can claim this fresh context and reload the page just
+    # after the socket opens. Wait for a stable DOM instead of evaluating into
+    # a navigation and losing the notice with it.
+    p4.wait_for_function(
         "Array.from(document.querySelectorAll('.msg-sys')).some("
-        "e => e.textContent.includes('Legacy desktop detected'))"),
-        "legacy fallback is announced, not silent")
+        "e => e.textContent.includes('Legacy desktop detected'))",
+        timeout=10000)
+    check(True, "legacy fallback is announced, not silent")
     ctx4.close()
 
     browser.close()

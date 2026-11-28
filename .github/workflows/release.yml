@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release, for example v1.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  # A release is only built from a commit that passed the full OS matrix.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the release ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve and validate tag
+        id: release_tag
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$DISPATCH_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $TAG"
+            exit 1
+          fi
+          git rev-parse --verify "refs/tags/$TAG^{commit}" >/dev/null
+          echo "value=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse archives containing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          bad="$(git ls-tree -r --name-only HEAD | grep -E '(^|/)(config/api_keys\.json|config/certs/.+|\.env(\..*)?|.*token[^/]*\.json|.*client_secret[^/]*\.json|.*credentials[^/]*\.json|.*\.(pem|key|pfx))$' || true)"
+          if [ -n "$bad" ]; then
+            echo "Refusing to release: tracked files look like credentials:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "Release gate: no tracked credentials in the source tree"
+
+      - name: Build source archives
+        shell: bash
+        env:
+          TAG: ${{ steps.release_tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          git archive --format=zip --output="dist/santo-jarvis-$TAG-source.zip" HEAD
+          git archive --format=tar.gz --output="dist/santo-jarvis-$TAG-source.tar.gz" HEAD
+          sha256sum dist/*.zip dist/*.tar.gz > dist/SHA256SUMS.txt
+          ls -lh dist
+
+      - name: Write release notes
+        shell: bash
+        env:
+          TAG: ${{ steps.release_tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          {
+            echo "S.A.N.T.O $TAG — source release"
+            echo
+            echo "This is a source-only release. There are no Windows, macOS or Linux installers yet."
+            echo "Install with \`python setup.py\`, or manually with \`pip install -r requirements.txt\`."
+            echo "The phone remote is a PWA installed from the desktop app's HTTPS address."
+            echo
+            echo "Automated gate: CI matrix on Windows, macOS and Linux ran \`tests/run_all.py\`,"
+            echo "including the real Chromium PWA suite and the 320px Send-button regression check."
+            echo "Android emulator evidence and the remaining physical-device checklist are in"
+            echo "https://github.com/boanergejoe/santo-jarvis211/blob/$TAG/TESTING-MOBILE.md"
+            echo "An emulator is not physical-device sign-off."
+            echo
+            echo "Read https://github.com/boanergejoe/santo-jarvis211/blob/$TAG/SECURITY.md before"
+            echo "exposing the remote, and https://github.com/boanergejoe/santo-jarvis211/blob/$TAG/PRIVACY.md"
+            echo "for the data-flow list. Verify the archives against"
+            echo "\`SHA256SUMS.txt\`. Licensed CC BY-NC 4.0: personal, non-commercial use only."
+          } > release-notes.md
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release_tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt \
+            --title "S.A.N.T.O $TAG" \
+            --notes-file release-notes.md \
+            --verify-tag

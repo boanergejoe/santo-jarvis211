@@ -1,0 +1,87 @@
+# Privacy notice
+
+## Short version
+
+S.A.N.T.O runs on your computer; there is no S.A.N.T.O cloud service and no
+built-in analytics endpoint. Voice, text and files leave the machine only to the
+AI provider or plugins you choose. Your browser stays in the loop only as the
+remote control.
+
+## What stays on your machine
+
+- API keys, plugin credentials and paired-device tokens: `config/api_keys.json`
+  (git-ignored).
+- Dashboard TLS key and certificate: `config/certs/` (git-ignored).
+- Memory, routines, task checkpoints and reports: `memory/` and `reports/`.
+- Phone uploads: `~/Downloads/S.A.N.T.O Uploads` when writable, otherwise
+  `~/Documents/S.A.N.T.O Uploads`, then the repository's `uploads/` folder.
+- Browser-side remote state: `sessionStorage` for the session token and pairing
+  key, `localStorage` for the remembered device token, device id and mute
+  preference.
+- The service-worker cache stores only the installable interface — HTML, CSS,
+  JavaScript, manifest and icons. It never caches API replies, commands,
+  messages, tokens or files.
+
+A fresh clone contains none of these files. `config/api_keys.json` and the other
+runtime data are listed in `.gitignore`.
+
+## What can leave the device
+
+| Data | Destination | When |
+|---|---|---|
+| Microphone audio | Google Gemini Live by default | While a voice session is open. Mute or close the app to stop it. |
+| Microphone audio, text, attached files | A different configured provider (local or hosted) | When you select that engine/provider. A local engine keeps this data on the machine. |
+| Commands and conversation context | The active AI provider | Text commands from the phone enter the same conversation as spoken ones. |
+| Uploaded files | Your desktop; then possibly the active provider or a plugin | When the assistant reads or acts on them. |
+| Search queries, e-mail/calendar requests, smart-home commands | Only the plugins you configure and enable | Plugin-dependent; each plugin uses credentials you supply. |
+
+Third-party providers process data under their own terms and retention rules.
+S.A.N.T.O does not operate those services and cannot promise their deletion
+behaviour. If you need no audio or text to leave the building, choose a local
+engine (for example Whisper plus a model served by Ollama or LM Studio) and leave
+hosted providers unconfigured.
+
+## What the phone remote sends
+
+The PWA does not talk to a S.A.N.T.O server on the internet. It talks to the
+desktop app's dashboard on the same origin as the page you installed:
+
+- microphone audio, text commands and attachments go to the desktop;
+- assistant audio replies are mirrored to every paired phone;
+- files the assistant produces can be downloaded by any paired phone;
+- either the phone or the desktop can approve an irreversible action.
+
+Use HTTPS and pair only devices you trust. See [SECURITY.md](SECURITY.md) for
+transport details, token lifetimes and revocation.
+
+## What S.A.N.T.O does not do
+
+- It does not require an account or send telemetry to the project maintainer.
+- It does not intentionally record phone microphone audio to disk. Conversation
+  text may still appear in the desktop history, and background tasks can save
+  their reports under `reports/`.
+- It does not put bearer tokens in WebSocket URLs for current desktops; the
+  legacy fallback is only for explicitly old servers and is announced on screen.
+- It does not cache secrets in the offline PWA shell.
+
+Your browser, operating system, tunnel provider or AI provider may keep their
+own logs or caches. Those are outside this application's control.
+
+## Your controls
+
+- Choose a local engine instead of a hosted provider in **⚙ → ENGINE &
+  PROVIDERS**.
+- Mute the microphone, stop voice capture explicitly, or close the desktop app.
+- Revoke paired devices from the desktop when a phone is lost or no longer
+  trusted.
+- Clear site data in the phone browser to remove locally stored remote tokens.
+- Delete uploaded files from the upload folder, and delete task/report files in
+  `memory/` and `reports/` when you no longer need them.
+- Do not dictate passwords, medical or other sensitive information near an
+  active microphone or into a hosted provider.
+
+## Questions
+
+For privacy-relevant bugs, use a private GitHub security advisory on
+`boanergejoe/santo-jarvis211`. Please do not post keys, transcripts or personal
+data in a public issue.

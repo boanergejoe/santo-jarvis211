@@ -3,6 +3,8 @@
 
 > 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
 
+[![CI](https://github.com/boanergejoe/santo-jarvis211/actions/workflows/ci.yml/badge.svg)](https://github.com/boanergejoe/santo-jarvis211/actions/workflows/ci.yml)
+
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
 
 ---
@@ -851,8 +853,8 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 ## ⚡ Quick Start
 
 ```bash
-git clone https://github.com/boanergejoe/santo.git
-cd santo
+git clone https://github.com/boanergejoe/santo-jarvis211.git
+cd santo-jarvis211
 python setup.py        # installs deps for YOUR OS + the browser automation engine
 python main.py
 ```
@@ -863,10 +865,14 @@ python main.py
 
 ## 🚀 Deployment
 
-The canonical repository is **https://github.com/boanergejoe/santo.git**.
+The canonical repository is **https://github.com/boanergejoe/santo-jarvis211.git**.
+Downloads come from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases).
 
+- **First release is source-only.** Releases publish a source zip and tar.gz with checksums; no Windows installer, macOS app or Linux package is built yet. `setup.py` is the supported install path, and `python setup.py --check` is the quick integrity check used by CI.
 - **Desktop:** clone it, run `python setup.py`, then `python main.py`. Nothing secret is committed: `config/api_keys.json`, TLS keys in `config/certs/`, OAuth tokens and learned memories are all git-ignored and stay on the machine.
 - **Phone remote:** the installable PWA lives in `mobile/` and `dashboard/server.py` serves it on the same origin as the API. A real device needs HTTPS before it can be installed — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) for the tunnel and Add-to-Home-Screen steps.
+- **Before exposing it:** read [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). A paired phone can run desktop commands, and the microphone and text go to the AI provider you configure.
+- **QA status:** automated checks run in CI on Windows, macOS and Linux; browser/emulator results are recorded in [TESTING-MOBILE.md](TESTING-MOBILE.md). Physical Android and iOS sign-off is still required before calling those platforms verified.
 
 ---
 
@@ -893,7 +899,7 @@ The canonical repository is **https://github.com/boanergejoe/santo.git**.
 ## 🗂️ Project Structure
 
 ```
-santo/
+santo-jarvis211/
 ├── main.py                   # Core loop — Gemini Live session, audio I/O, viseme extraction, tool dispatch
 ├── ui.py                     # SantoUI (JarvisUI alias) — what main.py builds and plugins receive as `player`;
 │                             #   re-exports every name the old single-file ui.py defined
@@ -913,6 +919,10 @@ santo/
 ├── reports/                  # Finished task reports, Markdown (git-ignored)
 ├── setup.py                  # OS-aware installer (skips wrong-OS dependencies, checks your Python)
 ├── .gitignore                # Keeps your API key, TLS key and memories out of the repository
+├── SECURITY.md               # Pairing, transport and remote-access threat model
+├── PRIVACY.md                # What stays local and what reaches an AI provider or plugin
+├── TESTING-MOBILE.md         # Browser/emulator results and physical-device QA checklist
+├── .github/workflows/        # CI matrix and source-only release gate
 ├── providers/                # OPTIONAL — delete it and the assistant runs on Gemini,
 │                             #   exactly as it did before this folder existed.
 │                             #   Never imported unless a provider is configured.
@@ -1063,7 +1073,7 @@ Everything stays on your machine. There is no MARK server, no telemetry and no a
 
 All of them are listed in `.gitignore`, so a fork or a pull request cannot leak them by accident. **If you have already committed `config/api_keys.json` anywhere public, revoke that key** at [aistudio.google.com](https://aistudio.google.com/app/apikey) and generate a new one — removing the file in a later commit does not remove it from the history.
 
-Your voice is streamed to Google's Gemini Live API while a session is open; that is the one thing that leaves your computer, and it stops when you mute or close the app.
+Your voice is streamed to Google's Gemini Live API while a session is open, and it stops when you mute or close the app. Text commands, attached files and enabled plugin requests can also leave the machine. The full data-flow list is in [PRIVACY.md](PRIVACY.md); remote-access protections are in [SECURITY.md](SECURITY.md).
 
 **S.A.N.T.O changes what that sentence can say about you.** Choose a local engine — Whisper on your CPU, a model served by Ollama or LM Studio, your system's own voice — and nothing leaves the machine at all: no audio, no transcript, no key, no account. Choose a hosted provider instead and your audio and text go to that vendor rather than to Google. The panel says which is which, and the assistant never quietly switches between them.
 
@@ -1073,6 +1083,8 @@ Your voice is streamed to Google's Gemini Live API while a session is open; that
 
 Personal and non-commercial use only.
 Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
+
+The first release is source-only; no platform installers are published. CC BY-NC 4.0 does not permit commercial distribution or selling the app. Commercial use needs a separate licence from the maintainer.
 
 ---
 
