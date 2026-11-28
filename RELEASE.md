@@ -7,14 +7,23 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
-- `v1.1.9` is **pending release** with the Android auto-save fix: a complete
-  Gemini key pasted into Settings is stored at once through the native
-  `saveKeyNow` bridge and the existing Keystore-backed repository, without
-  waiting for a live check or a second tap. A failed check now keeps the key and
-  the provider's reason on screen instead of clearing the field. Only
-  Gemini-looking keys are auto-stored, so partial typing cannot replace a
-  working key; no key is returned to JavaScript or written directly to
-  `config/api_keys.json`.
+- `v1.1.9` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.9>. It was
+  tagged at `b262244`, whose full CI matrix passed, and Release run
+  `46203181912` succeeded. It keeps the official signing identity and the
+  `santo-remote-vX.Y.Z.apk` filename. The signed APK hash is
+  `47d9d329067d432f07b574659d673e10b6719fbe922e22fe1789ea952d94429a`; it was
+  independently checked with `apksigner verify --print-certs` (signer digest
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`) and
+  `aapt dump badging` (`versionCode='10109'`, `versionName='1.1.9'`). It fixes the
+  Android key flow: a complete Gemini key pasted into Settings is stored at once
+  through the native `saveKeyNow` bridge and the existing Keystore-backed
+  repository, without waiting for a live check or a second tap, and a failed
+  check keeps the key and the provider's reason on screen instead of clearing
+  the field. Only Gemini-looking keys are auto-stored, so partial typing cannot
+  replace a working key; no key is returned to JavaScript or written directly to
+  `config/api_keys.json`. All four downloaded assets matched `SHA256SUMS.txt`.
+  Physical-device QA remains pending for the same reason as `v1.1.7`.
 - `v1.1.8` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.8>. It was
   tagged at `175c50a`, whose CI matrix passed, and Release run
@@ -154,10 +163,9 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 - `v1.1.5`: same asset layout and filename pattern, with the standalone mode
   added to the APK. Direct APK:
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.5/santo-remote-v1.1.5.apk>.
-- `v1.1.6`–`v1.1.8`: same four assets and filename pattern. Direct APK for the
-  last published build, `v1.1.8`:
-  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.8/santo-remote-v1.1.8.apk>.
-  `v1.1.9` keeps the same four-asset layout when published.
+- `v1.1.6`–`v1.1.9`: same four assets and filename pattern. Direct APK for the
+  current `v1.1.9`:
+  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.9/santo-remote-v1.1.9.apk>.
   Keep using the latest GitHub Release link rather than a hardcoded version if
   you want the current build.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate

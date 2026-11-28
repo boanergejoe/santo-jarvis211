@@ -10,12 +10,12 @@ it with **Add to Home Screen** / **Install app**, after which it opens full-scre
 like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
-`v1.0.0` was source-only: a zip and tar.gz with checksums. The last published
-release, `v1.1.8`, is **downloadable** from
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.8):
+`v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
+`v1.1.9`, is **published and downloadable** from
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.9):
 it includes a signed Android APK with standalone and desktop-remote modes,
-source archives and `SHA256SUMS.txt`. `v1.1.9` is pending publication with the
-Android key auto-save fix. Windows, macOS and Linux installers are not built;
+source archives and `SHA256SUMS.txt`, and saves a pasted Gemini key on the phone
+immediately. Windows, macOS and Linux installers are not built;
 `python setup.py` is the supported desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
@@ -177,8 +177,7 @@ The phone is a real voice endpoint, not just a text dashboard:
 Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access and
-background tasks described below are all in the published `v1.1.8` APK, with
-the key auto-save behaviour below added in `v1.1.9`.
+background tasks described below are all in the published `v1.1.9` APK.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
