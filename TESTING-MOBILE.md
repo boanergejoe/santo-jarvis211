@@ -19,6 +19,44 @@ python -m playwright install chromium
 Use `SANTO_SKIP_BROWSER=1 python tests/run_all.py` on a machine where Chromium
 cannot be installed; the Python-side checks still run.
 
+### Real Android device / emulator automation
+
+`tests/android_device_check.py` drives an actual Android browser over adb, so
+it covers what a desktop browser cannot: permission grant/deny, the on-screen
+keyboard, Media Session and audio state, screen off/on, HOME-backgrounding and
+socket drops. It starts its own dashboard and maps device localhost to it with
+`adb reverse`, giving the PWA a secure origin without HTTPS setup.
+
+```bash
+# one device connected with USB debugging, or a running emulator
+python tests/android_device_check.py --adb E:\path\to\adb.exe --serial <serial> [--apk E:\path\to\chrome.apk]
+```
+
+Evidence (screenshots and logcat) is written to `tests/_android_artifacts/`,
+which is gitignored. The script dismisses Chrome's first-run flow, grants and
+revokes the microphone permission, and reports each permission/keyboard/audio/
+background check individually. It exits 3 with an explicit message when no
+device or browser is present — it never pretends a hardware check passed. A
+physical device still has to be plugged in; an emulator is not a substitute for
+final hardware QA. Android Media Session metadata is reported as `INFO`, not a
+hard failure: Chrome may not publish it without a real audio track, while the
+app's own active/inactive state is still verified on screen.
+
+To create an emulator locally (Windows PowerShell, JDK 17 required):
+
+```powershell
+$sdk = 'E:\path\to\android-sdk'
+$env:JAVA_HOME = "$sdk\jdk-17"
+$env:ANDROID_HOME = $sdk
+& "$sdk\cmdline-tools\latest\bin\sdkmanager.bat" `
+  'platform-tools' 'platforms;android-34' 'emulator' `
+  'system-images;android-34;google_apis;x86_64'
+& "$sdk\cmdline-tools\latest\bin\avdmanager.bat" create avd -n santo_test `
+  -k 'system-images;android-34;google_apis;x86_64' --device pixel_7 --force
+& "$sdk\emulator\emulator.exe" -avd santo_test -no-snapshot -no-boot-anim `
+  -gpu swiftshader_indirect
+```
+
 ## What the automated suite covers
 
 - Responsive shell at 320, 359, **360**, 375, 390, 600, 768, 1024, 1440 and

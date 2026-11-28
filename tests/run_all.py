@@ -9,7 +9,9 @@ requirements.txt. If Chromium is missing, install it once with:
     python -m playwright install chromium
 
 Set SANTO_SKIP_BROWSER=1 to run only the Python-side checks on a machine where
-Chromium cannot be installed (CI, offline box).
+Chromium cannot be installed (CI, offline box). Add --device to also run the
+adb device harness when an Android phone or emulator is connected; any extra
+arguments (for example --adb PATH --serial SERIAL) are passed to it.
 """
 import os
 import pathlib
@@ -79,6 +81,13 @@ if os.environ.get("SANTO_SKIP_BROWSER") == "1":
     print("\nSKIP test_pwa_browser.py (SANTO_SKIP_BROWSER=1)")
 else:
     run("test_pwa_browser.py", [sys.executable, str(TESTS / "test_pwa_browser.py")])
+
+if "--device" in sys.argv:
+    extra = [a for a in sys.argv[1:] if a != "--device"]
+    run("android_device_check.py",
+        [sys.executable, str(TESTS / "android_device_check.py"), *extra])
+else:
+    print("\nSKIP android_device_check.py (pass --device with a device connected)")
 
 print("\n" + "=" * 72)
 if failed:

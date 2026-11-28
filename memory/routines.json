@@ -25,8 +25,8 @@
    "source": "",
    "created": 1795812017.6294105,
    "next_ts": 0.0,
-   "last_run": 1795818313.3852236,
-   "runs": 3,
+   "last_run": 1795827820.7548773,
+   "runs": 5,
    "last_result": "ran"
   },
   {
@@ -56,9 +56,9 @@
    "source": "",
    "created": 1795812017.6359317,
    "next_ts": 0.0,
-   "last_run": 0.0,
-   "runs": 0,
-   "last_result": ""
+   "last_run": 1795832752.963535,
+   "runs": 3,
+   "last_result": "ran"
   },
   {
    "id": "r66da9d",
@@ -84,10 +84,37 @@
    "enabled": true,
    "source": "",
    "created": 1795812017.6383972,
-   "next_ts": 1795818600.0,
-   "last_run": 1795814008.1165853,
-   "runs": 1,
-   "last_result": "skipped: missed by 55 min"
+   "next_ts": 1795834800.0,
+   "last_run": 1795833001.0082555,
+   "runs": 5,
+   "last_result": "ran"
+  },
+  {
+   "id": "r9942a6",
+   "name": "Find the professor tonight.",
+   "kind": "say",
+   "builtin": "",
+   "text": "Find the professor tonight.",
+   "trigger": {
+    "type": "time",
+    "rule": {
+     "type": "once",
+     "at_ts": 1795978800.0
+    }
+   },
+   "options": {},
+   "deliver": "voice",
+   "agent": "general",
+   "minutes": 10,
+   "quiet": false,
+   "system": false,
+   "enabled": true,
+   "source": "reminder",
+   "created": 1795829046.242336,
+   "next_ts": 1795978800.0,
+   "last_run": 0.0,
+   "runs": 0,
+   "last_result": ""
   }
  ],
  "seeded": true

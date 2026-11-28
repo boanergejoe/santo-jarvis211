@@ -109,6 +109,19 @@ with sync_playwright() as p:
                                   has_touch=True)
     context.grant_permissions(["microphone"], origin=BASE)
     page = context.new_page()
+
+    def stable_eval(expression):
+        # First-run service worker registration can reload the page once a new
+        # controller takes over. Retry only that benign navigation.
+        for attempt in range(8):
+            try:
+                return page.evaluate(expression)
+            except Exception as exc:
+                if "Execution context was destroyed" not in str(exc) or attempt == 7:
+                    raise
+                page.wait_for_timeout(250)
+        raise AssertionError("unreachable")
+
     ws_urls = []
     page.on("websocket", lambda ws: ws_urls.append(ws.url))
     errors = []
@@ -137,7 +150,7 @@ with sync_playwright() as p:
                         (1440, 900, "desktop"), (844, 390, "short landscape")]:
         page.set_viewport_size({"width": w, "height": h})
         page.wait_for_timeout(120)
-        metrics = page.evaluate("""() => ({
+        metrics = stable_eval("""() => ({
           doc: document.documentElement.scrollWidth,
           body: document.body.scrollWidth,
           inner: window.innerWidth,

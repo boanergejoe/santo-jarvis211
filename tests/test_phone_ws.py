@@ -128,6 +128,10 @@ with c.websocket_connect(f"/ws/phone?token={tok}") as ws:
 
     # Unmute, then verify the outbound binary frame arrives intact.
     ws.send_json({"type": "control", "action": "unmute", "device_id": "pixel-9"})
+    for _ in range(50):
+        if s._phone_devices["pixel-9"]["muted"] is False:
+            break
+        time.sleep(0.02)
     assert s._phone_devices["pixel-9"]["muted"] is False
     assert c.post("/test/audio").status_code == 200
     frame = None
