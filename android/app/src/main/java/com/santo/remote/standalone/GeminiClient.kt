@@ -9,21 +9,28 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 /**
- * Direct HTTPS generateContent client for standalone mode.
- *
- * There is no desktop bridge here: the phone talks to Gemini itself. Calls run
- * off the UI thread with finite connect/read timeouts, and errors are turned
- * into short user-readable sentences. The API key travels only in the
+ * Direct HTTPS generateContent client for standalone mode, with native phone
+ * tools. There is no desktop bridge here: the phone talks to Gemini itself.
+ * Calls run off the UI thread with finite connect/read timeouts, and errors are
+ * turned into short user-readable sentences. The API key travels only in the
  * x-goog-api-key header of this request and is redacted from error text.
  */
 class GeminiClient(private val apiKey: String) {
-    fun generate(prompt: String, history: List<ChatMessage>, model: String): ModelReply {
+    private data class Parsed(val parts: JSONArray, val text: String)
+
+    fun generate(
+        prompt: String,
+        history: List<ChatMessage>,
+        model: String,
+        tools: JSONArray? = null,
+        executor: ToolExecutor? = null
+    ): ModelReply {
         val chosen = if (model in MODELS) model else MODELS.first()
         val ladder = (listOf(chosen) + MODELS.filter { it != chosen }).distinct().take(3)
         var lastFailure: ModelFailure? = null
         for (candidate in ladder) {
             try {
-                return generateOnce(prompt, history, candidate)
+                return generateWithTools(prompt, history, candidate, tools, executor)
             } catch (e: ModelFailure) {
                 lastFailure = e
                 if (!e.retryable) throw e
@@ -32,31 +39,70 @@ class GeminiClient(private val apiKey: String) {
         throw lastFailure ?: ModelFailure("Gemini could not answer that request.")
     }
 
-    private fun generateOnce(prompt: String, history: List<ChatMessage>, model: String): ModelReply {
-        val connection = URL("$ENDPOINT/${encode(model)}:generateContent").openConnection() as HttpURLConnection
-        return try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = CONNECT_MS
-            connection.readTimeout = READ_MS
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("x-goog-api-key", apiKey)
-            connection.doOutput = true
-            connection.outputStream.use {
-                it.write(requestBody(prompt, history).toString().toByteArray(StandardCharsets.UTF_8))
+    /** A tiny live request made the moment a key is entered. */
+    fun validate(model: String) {
+        val chosen = if (model in MODELS) model else MODELS.first()
+        val contents = buildContents("Reply with OK.", emptyList())
+        var lastFailure: ModelFailure? = null
+        for (candidate in (listOf(chosen) + MODELS.filter { it != chosen }).distinct().take(3)) {
+            try {
+                generateOnce(contents, candidate, null,
+                    connectMs = CHECK_CONNECT_MS, readMs = CHECK_READ_MS)
+                return
+            } catch (e: ModelFailure) {
+                lastFailure = e
+                if (!e.retryable) throw e
             }
-
-            val code = connection.responseCode
-            val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw httpFailure(code, raw)
-            parseResponse(raw, model)
-        } finally {
-            connection.disconnect()
         }
+        throw lastFailure ?: ModelFailure("Gemini could not verify that key.")
     }
 
-    private fun requestBody(prompt: String, history: List<ChatMessage>): JSONObject {
+    private fun generateWithTools(
+        prompt: String,
+        history: List<ChatMessage>,
+        model: String,
+        tools: JSONArray?,
+        executor: ToolExecutor?
+    ): ModelReply {
+        val contents = buildContents(prompt, history)
+        val actions = JSONArray()
+        repeat(MAX_TOOL_ROUNDS + 1) {
+            val parsed = generateOnce(contents, model, tools)
+            val calls = mutableListOf<Pair<String, JSONObject>>()
+            val modelParts = JSONArray()
+            for (i in 0 until parsed.parts.length()) {
+                val part = parsed.parts.optJSONObject(i) ?: continue
+                modelParts.put(part)
+                val call = part.optJSONObject("functionCall") ?: continue
+                val name = call.optString("name")
+                if (name.isNotBlank()) {
+                    calls.add(name to (call.optJSONObject("args") ?: JSONObject()))
+                }
+            }
+            if (calls.isEmpty()) {
+                val text = parsed.text.ifBlank { "I used the phone but have nothing to add." }
+                return ModelReply(text, model, actions)
+            }
+
+            contents.put(JSONObject().put("role", "model").put("parts", modelParts))
+            val responses = JSONArray()
+            for ((name, args) in calls) {
+                val result = executor?.execute(name, args)
+                    ?: JSONObject().put("ok", false).put("text", "Phone tools are unavailable in this session.")
+                val ok = result.optBoolean("ok", false)
+                val text = result.optString("text")
+                actions.put(JSONObject().put("name", name).put("ok", ok).put("text", text))
+                responses.put(JSONObject().put("functionResponse", JSONObject()
+                    .put("name", name)
+                    .put("response", JSONObject().put("ok", ok).put("text", text))))
+            }
+            contents.put(JSONObject().put("role", "user").put("parts", responses))
+        }
+        throw ModelFailure("I used too many phone actions for one answer. Ask me again in a shorter way.",
+            retryable = true)
+    }
+
+    private fun buildContents(prompt: String, history: List<ChatMessage>): JSONArray {
         val prior = history.takeLast(HISTORY_LIMIT).toMutableList()
         // The repository stores the outgoing message before the model call.
         // Drop it here so generateContent sees it exactly once.
@@ -73,17 +119,54 @@ class GeminiClient(private val apiKey: String) {
         contents.put(JSONObject()
             .put("role", "user")
             .put("parts", JSONArray().put(JSONObject().put("text", prompt.take(MAX_INPUT_CHARS)))))
+        return contents
+    }
 
-        return JSONObject()
+    private fun generateOnce(
+        contents: JSONArray,
+        model: String,
+        tools: JSONArray?,
+        connectMs: Int = CONNECT_MS,
+        readMs: Int = READ_MS
+    ): Parsed {
+        val connection = URL("$ENDPOINT/${encode(model)}:generateContent").openConnection() as HttpURLConnection
+        return try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = connectMs
+            connection.readTimeout = readMs
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("x-goog-api-key", apiKey)
+            connection.doOutput = true
+            connection.outputStream.use {
+                it.write(requestBody(contents, tools).toString().toByteArray(StandardCharsets.UTF_8))
+            }
+
+            val code = connection.responseCode
+            val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw httpFailure(code, raw)
+            parseResponse(raw, model)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun requestBody(contents: JSONArray, tools: JSONArray?): JSONObject {
+        val body = JSONObject()
             .put("systemInstruction", JSONObject().put(
-                "parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT))))
+                "parts", JSONArray().put(JSONObject().put("text", systemPrompt(tools != null)))))
             .put("contents", contents)
             .put("generationConfig", JSONObject()
                 .put("temperature", 0.7)
                 .put("maxOutputTokens", 1200))
+        if (tools != null && tools.length() > 0) {
+            body.put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
+        }
+        return body
     }
 
-    private fun parseResponse(raw: String, model: String): ModelReply {
+    private fun parseResponse(raw: String, model: String): Parsed {
         val root = try {
             JSONObject(raw)
         } catch (_: JSONException) {
@@ -103,16 +186,21 @@ class GeminiClient(private val apiKey: String) {
             throw ModelFailure("Gemini returned an empty answer. Try again.")
         }
         val text = StringBuilder()
+        var hasToolCall = false
         for (i in 0 until parts.length()) {
             val part = parts.optJSONObject(i) ?: continue
+            if (part.has("functionCall")) {
+                hasToolCall = true
+                continue
+            }
             val value = part.optString("text")
             if (value.isNotBlank()) text.append(value)
         }
         val answer = text.toString().trim()
-        if (answer.isEmpty()) {
+        if (answer.isEmpty() && !hasToolCall) {
             throw ModelFailure("Gemini returned an empty answer. Try again.")
         }
-        return ModelReply(answer, model)
+        return Parsed(parts, answer)
     }
 
     private fun httpFailure(code: Int, raw: String): ModelFailure {
@@ -141,34 +229,53 @@ class GeminiClient(private val apiKey: String) {
     private fun encode(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 
-    companion object {
-        const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
-        const val CONNECT_MS = 10_000
-        const val READ_MS = 30_000
-        const val HISTORY_LIMIT = 20
-        const val MAX_INPUT_CHARS = 8_000
-
-        // Models current at the time standalone mode was added. The configured
-        // model is tried first; two healthy alternates absorb 404/429/503.
-        val MODELS = listOf(
-            "gemini-3.5-flash-lite",
-            "gemini-flash-lite-latest",
-            "gemini-3.1-flash-lite",
-            "gemini-3.5-flash",
-            "gemini-3.8-flash"
-        )
-
-        val SYSTEM_PROMPT = """
+    private fun systemPrompt(withTools: Boolean): String {
+        val base = """
 You are S.A.N.T.O, a helpful voice assistant running directly on this Android phone.
 Answer in plain language, usually under 120 words. Be warm, direct and honest.
-You have no access to this phone's apps, files, microphone controls or any desktop
-computer. If asked to control a computer or another app, say that standalone mode
-cannot do it and that the desktop remote mode is separate.
 When the user asks for a structured review or a quiz, answer with ONLY JSON shaped
 like one of these, with no markdown fence:
 {"santo_panel":{"kind":"review","title":"...","summary":"...","findings":[{"title":"...","detail":"...","severity":"caution"}]}}
 {"santo_panel":{"kind":"quiz","title":"...","questions":[{"question":"...","options":["A","B"],"answer":"A","note":"..."}]}}
 Otherwise answer as plain text, not JSON.
 """.trimIndent()
+        if (!withTools) return "$base\nYou have no phone tools in this request."
+
+        val names = PhoneTools.TOOLS.joinToString(", ") { it.name }
+        return """$base
+
+You have native tools that act on this phone: $names.
+Call a tool whenever the user asks you to do something on the phone rather than
+just answer a question. Use the tool's result as the only evidence of what
+happened. If result.ok is false, say what stopped it and never claim success.
+If a tool says a permission is off, tell the user to open Settings → Phone access
+and enable it; do not pretend the action succeeded.
+Actions marked as needing approval show the user an Allow / Deny dialog. If the
+user denies it, say that plainly. File tools only reach the app's own S.A.N.T.O
+folder; never claim access to other folders.
+Never describe a tool call as something you did unless its result says it worked.
+"""
+    }
+
+    companion object {
+        const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
+        const val CONNECT_MS = 10_000
+        const val READ_MS = 30_000
+        const val CHECK_CONNECT_MS = 8_000
+        const val CHECK_READ_MS = 12_000
+        const val HISTORY_LIMIT = 20
+        const val MAX_INPUT_CHARS = 8_000
+        private const val MAX_TOOL_ROUNDS = 4
+
+        // The configured model is tried first; alternates absorb 404/429/503.
+        val MODELS = listOf(
+            "gemini-3.5-flash-lite",
+            "gemini-flash-lite-latest",
+            "gemini-3.1-flash-lite",
+            "gemini-3.5-flash",
+            "gemini-3.8-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-flash"
+        )
     }
 }

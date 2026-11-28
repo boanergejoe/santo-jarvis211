@@ -76,6 +76,38 @@ Prefer a trusted LAN. If you use Cloudflare Tunnel, Tailscale or a reverse proxy
 Browser background microphone capture is best-effort and is not a security
 boundary; the OS or browser may suspend it at any time.
 
+## Standalone mode on Android
+
+Standalone mode needs no desktop and no pairing key. It uses a Gemini key you
+enter yourself, checks that key with a tiny live request before saving it, and
+stores it wrapped by an Android Keystore key that cannot be exported. The page's
+JavaScript never receives the key; the native side makes the HTTPS request and
+redacts the key from error text.
+
+The assistant can act on the phone through native tools: open, list and stop
+apps, set volume, brightness, ringer mode and Wi-Fi, use the camera flashlight,
+vibrate, send texts, start calls, read/write the clipboard, write/read/delete
+files in the app's own `S.A.N.T.O` folder, post notifications, open the camera
+and set a reminder. Each tool declares what it needs:
+
+- **Android permissions are the gate.** A tool checks the OS permission at the
+  moment it runs and returns a clear error while that permission is off. Nothing
+  tries to bypass Android. The two system-only switches — modify system settings
+  (brightness) and notification policy (silent / DND) — open the corresponding
+  Android settings screen for you to enable them.
+- **Irreversible actions ask again.** Texts, calls, stopping apps, Wi-Fi changes
+  and file deletion wait for an on-screen **ALLOW / DENY**. A denial is reported
+  back to the model and spoken as a denial, never as a success.
+- **Files stay in the app's sandbox.** The tool refuses path-like names and
+  confines reads, writes and deletes to one folder in the app's own storage.
+  Standalone cannot read arbitrary phone storage or a computer's files.
+- **Every result is evidence.** Gemini receives the real `{ok, text}` result of
+  a tool call and is told never to claim success when `ok` is false; the shell
+  shows the same result in the chat log.
+
+Turning a permission off in Android settings immediately stops the matching
+tools, and **REMOVE** in Settings deletes the saved Gemini key.
+
 ## Reporting a problem
 
 Use a private GitHub security advisory for

@@ -2,8 +2,9 @@
 
 Standalone mode must not need a desktop URL, and the API key must never reach
 JavaScript. This test loads the exact APK asset shell in Chromium with a fake
-native bridge, then exercises no-key state, BYOK save, chat, avatar, structured
-panels and local-only actions. No network or real key is involved.
+native bridge, then exercises no-key state, live key validation, BYOK save,
+chat, phone permissions, on-screen confirmations, tool results, avatar and
+structured panels. No network or real key is involved.
 """
 import re
 import shutil
@@ -19,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets" / "standalone"
 MOBILE = ROOT / "mobile"
 KOTLIN = ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "santo" / "remote"
+MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
 
 
 def check(condition, label):
@@ -35,6 +37,10 @@ def source_checks():
         for p in (KOTLIN / "standalone").glob("*.kt")
     )
     gradle = (ROOT / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
+    manifest = MANIFEST.read_text(encoding="utf-8")
+    tools = (KOTLIN / "standalone" / "PhoneTools.kt").read_text(encoding="utf-8")
+    client = (KOTLIN / "standalone" / "GeminiClient.kt").read_text(encoding="utf-8")
+    bridge = (KOTLIN / "standalone" / "SantoBridge.kt").read_text(encoding="utf-8")
 
     for name, text in (("index.html", html), ("standalone.js", js)):
         lowered = text.lower()
@@ -52,6 +58,34 @@ def source_checks():
     check("copyStandaloneAssets" in gradle and "avatar-mesh.js" in gradle,
           "Gradle bundles the shared avatar assets into the APK")
 
+    for permission in ("SEND_SMS", "CALL_PHONE", "CAMERA", "VIBRATE",
+                       "CHANGE_WIFI_STATE", "WRITE_SETTINGS",
+                       "ACCESS_NOTIFICATION_POLICY", "POST_NOTIFICATIONS"):
+        check(f'android.permission.{permission}' in manifest,
+              f"manifest declares {permission}")
+    check("<queries>" in manifest, "manifest can find launchable apps")
+    check("fun descriptors" in tools and "checkSelfPermission" in tools,
+          "phone tools publish declarations and check Android permissions")
+    check("SmsManager" in tools and "CameraManager" in tools and "WifiManager" in tools,
+          "phone tools drive real Android APIs")
+    check("ACTION_MANAGE_WRITE_SETTINGS" in tools and "ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS" in tools,
+          "special permissions open Android settings instead of being bypassed")
+    check("safeFile" in tools, "file tools are sandboxed to the app folder")
+    check("functionDeclarations" in client and "functionResponse" in client,
+          "Gemini client performs native tool calling")
+    check("fun validate" in client and "checkKey" in kotlin,
+          "a key is checked live before it is accepted")
+    check("Call a tool" in client, "the model is told to use phone tools")
+    check("__santoToolConfirm" in js and "resolveConfirmation" in js,
+          "irreversible phone actions ask for on-screen approval")
+    wifi_tool = re.search(r'Tool\("set_wifi".*?label = "Wi-Fi"\)', tools, re.S)
+    check(wifi_tool is not None and "confirm = true" in wifi_tool.group(0),
+          "Wi-Fi changes are marked as requiring on-screen approval")
+    check('if (name == "set_wifi")' in tools and 'action == "on" || action == "off"' in tools,
+          "reading Wi-Fi state stays read-only and needs no approval")
+    check("needsConfirmation(name, args)" in bridge,
+          "the native gate sees tool arguments before deciding to ask")
+
 
 FAKE_BRIDGE = r"""
 (() => {
@@ -60,11 +94,25 @@ FAKE_BRIDGE = r"""
   const models = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"];
   let hasKey = false;
   let history = [];
+  const perms = {
+    sms: { label: "Send text messages", granted: false, special: false },
+    call: { label: "Make phone calls", granted: false, special: false },
+    camera: { label: "Camera and flashlight", granted: false, special: false },
+    brightness: { label: "Change brightness", granted: false, special: true }
+  };
   window.SantoBridge = {
     status: () => JSON.stringify({ ok: true, state: {
-      hasKey: hasKey, model: models[0], muted: false, models: models, standalone: true
+      hasKey: hasKey, model: models[0], muted: false, models: models,
+      permissions: perms, toolCount: 23, standalone: true
     }}),
     history: () => JSON.stringify(history),
+    checkKey: (value, id) => {
+      rec("checkKey", value);
+      const valid = String(value || "").indexOf("VALID_KEY") === 0;
+      setTimeout(() => window.__santoNativeResult(id, JSON.stringify({
+        ok: valid, valid: valid, error: valid ? "" : "Gemini rejected this API key."
+      })), 15);
+    },
     setKey: value => {
       rec("setKey", value);
       hasKey = !!String(value || "").trim();
@@ -78,6 +126,14 @@ FAKE_BRIDGE = r"""
       return JSON.stringify({ ok: true, muted: value, error: "" }); },
     clearHistory: () => { rec("clearHistory"); history = [];
       return JSON.stringify({ ok: true, error: "" }); },
+    permissions: () => JSON.stringify(perms),
+    requestPermission: key => {
+      rec("requestPermission", key);
+      if (perms[key]) perms[key].granted = true;
+      setTimeout(() => window.__santoPermissions && window.__santoPermissions(
+        JSON.stringify({ events: [{ key: key, granted: true }] })), 15);
+    },
+    resolveConfirmation: (id, allow) => rec("resolveConfirmation", id, allow),
     sendPrompt: (text, id) => {
       rec("sendPrompt", text);
       history.push({ role: "user", text: text, ts: Date.now() });
@@ -108,7 +164,7 @@ FAKE_BRIDGE = r"""
 })();
 """
 
-TEST_KEY = "TEST_KEY_SHOULD_NOT_APPEAR_IN_DOM"
+TEST_KEY = "VALID_KEY_SHOULD_NOT_APPEAR_IN_DOM"
 
 
 def browser_check():
@@ -141,15 +197,29 @@ def browser_check():
                   "no-key state opens BYOK settings")
             check("No desktop is needed" in page.locator("#feed").inner_text(),
                   "standalone shell says no desktop is needed")
+            check(page.locator("#permissions .perm").count() == 4,
+                  "phone permissions are listed in settings")
+
+            # A rejected key must never flip the app into the ready state.
+            page.fill("#key", "BAD_KEY")
+            page.click("#save-key")
+            page.wait_for_function("document.getElementById('key').value === ''", timeout=5000)
+            check(page.locator("#st").inner_text() == "ADD KEY",
+                  "a rejected key leaves the assistant not ready")
+            check(page.locator("#settings").is_visible(),
+                  "a rejected key keeps settings open")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'checkKey' && c[1] === 'BAD_KEY')"),
+                  "entered key is checked with the native bridge")
 
             page.fill("#key", TEST_KEY)
             page.click("#save-key")
+            page.wait_for_function(
+                "!document.getElementById('settings').classList.contains('show') "
+                "&& document.getElementById('st').textContent === 'LOCAL'", timeout=5000)
+            check(page.evaluate("window.__calls.filter(c => c[0] === 'checkKey').length === 2"),
+                  "a good key is validated live before it is saved")
             check(page.evaluate("window.__calls.some(c => c[0] === 'setKey')"),
-                  "entered key is sent to native storage only")
-            check(page.locator("#st").inner_text() == "LOCAL",
-                  "key state switches to local")
-            check(not page.locator("#settings").is_visible(),
-                  "settings closes after saving a key")
+                  "verified key is sent to native storage only")
             check(TEST_KEY not in page.content(),
                   "the API key is never rendered into the DOM")
 
@@ -174,6 +244,48 @@ def browser_check():
                 "window.SantoAvatar && window.SantoAvatar.ready && window.SantoAvatar._painted() > 0",
                 timeout=5000)
             check(True, "shared 3-D avatar paints in standalone mode")
+
+            page.evaluate("window.__santoTool(JSON.stringify({name:'set_volume', ok:true, "
+                          "text:'Volume set to 40%.'}))")
+            check("Did set volume: Volume set to 40%." in page.locator("#feed").inner_text(),
+                  "tool results appear in the conversation")
+
+            page.evaluate("window.__santoToolConfirm(JSON.stringify({id:'c1', name:'send_sms', "
+                          "title:'Send text message', detail:'Send to +1: hello'}))")
+            check(page.locator("#confirm").is_visible(),
+                  "irreversible actions show an on-screen approval dialog")
+            check("Send to +1: hello" in page.locator("#confirm-detail").inner_text(),
+                  "approval dialog shows what the assistant will do")
+            page.click("#confirm-allow")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'resolveConfirmation' "
+                                "&& c[1] === 'c1' && c[2] === true)"),
+                  "Allow is returned to the native tool gate")
+            page.evaluate("window.__santoToolConfirm(JSON.stringify({id:'c2', name:'make_call', "
+                          "title:'Make phone call', detail:'Call +1'}))")
+            page.click("#confirm-deny")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'resolveConfirmation' "
+                                "&& c[1] === 'c2' && c[2] === false)"),
+                  "Deny is returned to the native tool gate")
+
+            page.evaluate("window.__santoToolConfirm(JSON.stringify({id:'c3', name:'set_wifi', "
+                          "title:'Wi-Fi', detail:'Turn Wi-Fi off'}))")
+            check(page.locator("#confirm").is_visible()
+                  and "Turn Wi-Fi off" in page.locator("#confirm-detail").inner_text(),
+                  "Wi-Fi changes show the on-screen approval dialog")
+            page.click("#confirm-allow")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'resolveConfirmation' "
+                                "&& c[1] === 'c3' && c[2] === true)"),
+                  "Wi-Fi approval is returned to the native tool gate")
+
+            page.click("#settings-btn")
+            check(page.locator("#permissions .perm").count() == 4,
+                  "permissions stay visible after chat starts")
+            page.locator("#permissions button").filter(has_text="GRANT").first.click()
+            page.wait_for_function(
+                "document.querySelectorAll('#permissions .perm.on').length === 1", timeout=5000)
+            check(page.evaluate("window.__calls.some(c => c[0] === 'requestPermission')"),
+                  "granting a permission goes through Android")
+            page.click("#close-settings")
 
             page.fill("#inp", "review this")
             page.click("#send")

@@ -2,9 +2,8 @@
  *
  * This file is bundled inside the APK. It makes no browser network calls, has
  * no desktop URL and no API key: every privileged action goes through the
- * narrow SantoBridge and
- * all answers come from native direct-to-model calls or local storage. There
- * are no browser network requests in this file.
+ * narrow SantoBridge. Model answers, phone tools, permissions and local
+ * history are all native; there are no browser network requests in this file.
  */
 (function () {
   'use strict';
@@ -17,9 +16,12 @@
     muted: false,
     busy: false,
     listening: false,
-    speaking: false
+    speaking: false,
+    checkingKey: false
   };
   var pending = {};
+  var seenTools = {};
+  var confirmId = null;
   var seq = 0;
   var toastTimer = null;
 
@@ -82,6 +84,15 @@
     scrollBottom();
   }
 
+  function toolLine(name, text, ok) {
+    var label = String(name || 'tool').replace(/_/g, ' ');
+    var key = label + '|' + String(text || '');
+    if (seenTools[key]) return;
+    seenTools[key] = true;
+    if (Object.keys(seenTools).length > 40) seenTools = {};
+    addMessage('system', (ok === false ? 'Could not ' : 'Did ') + label + ': ' + (text || ''));
+  }
+
   function renderHistory(items) {
     var feed = $('feed');
     feed.textContent = '';
@@ -110,6 +121,50 @@
       select.appendChild(option);
     }
     if (current) select.value = current;
+  }
+
+  function renderPermissions(items) {
+    var holder = $('permissions');
+    holder.textContent = '';
+    var keys = items ? Object.keys(items) : [];
+    if (!keys.length) {
+      addMessage('system', 'Phone permissions could not be read. Reopen the app.');
+      return;
+    }
+    keys.forEach(function (key) {
+      var info = items[key] || {};
+      var granted = !!info.granted;
+      var row = document.createElement('div');
+      row.className = 'perm' + (granted ? ' on' : '');
+      var name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = info.label || key;
+      var stateLabel = document.createElement('span');
+      stateLabel.className = 'state';
+      stateLabel.textContent = granted ? 'ON' : 'OFF';
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = granted ? 'ON' : (info.special ? 'SETTINGS' : 'GRANT');
+      button.setAttribute('aria-label', (granted ? 'Enabled: ' : 'Enable ') + (info.label || key));
+      button.disabled = granted;
+      button.addEventListener('click', function () {
+        try {
+          native('requestPermission', key);
+          toast(info.special ? 'Open Android settings to enable this.' : 'Grant this permission on the next screen.');
+        } catch (e) {
+          toast(e.message || 'Android could not open the permission screen.', true);
+        }
+      });
+      row.appendChild(name);
+      row.appendChild(stateLabel);
+      row.appendChild(button);
+      holder.appendChild(row);
+    });
+  }
+
+  function refreshPermissions() {
+    var result = call('permissions');
+    renderPermissions(result && result.ok !== false ? result : null);
   }
 
   function resetVoice() {
@@ -228,6 +283,11 @@
         // both turns to local history. Re-rendering here would duplicate the
         // answer and lose the scroll position, so just show this reply.
         handleReply(result.text);
+        if (Array.isArray(result.actions)) {
+          result.actions.forEach(function (action) {
+            toolLine(action.name, action.text, action.ok);
+          });
+        }
         if (!state.muted) native('speak', result.text || '');
       } else {
         addMessage('assistant', (result && result.error) || 'S.A.N.T.O could not answer that.', ' err');
@@ -269,6 +329,7 @@
     fillModels(state.models, state.model);
     $('speaking').checked = !state.muted;
     $('mute').textContent = state.muted ? '🔇' : '🔊';
+    renderPermissions(response.state.permissions || {});
     setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
     avatarState(state.hasKey ? 'active' : 'sleeping');
     if (!state.hasKey) openSettings(true);
@@ -280,11 +341,49 @@
     renderHistory(Array.isArray(items) ? items : []);
   }
 
+  function answerConfirm(allow) {
+    if (!confirmId) return;
+    var id = confirmId;
+    confirmId = null;
+    $('confirm').className = '';
+    try {
+      native('resolveConfirmation', id, allow);
+    } catch (e) {
+      toast(e.message || 'The approval could not be sent.', true);
+    }
+  }
+
   window.__santoNativeResult = function (id, raw) {
     var callback = pending[id];
     if (!callback) return;
     delete pending[id];
-    callback(parse(raw, { ok: false, error: 'Invalid model response.' }));
+    callback(parse(raw, { ok: false, error: 'Invalid native response.' }));
+  };
+
+  window.__santoPermissions = function (raw) {
+    var event = parse(raw, {});
+    var events = Array.isArray(event.events) ? event.events : [event];
+    var changed = false;
+    events.forEach(function (item) {
+      if (item && item.error) toast(item.error, true);
+      else if (item && item.key) changed = true;
+    });
+    if (changed) refreshPermissions();
+  };
+
+  window.__santoTool = function (raw) {
+    var event = parse(raw, {});
+    if (!event.name) return;
+    toolLine(event.name, event.text, event.ok);
+  };
+
+  window.__santoToolConfirm = function (raw) {
+    var event = parse(raw, {});
+    if (!event.id) return;
+    confirmId = event.id;
+    $('confirm-title').textContent = event.title || 'Allow this action?';
+    $('confirm-detail').textContent = event.detail || '';
+    $('confirm').className = 'show';
   };
 
   window.__santoVoice = function (raw) {
@@ -339,22 +438,40 @@
       if (state.listening) native('stopVoice');
       else native('startVoice');
     });
-    $('settings-btn').addEventListener('click', function () { openSettings(true); });
+    $('settings-btn').addEventListener('click', function () { openSettings(true); refreshPermissions(); });
     $('close-settings').addEventListener('click', function () { openSettings(false); });
     $('panel-close').addEventListener('click', closePanel);
     $('save-key').addEventListener('click', function () {
       var value = $('key').value.trim();
-      var result = call('setKey', value);
-      if (!result.ok) {
-        toast(result.error || 'That key could not be saved.', true);
+      if (!value) {
+        toast('Paste a Gemini API key first.', true);
         return;
       }
-      $('key').value = '';
-      state.hasKey = !!result.hasKey;
-      openSettings(false);
-      setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
-      avatarState(state.hasKey ? 'active' : 'sleeping');
-      toast(state.hasKey ? 'Key saved on this device.' : 'Key removed.');
+      var id = 'k' + (++seq);
+      state.checkingKey = true;
+      setStatus('CHECKING KEY', 'on');
+      pending[id] = function (result) {
+        state.checkingKey = false;
+        $('key').value = '';
+        if (!result || !result.ok) {
+          toast((result && result.error) || 'That key could not be verified.', true);
+          setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
+          return;
+        }
+        var saved = call('setKey', value);
+        state.hasKey = !!saved.hasKey;
+        openSettings(false);
+        setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
+        avatarState(state.hasKey ? 'active' : 'sleeping');
+        toast('Key verified. S.A.N.T.O is ready on this phone.');
+      };
+      try {
+        native('checkKey', value, id);
+      } catch (e) {
+        delete pending[id];
+        state.checkingKey = false;
+        toast(e.message || 'The key could not be checked.', true);
+      }
     });
     $('remove-key').addEventListener('click', function () {
       call('clearKey');
@@ -385,6 +502,8 @@
       toast('Conversation cleared.');
     });
     $('remote-btn').addEventListener('click', function () { native('openRemote'); });
+    $('confirm-allow').addEventListener('click', function () { answerConfirm(true); });
+    $('confirm-deny').addEventListener('click', function () { answerConfirm(false); });
   }
 
   if (!bridge) {

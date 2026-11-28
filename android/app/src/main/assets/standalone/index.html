@@ -94,9 +94,10 @@
       opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
     #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
     #toast.err { background:rgba(248,113,113,.14); border-color:rgba(248,113,113,.4); color:var(--red); }
-    #settings { position:fixed; inset:0; z-index:30; display:none; padding:24px; overflow-y:auto;
+    #settings, #confirm { position:fixed; inset:0; z-index:30; display:none; padding:24px; overflow-y:auto;
       background:rgba(3,5,9,.97); }
-    #settings.show { display:block; }
+    #settings.show, #confirm.show { display:block; }
+    #confirm { z-index:40; }
     .card { width:min(100%,32rem); margin:0 auto; padding:20px; border-radius:18px;
       background:var(--surface); border:1px solid var(--border); }
     .card h2 { font-size:1.1rem; margin-bottom:10px; }
@@ -109,6 +110,16 @@
     .row button { flex:1; }
     .check { display:flex; align-items:center; gap:10px; margin-top:14px; font-size:.8125rem; }
     .check input { width:18px; height:18px; accent-color:var(--accent); }
+    .perms { display:grid; gap:7px; }
+    .perm { display:flex; align-items:center; gap:10px; min-height:44px; padding:7px 10px;
+      border-radius:10px; background:var(--bg); border:1px solid var(--border); font-size:.75rem; }
+    .perm .name { flex:1 1 auto; }
+    .perm .state { font-size:.5625rem; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:var(--red); }
+    .perm.on .state { color:var(--green); }
+    .perm button { min-height:34px; padding:0 10px; border-radius:8px; border:1px solid var(--border);
+      background:var(--adim); color:var(--accent); font-size:.625rem; font-weight:700; letter-spacing:1px; }
+    .perm.on button { border-color:var(--border); color:var(--muted); background:var(--surface); }
+    .hint { font-size:.6875rem!important; margin-top:8px!important; margin-bottom:0!important; }
     @media (max-width:359px) { .logo { font-size:.75rem; letter-spacing:3px; } #inp { flex-basis:100%; order:1; }
       footer > #mic, footer > #send { order:2; } footer > #send { flex:1 1 auto; } }
     @media (max-height:480px) and (orientation:landscape) { #avatar-stage { height:76px; min-height:70px; }
@@ -159,12 +170,28 @@
       </div>
       <label for="model">Model</label>
       <select id="model"></select>
+      <label>Phone access</label>
+      <p class="hint">Tools only work while Android allows them. Sending messages, calls,
+        stopping apps, Wi-Fi and deleting files also ask you to approve on screen.
+        “System setting” switches open Android settings — the app cannot enable them itself.</p>
+      <div id="permissions" class="perms"></div>
       <label class="check"><input id="speaking" type="checkbox" checked> Speak replies aloud</label>
       <div class="row">
         <button id="clear-history" type="button">CLEAR CHAT</button>
         <button id="remote-btn" type="button">DESKTOP REMOTE</button>
       </div>
       <div class="row"><button id="close-settings" type="button">BACK TO CHAT</button></div>
+    </div>
+  </div>
+
+  <div id="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="card">
+      <h2 id="confirm-title">Allow this action?</h2>
+      <p id="confirm-detail"></p>
+      <div class="row">
+        <button id="confirm-deny" type="button">DENY</button>
+        <button id="confirm-allow" type="button" style="background:var(--accent);color:#041015;border-color:var(--accent)">ALLOW</button>
+      </div>
     </div>
   </div>
 

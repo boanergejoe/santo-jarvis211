@@ -61,6 +61,8 @@ class StandaloneActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == SantoBridge.REQ_MIC) {
             bridge.onMicrophonePermissionResult(grantResults)
+        } else if (requestCode == PhoneTools.REQ_TOOL) {
+            bridge.onToolPermissionResult(permissions, grantResults)
         }
     }
 

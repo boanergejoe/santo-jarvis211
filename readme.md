@@ -160,11 +160,15 @@ set of files for every platform. Scan the **Remote Control** QR code, then use
 It opens full-screen like a native app and talks to S.A.N.T.O on your computer.
 A signed **Android APK** is ready to download and install from
 [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/latest).
-From `v1.1.5` it offers two modes: **Standalone assistant**, which runs on the
-phone with no desktop pairing using a Gemini API key you enter yourself (internet
-still required for replies), and the original **Desktop remote**, which still
-requires the desktop app and an HTTPS address. No AAB for Google Play is
-published. See [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md).
+It offers two modes: **Standalone assistant**, which runs on the phone with no
+desktop pairing using a Gemini API key you enter yourself — checked live the
+moment you save it — and then controls the phone itself through native tools
+(apps, volume, brightness, Wi-Fi, flashlight, texts, calls, clipboard, files in
+its own folder and more), each gated by Android permissions with an on-screen
+Allow/Deny for irreversible actions; and the original **Desktop remote**, which
+requires the desktop app and an HTTPS address. Internet is still required for
+standalone replies, and no AAB for Google Play is published. See
+[INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) and [SECURITY.md](SECURITY.md).
 
 It is a full remote assistant console, not just a text remote: the phone streams
 its microphone to Gemini Live and plays the assistant's reply back through its

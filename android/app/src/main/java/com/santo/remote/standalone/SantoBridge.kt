@@ -11,14 +11,20 @@ import android.webkit.WebView
 import com.santo.remote.MainActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Narrow native bridge for standalone mode.
+ * Native bridge for standalone mode.
  *
- * JavaScript can ask for a model answer, local history, settings and voice
- * actions. It never receives the API key and cannot open arbitrary URLs, read
- * files or start the desktop remote transport directly.
+ * JavaScript can ask for a model answer, local history, settings, phone
+ * permissions and voice actions. It never receives the API key. Privileged
+ * phone actions run in [PhoneTools], which checks Android permissions; the
+ * irreversible ones also wait for an on-screen Allow / Deny from the user.
  */
 class SantoBridge(
     private val activity: Activity,
@@ -29,11 +35,18 @@ class SantoBridge(
     private val modelThread = Executors.newSingleThreadExecutor { r ->
         Thread(r, "santo-standalone-model")
     }
+    private val tools = PhoneTools(activity)
     private val voice = StandaloneVoice(activity) { payload -> fire("__santoVoice", payload) }
+    private val confirmations = ConcurrentHashMap<String, Confirmation>()
+    private val seq = AtomicInteger()
+
+    private class Confirmation(val latch: CountDownLatch, val answer: AtomicBoolean)
 
     @JavascriptInterface
     fun status(): String = okJson()
-        .put("state", repository.status())
+        .put("state", repository.status()
+            .put("permissions", tools.permissionStatus())
+            .put("toolCount", tools.descriptors().length()))
         .toString()
 
     @JavascriptInterface
@@ -58,6 +71,27 @@ class SantoBridge(
 
     @JavascriptInterface
     fun hasKey(): String = json(true).put("hasKey", repository.hasKey()).toString()
+
+    /** Live check made before a new key is accepted, so a bad key is rejected at once. */
+    @JavascriptInterface
+    fun checkKey(value: String, requestId: String) {
+        val id = cleanId(requestId)
+        val key = value.trim().take(200)
+        if (key.isEmpty()) {
+            result(id, json(false, "Paste a Gemini API key first.").put("valid", false))
+            return
+        }
+        modelThread.execute {
+            try {
+                GeminiClient(key).validate(repository.model())
+                result(id, json(true).put("valid", true))
+            } catch (e: Exception) {
+                val message = (e.message ?: "That key could not be verified.")
+                    .replace(key, "[redacted]").take(200)
+                result(id, json(false, message).put("valid", false))
+            }
+        }
+    }
 
     @JavascriptInterface
     fun clearKey(): String {
@@ -87,6 +121,33 @@ class SantoBridge(
     }
 
     @JavascriptInterface
+    fun permissions(): String = tools.permissionStatus().toString()
+
+    @JavascriptInterface
+    fun toolDescriptors(): String = tools.descriptors().toString()
+
+    @JavascriptInterface
+    fun requestPermission(key: String) {
+        main.post {
+            if (!tools.requestPermission(key.trim())) {
+                val events = JSONArray().put(JSONObject()
+                    .put("key", key)
+                    .put("granted", false)
+                    .put("error", "Android cannot request this permission on this phone."))
+                fire("__santoPermissions", JSONObject().put("events", events))
+            }
+        }
+    }
+
+    /** Called by the on-screen Allow / Deny dialog. */
+    @JavascriptInterface
+    fun resolveConfirmation(id: String, allow: Boolean) {
+        val confirmation = confirmations[cleanId(id)] ?: return
+        confirmation.answer.set(allow)
+        confirmation.latch.countDown()
+    }
+
+    @JavascriptInterface
     fun sendPrompt(prompt: String, requestId: String) {
         val id = cleanId(requestId)
         val text = prompt.trim().take(MAX_PROMPT_CHARS)
@@ -103,13 +164,28 @@ class SantoBridge(
         repository.append("user", text)
         val prior = repository.history()
         val model = repository.model()
+        val declarations = tools.descriptors()
         modelThread.execute {
             try {
-                val reply = GeminiClient(key).generate(text, prior, model)
+                val reply = GeminiClient(key).generate(text, prior, model, declarations,
+                    object : ToolExecutor {
+                        override fun execute(name: String, args: JSONObject): JSONObject {
+                            if (tools.needsConfirmation(name, args)
+                                && !confirm(name, tools.summary(name, args))) {
+                                val denied = json(false, "You declined ${tools.label(name)}.")
+                                fireTool(name, denied)
+                                return denied
+                            }
+                            val outcome = tools.run(name, args)
+                            fireTool(name, outcome)
+                            return outcome
+                        }
+                    })
                 repository.append("assistant", reply.text)
                 result(id, json(true)
                     .put("text", reply.text)
-                    .put("model", reply.model))
+                    .put("model", reply.model)
+                    .put("actions", reply.actions))
             } catch (e: Exception) {
                 result(id, json(false, e.message ?: "S.A.N.T.O could not answer that request."))
             }
@@ -157,9 +233,40 @@ class SantoBridge(
         voice.onPermissionResult(granted)
     }
 
+    fun onToolPermissionResult(permissions: Array<String>, grantResults: IntArray) {
+        fire("__santoPermissions", JSONObject()
+            .put("events", tools.permissionEvents(permissions, grantResults)))
+    }
+
     fun shutdown() {
+        for (confirmation in confirmations.values) confirmation.latch.countDown()
+        confirmations.clear()
         modelThread.shutdownNow()
         voice.shutdown()
+    }
+
+    private fun confirm(name: String, detail: String): Boolean {
+        val id = "c" + seq.incrementAndGet()
+        val latch = CountDownLatch(1)
+        val answer = AtomicBoolean(false)
+        confirmations[id] = Confirmation(latch, answer)
+        fire("__santoToolConfirm", JSONObject()
+            .put("id", id)
+            .put("name", name)
+            .put("title", tools.label(name))
+            .put("detail", detail))
+        return try {
+            if (!latch.await(CONFIRM_WAIT_SECONDS, TimeUnit.SECONDS)) false else answer.get()
+        } finally {
+            confirmations.remove(id)
+        }
+    }
+
+    private fun fireTool(name: String, outcome: JSONObject) {
+        fire("__santoTool", JSONObject()
+            .put("name", name)
+            .put("ok", outcome.optBoolean("ok", false))
+            .put("text", outcome.optString("text")))
     }
 
     private fun result(requestId: String, payload: JSONObject) {
@@ -188,5 +295,6 @@ class SantoBridge(
         const val REQ_MIC = 2204
         private const val MAX_PROMPT_CHARS = 8_000
         private const val MAX_SPEECH_CHARS = 3_000
+        private const val CONFIRM_WAIT_SECONDS = 90L
     }
 }

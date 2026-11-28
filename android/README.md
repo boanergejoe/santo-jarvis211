@@ -1,7 +1,17 @@
-# S.A.N.T.O Android remote APK
+# S.A.N.T.O Android APK
 
-This is a Kotlin WebView wrapper around the existing phone PWA. It is not a
-standalone assistant: the desktop app must be running and reachable over HTTPS.
+The APK opens a chooser with two modes:
+
+- **Standalone assistant** runs entirely on the phone with no desktop. The
+  bundled WebView shell talks to native Kotlin (`standalone/`) for the Gemini
+  key, model calls, phone tools, permissions, confirmations, voice and history.
+  A key is validated with a live request before it is saved. Tools run only with
+  the matching Android permission, and irreversible actions require an on-screen
+  Allow/Deny. Files are confined to the app's own `S.A.N.T.O` folder.
+- **Desktop remote** is the WebView wrapper around the phone PWA described
+  below. The desktop app must be running and reachable over HTTPS.
+
+Both modes live in the same APK; the shell assets are shared with `mobile/`.
 
 ## Toolchain
 

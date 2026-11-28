@@ -170,25 +170,44 @@ The phone is a real voice endpoint, not just a text dashboard:
 
 ## Standalone mode on Android
 
-Published in [`v1.1.5`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.5). Tap **Standalone assistant** on the APK's first screen.
-Nothing needs to be running on a computer and no address or pairing key is asked
-for; the interface is bundled inside the APK.
+Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
+running on a computer and no address or pairing key is asked for; the interface
+is bundled inside the APK. The live key check and the phone tools described below
+are in this source tree; the published `v1.1.5` APK predates them, so build this
+tree as described in [`android/README.md`](android/README.md) to use them.
 
 1. Open **Settings** and paste your own **Gemini API key**, then **SAVE KEY**.
-   The key is encrypted on the device with an Android Keystore key that cannot be
-   exported. It is not bundled in the APK, is never shown back to the page's
-   JavaScript, and is only used for direct HTTPS requests to Gemini.
-2. Pick a model, then type a message or tap the microphone. Replies are spoken
-   through the phone's speaker unless you mute the 🔊 button or untick **Speak
-   replies aloud**. Chat history is stored locally and **CLEAR CHAT** removes it.
-3. **REMOVE** deletes the saved key from the device. **DESKTOP REMOTE** switches
+   The app makes a live request to Gemini before accepting it: a bad key shows
+   the reason and nothing is stored, while a good key closes Settings and the
+   assistant is ready for the first command without a restart. The key is
+   encrypted on the device with an Android Keystore key that cannot be exported.
+   It is not bundled in the APK, is never shown back to the page's JavaScript,
+   and is only used for direct HTTPS requests to Gemini.
+2. Pick a model, then type a message or tap the microphone. Ask it to *open an
+   app*, *set the volume to 40*, *turn on the flashlight*, *copy this to the
+   clipboard*, *show my battery*, *send a text*, *write a note* and so on. Replies
+   are spoken through the phone's speaker unless you mute the 🔊 button or
+   untick **Speak replies aloud**. Chat history is stored locally and **CLEAR
+   CHAT** removes it.
+3. In **Settings → Phone access**, grant the Android permissions for the tools
+   you want. Each row shows ON/OFF; normal permissions open Android's grant
+   dialog, while **Change brightness** and **Silent mode / Do Not Disturb** open
+   the matching Android settings screen because Android does not let an app
+   grant itself those two. A tool whose permission is off refuses to run and
+   says so — it never silently succeeds. Sending a text, making a call, stopping
+   an app, changing Wi-Fi and deleting a file also show an **ALLOW / DENY**
+   dialog on the phone before they happen.
+4. **REMOVE** deletes the saved key from the device. **DESKTOP REMOTE** switches
    to the original mode without reinstalling.
 
 Standalone is **not offline**: without internet there are no model replies, and
 a valid key with an available model is required. There is no on-device model. It
-also cannot run desktop commands, read computer files or control other apps —
-that is the separate Desktop remote mode. Because it has no desktop bridge, it
-does not support file uploads/downloads or desktop confirmations.
+controls **the phone it runs on**, not a computer: desktop commands, computer
+files and desktop confirmations belong to the separate Desktop remote mode.
+File tools are sandboxed to a `S.A.N.T.O` folder inside the app's own storage —
+Android does not give a normal app unrestricted access to every folder. Voice
+recognition, notifications and some background behaviour are also what Android
+and the installed speech engine allow.
 
 The shell is Android-only in the APK. The PWA at the desktop's HTTPS address is
 the remote client for iPhone/iPad and desktop browsers.
