@@ -27,6 +27,8 @@ cannot be installed; the Python-side checks still run.
 | `python tests/test_pwa_browser.py` | Headless Chromium, fake microphone | `ALL_OK`; `320×640` Send on screen at `bottom=630`, plus an explicit stale `--app-h` guard |
 | `python tests/android_device_check.py --adb … --serial emulator-5554` | Android emulator, `sdk_gphone64_x86_64` | `ALL_OK` — permissions, keyboard, audio, HOME-backgrounding, socket drop/reconnect and screen off/on |
 | Android Media Session metadata | Same emulator | `INFO absent` — Chrome may not publish it without a real audio track; the app's own audio state is still checked |
+| Android WebView APK wrapper (debug) | Emulator `sdk_gphone64_x86_64`, `adb reverse` | `ALL_OK` — install, setup, QR entry, pairing, socket, WebView mic request + Android grant, authenticated blob download; audio-source start `INFO absent` (emulator has no usable mic) |
+| Android WebView APK wrapper (signed release) | Emulator `sdk_gphone64_x86_64`, trusted HTTPS tunnel | `ALL_OK` — signed APK installs, accepts only the HTTPS origin, pairs, opens the socket, requests/grants the mic and saves the authenticated download; audio-source start `INFO absent` on the emulator |
 | Physical Android device | Not connected | Pending |
 | Physical iPhone / iPad | Not available | Pending |
 
@@ -78,6 +80,33 @@ $env:ANDROID_HOME = $sdk
 & "$sdk\emulator\emulator.exe" -avd santo_test -no-snapshot -no-boot-anim `
   -gpu swiftshader_indirect
 ```
+
+### Android WebView APK wrapper automation
+
+`tests/android_wrapper_check.py` installs the APK and drives the native WebView
+instead of Chrome. It checks APK installation, the setup screen and QR entry,
+pairing, the `/ws/phone` socket, the WebView audio permission request plus the
+Android runtime grant, and an authenticated blob download saved by the Kotlin
+bridge into `Download/Santo/`.
+
+```bash
+# Debug APK: loopback origin through adb reverse
+python tests/android_wrapper_check.py \
+  --adb E:\path\to\adb.exe --serial <serial> \
+  --apk android/app/build/outputs/apk/debug/app-debug.apk
+
+# Signed release APK: HTTPS-only, so it needs a trusted tunnel
+python tests/android_wrapper_check.py \
+  --adb E:\path\to\adb.exe --serial <serial> \
+  --apk dist/santo-remote-vX.Y.Z.apk \
+  --port 8765 --public-url https://your-tunnel.example
+```
+
+The tunnel must forward to the local `--port` (the harness starts its dashboard
+on that port). Add `--require-audio` on physical hardware: without it, an
+emulator whose audio source cannot start is reported as `INFO` while the
+permission request and grant are still verified in logcat. Screenshots, the UI
+dump and logcat land in `tests/_android_artifacts/`.
 
 ## What the automated suite covers
 
@@ -137,9 +166,12 @@ foreground service, which is a separate project.
 | Device | OS / browser | HTTPS method | Result / deviations |
 |---|---|---|---|
 | Android emulator | `sdk_gphone64_x86_64`, Chrome via adb | `adb reverse` to localhost | `ALL_OK` 2026-11-28; Media Session metadata `INFO absent`. Not a physical-device result. |
-| Physical Android | — | — | Pending — plug in a device with USB debugging and run the harness, then complete the 14 checks above. |
+| Android emulator (APK wrapper, debug) | `sdk_gphone64_x86_64`, native WebView app | `adb reverse` to localhost, debug build | `ALL_OK` 2026-11-28; install, pairing, socket, mic permission request/grant and authenticated blob download verified; audio-source start `INFO absent` on the emulator. |
+| Android emulator (APK wrapper, signed) | `sdk_gphone64_x86_64`, native WebView app | Cloudflare quick tunnel to the local dashboard | `ALL_OK` 2026-11-28; same checks over HTTPS with the signed APK, including the blob download bridge. Audio-source start still `INFO absent` on the emulator. |
+| Physical Android | — | — | Pending — plug in a device with USB debugging and run the harness (add `--require-audio`), then complete the 14 checks above. |
 | iPhone / iPad | — | — | Pending — physical Safari check required; no iOS automation is included. |
 
 Do not mark the release as physically QA'd until the two pending rows contain
-real results. The PWA can be published as a source release before then, but the
-platform notes must remain honest about what was and was not tested.
+real results. Automated and emulator evidence — including the signed APK over
+HTTPS — can be published before then, but the platform notes must remain honest
+about what was and was not tested.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="SantoTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/santo_dark</item>
+        <item name="colorPrimaryDark">@color/santo_dark</item>
+        <item name="colorAccent">@color/santo_accent</item>
+        <item name="android:windowBackground">@color/santo_dark</item>
+    </style>
+</resources>

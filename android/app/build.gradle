@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def envOrProperty = { String envName, String propertyName ->
+    System.getenv(envName) ?: (project.findProperty(propertyName) as String)
+}
+
+def releaseStore = envOrProperty('SANTO_KEYSTORE_FILE', 'santoKeystoreFile')
+def releaseStorePassword = envOrProperty('SANTO_KEYSTORE_PASSWORD', 'santoKeystorePassword')
+def releaseKeyAlias = envOrProperty('SANTO_KEY_ALIAS', 'santoKeyAlias')
+def releaseKeyPassword = envOrProperty('SANTO_KEY_PASSWORD', 'santoKeyPassword')
+def releaseSigningReady = releaseStore && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
+android {
+    namespace 'com.santo.remote'
+    compileSdk 34
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    defaultConfig {
+        applicationId 'com.santo.remote'
+        minSdk 24
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('SANTO_VERSION_CODE') ?: '1')
+        versionName (System.getenv('SANTO_VERSION_NAME') ?: '1.0.0')
+    }
+
+    signingConfigs {
+        release {
+            if (releaseSigningReady) {
+                storeFile file(releaseStore)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField 'boolean', 'ALLOW_DEBUG_HTTP_LOCALHOST', 'true'
+        }
+        release {
+            buildConfigField 'boolean', 'ALLOW_DEBUG_HTTP_LOCALHOST', 'false'
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseSigningReady) {
+                signingConfig signingConfigs.release
+            } else {
+                logger.warn('S.A.N.T.O release signing is not configured; run assembleRelease will produce an unsigned APK.')
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+}

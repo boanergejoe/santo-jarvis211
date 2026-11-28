@@ -50,3 +50,11 @@ downloads/
 screenshots/
 tests/_android_artifacts/
 config/api_keys.json
+
+# ── Android wrapper build output and local signing material ────────────────────
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+*.jks
+*.keystore

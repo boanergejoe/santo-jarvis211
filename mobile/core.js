@@ -795,9 +795,15 @@ async function _download(name, btn) {
       throw new Error(out.response ? String(out.response.status) : 'offline');
     }
     const url = URL.createObjectURL(out.data);
-    const a = document.createElement('a');
-    a.href = url; a.download = name; a.style.display = 'none';
-    document.body.appendChild(a); a.click(); a.remove();
+    // The Android WebView wrapper saves blob downloads through its own bridge;
+    // browsers keep the plain anchor path so nothing changes for the PWA.
+    if (typeof window.__santoDownloadHook === 'function') {
+      window.__santoDownloadHook(name, url);
+    } else {
+      const a = document.createElement('a');
+      a.href = url; a.download = name; a.style.display = 'none';
+      document.body.appendChild(a); a.click(); a.remove();
+    }
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     btn.textContent = '⬇ Saved';
   } catch (_) {

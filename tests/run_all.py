@@ -10,8 +10,9 @@ requirements.txt. If Chromium is missing, install it once with:
 
 Set SANTO_SKIP_BROWSER=1 to run only the Python-side checks on a machine where
 Chromium cannot be installed (CI, offline box). Add --device to also run the
-adb device harness when an Android phone or emulator is connected; any extra
-arguments (for example --adb PATH --serial SERIAL) are passed to it.
+adb device harness when an Android phone or emulator is connected; add --wrapper
+to run the WebView APK harness. Extra arguments (for example --adb PATH
+--serial SERIAL --apk PATH) are passed to the selected device harness.
 """
 import os
 import pathlib
@@ -88,6 +89,13 @@ if "--device" in sys.argv:
         [sys.executable, str(TESTS / "android_device_check.py"), *extra])
 else:
     print("\nSKIP android_device_check.py (pass --device with a device connected)")
+
+if "--wrapper" in sys.argv:
+    extra = [a for a in sys.argv[1:] if a != "--wrapper"]
+    run("android_wrapper_check.py",
+        [sys.executable, str(TESTS / "android_wrapper_check.py"), *extra])
+else:
+    print("\nSKIP android_wrapper_check.py (pass --wrapper with an APK and a device)")
 
 print("\n" + "=" * 72)
 if failed:

@@ -34,6 +34,18 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
 
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
       - name: Resolve and validate tag
         id: release_tag
         shell: bash
@@ -53,6 +65,10 @@ jobs:
             exit 1
           fi
           git rev-parse --verify "refs/tags/$TAG^{commit}" >/dev/null
+          if [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))
+            echo "SANTO_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          fi
           echo "value=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Refuse archives containing secrets
@@ -67,6 +83,40 @@ jobs:
           fi
           echo "Release gate: no tracked credentials in the source tree"
 
+      - name: Prepare Android signing keystore
+        env:
+          SANTO_KEYSTORE_BASE64: ${{ secrets.SANTO_KEYSTORE_BASE64 }}
+          SANTO_KEYSTORE_PASSWORD: ${{ secrets.SANTO_KEYSTORE_PASSWORD }}
+          SANTO_KEY_ALIAS: ${{ secrets.SANTO_KEY_ALIAS }}
+          SANTO_KEY_PASSWORD: ${{ secrets.SANTO_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in SANTO_KEYSTORE_BASE64 SANTO_KEYSTORE_PASSWORD SANTO_KEY_ALIAS SANTO_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not configured; cannot build a signed APK."
+              exit 1
+            fi
+          done
+          mkdir -p dist
+          printf '%s' "$SANTO_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/santo-release.jks"
+          echo "SANTO_KEYSTORE_FILE=$RUNNER_TEMP/santo-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed Android remote APK
+        env:
+          SANTO_KEYSTORE_PASSWORD: ${{ secrets.SANTO_KEYSTORE_PASSWORD }}
+          SANTO_KEY_ALIAS: ${{ secrets.SANTO_KEY_ALIAS }}
+          SANTO_KEY_PASSWORD: ${{ secrets.SANTO_KEY_PASSWORD }}
+          TAG: ${{ steps.release_tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          SANTO_VERSION_NAME="${TAG#v}" ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "../dist/santo-remote-$TAG.apk"
+          cd ..
+          sha256sum "dist/santo-remote-$TAG.apk" >> dist/SHA256SUMS.txt
+          ls -lh dist
+
       - name: Build source archives
         shell: bash
         env:
@@ -76,7 +126,7 @@ jobs:
           mkdir -p dist
           git archive --format=zip --output="dist/santo-jarvis-$TAG-source.zip" HEAD
           git archive --format=tar.gz --output="dist/santo-jarvis-$TAG-source.tar.gz" HEAD
-          sha256sum dist/*.zip dist/*.tar.gz > dist/SHA256SUMS.txt
+          sha256sum dist/*.zip dist/*.tar.gz >> dist/SHA256SUMS.txt
           ls -lh dist
 
       - name: Write release notes
@@ -86,12 +136,18 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "S.A.N.T.O $TAG — source release"
+            echo "S.A.N.T.O $TAG — source archives and Android remote APK"
             echo
-            echo "This is a source-only release. There are no Windows, macOS or Linux installers yet."
-            echo "Install with \`python setup.py\`, or manually with \`pip install -r requirements.txt\`."
-            echo "There is no Android APK or AAB in this release."
-            echo "Android users install the PWA from the desktop app's HTTPS address with Chrome's Install app / Add to Home screen."
+            echo "This release contains source archives and a signed Android APK."
+            echo "There are no Windows, macOS or Linux installers yet. Install with"
+            echo "\`python setup.py\`, or manually with \`pip install -r requirements.txt\`."
+            echo
+            echo "The APK is a remote client, not a standalone assistant. S.A.N.T.O must"
+            echo "be running on your computer and reachable at an HTTPS address. Type"
+            echo "that address into the app or scan the desktop QR code, then pair with"
+            echo "the key shown in Remote Control. The mobile PWA remains available from"
+            echo "the same HTTPS address for iPhone/iPad and desktop browsers."
+            echo "An AAB for Google Play is not published here; the APK is the direct-install build."
             echo
             echo "Automated gate: CI matrix on Windows, macOS and Linux ran \`tests/run_all.py\`,"
             echo "including the real Chromium PWA suite and the 320px Send-button regression check."
@@ -113,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$TAG" \
-            dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt \
+            dist/*.zip dist/*.tar.gz dist/*.apk dist/SHA256SUMS.txt \
             --title "S.A.N.T.O $TAG" \
             --notes-file release-notes.md \
             --verify-tag

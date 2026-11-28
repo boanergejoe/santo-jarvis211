@@ -5,17 +5,21 @@ app (a PWA) that runs on Android, iPhone/iPad, macOS, Windows and Linux from one
 set of files. It uses the phone's microphone and keyboard, and sends the commands
 to the S.A.N.T.O app running on your computer.
 
-Nothing is compiled per platform and no app store is involved: a browser installs
+The PWA needs no per-platform compilation and no app store: a browser installs
 it with **Add to Home Screen** / **Install app**, after which it opens full-screen
-like a normal app.
+like a normal app. The optional Android APK is the compiled wrapper described
+below.
 
-The first public release is **source-only**: [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases)
-provide a source zip and tar.gz with checksums. Windows, macOS and Linux
-installers are not built yet; `python setup.py` is the supported install path.
-There is **no Android APK or AAB to download**: start S.A.N.T.O on the computer,
-open **Remote Control**, and install the PWA from its HTTPS address with Chrome's
-**Install app** / **Add to Home screen**. The remote depends on that desktop app;
-it is not a standalone assistant available as a download from GitHub.
+`v1.0.0` was source-only: a zip and tar.gz with checksums. From `v1.1.0`,
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases) also
+provide a signed Android APK. Windows, macOS and Linux installers are still not
+built; `python setup.py` is the supported desktop install path.
+
+The APK is a **remote client**, not a standalone assistant. S.A.N.T.O must be
+running on your computer and reachable over HTTPS. Install the APK, type the
+desktop's HTTPS address (or scan the QR code from **Remote Control**), and pair
+with the key the desktop shows. The PWA remains available from the same address
+for iPhone/iPad and desktop browsers. No AAB is published for Google Play.
 
 The source is at **https://github.com/boanergejoe/santo-jarvis211.git**:
 
@@ -49,6 +53,7 @@ app, which also cuts its live socket and any pending connection tickets.
 
 | Device | Steps |
 |---|---|
+| **Android APK** | Download `santo-remote-vX.Y.Z.apk` from GitHub Releases, allow installation of unknown apps for your browser/file manager, install, then enter the desktop HTTPS address or scan its QR code. |
 | **Android (Chrome)** | Open the address → menu `⋮` → **Install app** / **Add to Home screen**. |
 | **iPhone / iPad (Safari)** | Open the address → **Share** → **Add to Home Screen**. Chrome/Firefox on iOS cannot install PWAs; use Safari once. |
 | **Windows / macOS / Linux (Chrome or Edge)** | Open the address → click the install icon in the address bar, or menu → **Save and share** → **Install page as app**. |

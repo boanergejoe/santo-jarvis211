@@ -158,9 +158,9 @@ The phone remote is a Progressive Web App: nothing to compile, no app store, one
 set of files for every platform. Scan the **Remote Control** QR code, then use
 **Install app** (Android/Chrome/Edge) or **Add to Home Screen** (iPhone/Safari).
 It opens full-screen like a native app and talks to S.A.N.T.O on your computer.
-There is **no Android APK/AAB to download** from GitHub Releases: those downloads
-are source archives only, and the PWA is installed from the desktop app's HTTPS
-address.
+From `v1.1.0`, GitHub Releases also provide a signed **Android APK** that wraps
+the same remote for direct installation; it still requires the desktop app and
+an HTTPS address. No AAB for Google Play is published there.
 
 It is a full voice endpoint, not just a text remote: the phone streams its
 microphone to Gemini Live and plays the assistant's reply back through its own
@@ -871,9 +871,9 @@ python main.py
 The canonical repository is **https://github.com/boanergejoe/santo-jarvis211.git**.
 Downloads come from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases).
 
-- **First release is source-only.** Releases publish a source zip and tar.gz with checksums; no Windows installer, macOS app or Linux package is built yet. `setup.py` is the supported install path, and `python setup.py --check` is the quick integrity check used by CI. The publication, licence and mobile-client decisions are recorded in [RELEASE.md](RELEASE.md).
+- **Releases:** `v1.0.0` was source-only (zip, tar.gz and checksums). From `v1.1.0`, Releases also publish a signed Android remote APK; there is no AAB and no Windows/macOS/Linux installer. `setup.py` is the desktop install path, and `python setup.py --check` is the quick integrity check used by CI. The publication, licence and mobile-client decisions are recorded in [RELEASE.md](RELEASE.md).
 - **Desktop:** clone it, run `python setup.py`, then `python main.py`. Nothing secret is committed: `config/api_keys.json`, TLS keys in `config/certs/`, OAuth tokens and learned memories are all git-ignored and stay on the machine.
-- **Phone remote:** the installable PWA lives in `mobile/` and `dashboard/server.py` serves it on the same origin as the API. A real device needs HTTPS before it can be installed — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) for the tunnel and Add-to-Home-Screen steps.
+- **Phone remote:** the installable PWA lives in `mobile/` and `dashboard/server.py` serves it on the same origin as the API; `android/` holds the Kotlin WebView wrapper published as a direct-install APK. A real device needs HTTPS before it can be installed — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) for the tunnel, APK and Add-to-Home-Screen steps.
 - **Before exposing it:** read [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). A paired phone can run desktop commands, and the microphone and text go to the AI provider you configure.
 - **QA status:** automated checks run in CI on Windows, macOS and Linux; browser/emulator results are recorded in [TESTING-MOBILE.md](TESTING-MOBILE.md). Physical Android and iOS sign-off is still required before calling those platforms verified.
 
@@ -925,7 +925,7 @@ santo-jarvis211/
 ├── SECURITY.md               # Pairing, transport and remote-access threat model
 ├── PRIVACY.md                # What stays local and what reaches an AI provider or plugin
 ├── TESTING-MOBILE.md         # Browser/emulator results and physical-device QA checklist
-├── .github/workflows/        # CI matrix and source-only release gate
+├── .github/workflows/        # CI matrix and signed-APK release gate
 ├── providers/                # OPTIONAL — delete it and the assistant runs on Gemini,
 │                             #   exactly as it did before this folder existed.
 │                             #   Never imported unless a provider is configured.
@@ -1010,6 +1010,10 @@ santo-jarvis211/
 │   ├── manifest.webmanifest  # Install metadata, shortcuts, Android share target
 │   ├── sw.js                 # Offline shell cache; deliberately excludes /api/
 │   └── icon-*.png            # Standard + maskable icons for Android/iOS
+├── android/                  # Kotlin WebView wrapper APK for direct GitHub installs
+│   ├── gradlew               # Gradle wrapper (no local Gradle install needed)
+│   ├── app/build.gradle      # Signing from Actions secrets; version from the tag
+│   └── app/src/main/java/    # MainActivity (setup) + RemoteActivity (locked WebView)
 ├── core/
 │   ├── tasks/                # The background task engine
 │   │   ├── engine.py         # Queue, workers, budgets, checkpoints, resume, cancel / finish / steer
@@ -1087,7 +1091,7 @@ Your voice is streamed to Google's Gemini Live API while a session is open, and 
 Personal and non-commercial use only.
 Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
 
-The first release is source-only; no platform installers are published. CC BY-NC 4.0 does not permit commercial distribution or selling the app. Commercial use needs a separate licence from the maintainer. See [RELEASE.md](RELEASE.md) for why that restriction was chosen for this release.
+`v1.0.0` was source-only; from `v1.1.0` releases include a signed Android remote APK. No Windows, macOS or Linux installers are published. CC BY-NC 4.0 does not permit commercial distribution or selling the app. Commercial use needs a separate licence from the maintainer. See [RELEASE.md](RELEASE.md) for why that restriction was chosen for this release.
 
 ---
 
