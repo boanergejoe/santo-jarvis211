@@ -170,7 +170,7 @@ The phone is a real voice endpoint, not just a text dashboard:
 
 ## Standalone mode on Android
 
-Available from `v1.1.5`. Tap **Standalone assistant** on the APK's first screen.
+Published in [`v1.1.5`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.5). Tap **Standalone assistant** on the APK's first screen.
 Nothing needs to be running on a computer and no address or pairing key is asked
 for; the interface is bundled inside the APK.
 

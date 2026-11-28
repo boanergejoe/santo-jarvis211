@@ -10,11 +10,18 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 - `v1.1.4` is published at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.4>, pointing
   at `4b8f723`. That APK is the original remote-only client.
-- `v1.1.5` is tagged from the commit that adds standalone mode. It keeps the
-  same signing identity and the `santo-remote-vX.Y.Z.apk` filename for continuity
-  with existing download links, but the APK now contains both modes described in
-  [Android client](#android-client). Check the Releases page for its published
-  status; do not treat an unpublished tag as a download.
+- `v1.1.5` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.5>. It was
+  tagged at `6020e82`, whose seven-job CI matrix passed, and Release run
+  `46175490593` succeeded. It keeps the same signing identity and the
+  `santo-remote-vX.Y.Z.apk` filename for continuity with existing download links,
+  but the APK now contains both modes described in
+  [Android client](#android-client). The downloaded APK hash is
+  `9c660d2d8965e90d6600fe1cc8948570fcdba2943d1b8c12119a38ad0ff6d3e7`. All four
+  published assets were downloaded and matched `SHA256SUMS.txt`; the APK was
+  independently checked for the pinned signer, `versionCode='10105'`,
+  `versionName='1.1.5'`, both activities and the bundled standalone assets, with
+  no key material or browser network calls in the standalone JavaScript.
 - All four required repository Actions secrets now exist:
   `SANTO_KEYSTORE_BASE64`, `SANTO_KEYSTORE_PASSWORD`, `SANTO_KEY_ALIAS` and
   `SANTO_KEY_PASSWORD`. Only their names are recorded here; values are never
@@ -91,8 +98,10 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.3/santo-remote-v1.1.3.apk>.
 - `v1.1.4`: remote-only APK at `4b8f723`, same asset layout.
 - `v1.1.5`: same asset layout and filename pattern, with the standalone mode
-  added to the APK. Keep using the latest GitHub Release link rather than a
-  hardcoded version if you want the current build.
+  added to the APK. Direct APK:
+  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.5/santo-remote-v1.1.5.apk>.
+  Keep using the latest GitHub Release link rather than a hardcoded version if
+  you want the current build.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate
   non-goals; `python setup.py` is the supported install path, and
   `python setup.py --check` is the fast integrity check used by CI.

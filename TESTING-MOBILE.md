@@ -43,6 +43,7 @@ cannot be installed; the Python-side checks still run.
 | Android WebView APK wrapper (debug) | Emulator `sdk_gphone64_x86_64`, `adb reverse` | `ALL_OK` — install, setup, QR button presence, exact manual URL entry, pairing, socket, WebView mic request + Android grant, authenticated blob download; audio-source start `INFO absent` (emulator has no usable mic) |
 | Android WebView APK wrapper (signed release) | Emulator `sdk_gphone64_x86_64`, trusted HTTPS tunnel | `ALL_OK` — signed JKS APK installs, accepts only the HTTPS origin, pairs, opens the socket, requests/grants the mic and saves the authenticated download; audio-source start `INFO absent` (emulator has no usable mic) |
 | GitHub Release `v1.1.3` | Release run `46170185212`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all three downloaded hashes match; APK hash `81ab396e8784d6a00e854d286a07cd9c6250eaa27fca75ec7652a56c8aa7f6d6` |
+| GitHub Release `v1.1.5` | Release run `46175490593`, public asset downloads | `success` — signed APK with standalone + remote modes, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `9c660d2d8965e90d6600fe1cc8948570fcdba2943d1b8c12119a38ad0ff6d3e7`; signer digest, `versionCode='10105'`, `versionName='1.1.5'`, both activities and bundled standalone assets verified; no key material or browser network calls in standalone JavaScript |
 | Physical Android device | Not connected | Pending |
 | Physical iPhone / iPad | Not available | Pending |
 
