@@ -1,31 +1,42 @@
 # Release decisions
 
-`v1.0.0` was the source-only release. The Android remote APK is planned for
-`v1.1.0`, built from a tag only after the six-job CI matrix passes. There is no
-Google Play AAB in these GitHub releases; the APK is the direct-install file.
+`v1.0.0` was the source-only release. The Android remote APK is planned for the
+`v1.1.x` line, built from a tag only after the six-job CI matrix passes. There is
+no Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-28
 
-- A follow-up `v1.1.1` is being prepared on the final green commit. It adds the
-  phone-rendered 3-D head, mirrored content/review/quiz panels and a deterministic
-  fix for the macOS upload-cancel test. It will be tagged only after that commit's
-  CI matrix passes. GitHub currently has only `SANTO_KEYSTORE_BASE64`; the three
-  password/alias secrets still need to be added before Release can sign an APK.
+- All four required repository Actions secrets now exist:
+  `SANTO_KEYSTORE_BASE64`, `SANTO_KEYSTORE_PASSWORD`, `SANTO_KEY_ALIAS` and
+  `SANTO_KEY_PASSWORD`. Only their names are recorded here; values are never
+  inspected, printed or committed.
+- The **official APK signing identity** is the key held in those GitHub secrets:
+  `CN=Loku Santo, OU=SANTO, O=santopro, L=kigali, ST=kigali, C=25`, SHA-256
+  digest `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`.
+  The Release workflow pins that digest so a different keystore cannot silently
+  publish a "signed" APK.
+- `v1.1.1` was tagged at `33f4344` and its six-job Python/PWA CI matrix passed.
+  The Release run built and signed the APK, then correctly failed at
+  `Verify signed APK and checksums`: the GitHub keystore produced signer digest
+  `0b363b3a…79c7bc`, not the earlier local test key `70718063…fc16f4`. **No GitHub
+  Release or assets were published under `v1.1.1`.**
+- A follow-up `v1.1.2` is being prepared after replacing that pin with the
+  official GitHub keystore digest. It adds the phone-rendered 3-D head, mirrored
+  content/review/quiz panels and a deterministic fix for the macOS upload-cancel
+  test. It will be tagged only after that commit's CI matrix passes.
 - `v1.1.0` is tagged at `441611e` and its six-job Python/PWA CI matrix passed.
   **No release assets are published yet.** The Release run stopped at
   `Prepare Android signing keystore` because `SANTO_KEYSTORE_BASE64` was not
-  configured; the APK is not downloadable until a Release run succeeds.
-- The Android project has been compiled locally with JDK 17 and Android SDK 34.
-  `assembleDebug` and `assembleRelease` both succeeded. The signed APK was built
-  with the one-time JKS keystore created by
-  `android/tools/release-toolchain.ps1`, and verified with
+  configured.
+- The Android project has also been compiled locally with JDK 17 and Android SDK
+  34. A local verification APK was built with the one-time JKS keystore created
+  by `android/tools/release-toolchain.ps1` and checked with
   `apksigner verify --print-certs` (certificate
   `CN=S.A.N.T.O Remote, OU=Release, O=Santo, C=US`, SHA-256 digest
   `707180631a6dcdcab3c2db5f7af270348e0e2af2968e7977c01bd7ad62fc16f4`) and
-  `aapt dump badging` (`versionCode='10100'`, `versionName='1.1.0'`). The
-  keystore and its four secret values live outside the repository; they are not
-  committed. **They still must be added as GitHub Actions secrets before a
-  Release can sign an APK.**
+  `aapt dump badging` (`versionCode='10100'`, `versionName='1.1.0'`). That local
+  test key is **not** the official release identity; it and its secret values
+  live outside the repository and are not committed.
 - `tests/android_wrapper_check.py` reached `ALL_OK` on emulator `emulator-5554`
   with the debug APK over `adb reverse`. It covers install, setup, exact manual
   URL entry, pairing, the `/ws/phone` socket, the WebView audio permission

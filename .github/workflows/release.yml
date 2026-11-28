@@ -158,7 +158,11 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.release_tag.outputs.value }}
-          EXPECTED_SIGNER_SHA256: 707180631a6dcdcab3c2db5f7af270348e0e2af2968e7977c01bd7ad62fc16f4
+          # Official GitHub Actions release keystore (CN=Loku Santo, OU=SANTO,
+          # O=santopro, L=kigali, ST=kigali, C=25). The earlier local test key
+          # is not the published identity; pinning this digest prevents a wrong
+          # keystore from silently producing a "signed" APK.
+          EXPECTED_SIGNER_SHA256: 0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc
         run: |
           set -euo pipefail
           APK="dist/santo-remote-$TAG.apk"
