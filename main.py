@@ -2627,6 +2627,33 @@ class JarvisLive:
         except Exception as e:
             print(f"[Dashboard] Remote confirmation clear failed: {e}")
 
+    def _on_phone_panel(self, kind: str, payload: dict) -> None:
+        """Mirror a desktop panel (content/review/quiz) onto connected phones.
+
+        Called from plugin worker threads. It only schedules a coroutine on the
+        dashboard's event loop — the same pattern as the confirmation gate — so
+        nothing touches Qt from the wrong thread and a sleeping computer cannot
+        delay the desktop panel.
+        """
+        try:
+            d, loop = self._dashboard, getattr(self, "_loop", None)
+            if d is None or loop is None or kind not in (
+                    "content", "review", "quiz", "quiz_clear"):
+                return
+            def plain(v):
+                if isinstance(v, dict):
+                    return {str(k): plain(x) for k, x in v.items()}
+                if isinstance(v, (list, tuple)):
+                    return [plain(x) for x in v]
+                if v is None or isinstance(v, (str, int, float, bool)):
+                    return v
+                return str(v)
+            message = {"type": kind}
+            message.update(plain(payload))
+            asyncio.run_coroutine_threadsafe(d.broadcast(message), loop)
+        except Exception as e:
+            print(f"[Dashboard] Remote panel mirror failed: {e}")
+
     def _on_phone_confirm(self, key: str, accepted: bool) -> None:
         """A phone answered an irreversible-action prompt."""
         confirm_gate.resolve(accepted, key=key)
@@ -2829,12 +2856,14 @@ class JarvisLive:
             self._dashboard.set_wake_callback(self._on_phone_wake)
             self._dashboard.set_sleep_callback(self._on_phone_sleep)
             self._dashboard.set_confirm_callback(self._on_phone_confirm)
+            self.ui.on_phone_panel = self._on_phone_panel
             self._keep_task(asyncio.create_task(self._dashboard.serve()))
             # Runs for the whole lifetime, not just inside an active session
             self._keep_task(asyncio.create_task(self._process_dashboard_commands()))
         except Exception as e:
             print(f"[Dashboard] Disabled: {e}")
             self._dashboard = None
+            self.ui.on_phone_panel = None
 
         while True:
             try:

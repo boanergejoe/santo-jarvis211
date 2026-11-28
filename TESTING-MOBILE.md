@@ -13,6 +13,9 @@ connected Android device; see the device sections below.
 That script installs nothing. It runs `py_compile`, `node --check`, the PWA
 route smoke test, the versioned protocol/ticket/revocation test, paired-device
 persistence, the HTTPS QR/manual-URL test, and the real Chromium browser suite.
+The browser suite checks that the 3-D head paints at every viewport width, that
+its state follows the desktop, and that content/review/quiz panels reach the
+phone and return quiz answers as commands.
 First-time browser setup:
 
 ```bash
@@ -29,6 +32,7 @@ cannot be installed; the Python-side checks still run.
 |---|---|---|
 | `python tests/run_all.py` | Windows, project `.venv` | `ALL_OK` |
 | `python tests/test_pwa_browser.py` | Headless Chromium, fake microphone | `ALL_OK`; `320×640` Send on screen at `bottom=630`, plus an explicit stale `--app-h` guard |
+| Phone avatar + assistant panels | Same Chromium run | `ALL_OK`; head paints at 320–1440px, follows sleep state, panel/quiz events render and quiz answers return as commands |
 | `python tests/android_device_check.py --adb … --serial emulator-5554` | Android emulator, `sdk_gphone64_x86_64` | `ALL_OK` — permissions, keyboard, audio, HOME-backgrounding, socket drop/reconnect and screen off/on |
 | Android Media Session metadata | Same emulator | `INFO absent` — Chrome may not publish it without a real audio track; the app's own audio state is still checked |
 | Android WebView APK wrapper (debug) | Emulator `sdk_gphone64_x86_64`, `adb reverse` | `ALL_OK` — install, setup, QR button presence, exact manual URL entry, pairing, socket, WebView mic request + Android grant, authenticated blob download; audio-source start `INFO absent` (emulator has no usable mic) |

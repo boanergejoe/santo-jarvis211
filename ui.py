@@ -104,6 +104,7 @@ class JarvisUI:
         self._app.setStyle("Fusion")
         self._win = MainWindow(face_path)
         self.root = _RootShim(self._app)
+        self._phone_panel = None
         self._win.show()
 
     @property
@@ -142,6 +143,30 @@ class JarvisUI:
     @on_interrupt.setter
     def on_interrupt(self, cb):
         self._win.on_interrupt = cb
+
+    @property
+    def on_phone_panel(self):
+        """Callback used to mirror rich panels onto connected phones."""
+        return self._phone_panel
+
+    @on_phone_panel.setter
+    def on_phone_panel(self, cb):
+        self._phone_panel = cb
+
+    def _to_phone(self, kind: str, payload: dict) -> None:
+        """Thread-safe: mirror a desktop panel to the phone remote.
+
+        Plugins call show_content/show_quiz/show_review from worker threads, so
+        this only hands a plain dict to main.py's coroutine scheduler. It never
+        touches a widget — the Qt side is handled by the existing signal.
+        """
+        cb = self._phone_panel
+        if cb is None:
+            return
+        try:
+            cb(kind, dict(payload))
+        except Exception:
+            pass  # a phone that is asleep must never break the desktop panel
 
     @property
     def on_voice_change(self):
@@ -263,8 +288,10 @@ class JarvisUI:
             time.sleep(0.1)
 
     def show_content(self, title: str, text: str):
-        """Thread-safe: display content in the panel below the HUD."""
-        self._win._content_sig.emit(title[:48], text[:4000])
+        """Thread-safe: display content in the panel below the HUD and on phones."""
+        title, text = str(title or "")[:48], str(text or "")[:4000]
+        self._win._content_sig.emit(title, text)
+        self._to_phone("content", {"title": title, "text": text})
 
     def show_code_job(self, job: dict) -> None:
         """Thread-safe: draw the coding agent's live progress in the panel."""
@@ -281,11 +308,17 @@ class JarvisUI:
         Returns immediately: the user answers at their own pace and the finished
         result is delivered back through on_text_command.
         """
-        self._win._quiz_sig.emit(str(topic or ""), list(questions or []), grade)
+        topic, qs = str(topic or ""), list(questions or [])
+        self._win._quiz_sig.emit(topic, qs, grade)
+        # The grader is a Python callable and cannot cross the wire. Phone
+        # answers come back as a normal command, so the assistant still judges
+        # typed answers; multiple choice is auto-marked on the phone itself.
+        self._to_phone("quiz", {"topic": topic, "questions": qs})
 
     def hide_quiz(self) -> None:
         """Thread-safe: clear any quiz currently on the board."""
         self._win._quiz_hide_sig.emit()
+        self._to_phone("quiz_clear", {})
 
     def show_review(self, title: str, summary: str, findings, unclear=None) -> None:
         """Thread-safe: lay a document review into the panel below the HUD.
@@ -294,8 +327,15 @@ class JarvisUI:
         severity is one of 'serious' / 'caution' / 'note' and decides colour and
         order here, so the caller supplies no styling of its own.
         """
-        self._win._review_sig.emit(str(title or ""), str(summary or ""),
-                                   list(findings or []), list(unclear or []))
+        title, summary = str(title or ""), str(summary or "")
+        findings, unclear = list(findings or []), list(unclear or [])
+        self._win._review_sig.emit(title, summary, findings, unclear)
+        self._to_phone("review", {
+            "title": title, "summary": summary,
+            "findings": [dict(f) if isinstance(f, dict) else {"detail": str(f)}
+                         for f in findings],
+            "unclear": [str(u) for u in unclear],
+        })
 
     def prompt_reconfig(self):
         """Thread-safe: show the API key setup overlay (e.g. after an auth error)."""

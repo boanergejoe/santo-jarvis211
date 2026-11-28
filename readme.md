@@ -158,23 +158,26 @@ The phone remote is a Progressive Web App: nothing to compile, no app store, one
 set of files for every platform. Scan the **Remote Control** QR code, then use
 **Install app** (Android/Chrome/Edge) or **Add to Home Screen** (iPhone/Safari).
 It opens full-screen like a native app and talks to S.A.N.T.O on your computer.
-`v1.1.0` is intended to add a signed **Android APK** wrapping the same remote
-for direct installation, but the Release run has not published it yet. It still
-requires the desktop app and an HTTPS address. No AAB for Google Play is
-published.
+A signed **Android APK** wrapping the same remote is planned for the next
+release tag, but the Release run has not published it yet. It still requires the
+desktop app and an HTTPS address. No AAB for Google Play is published.
 
-It is a full voice endpoint, not just a text remote: the phone streams its
-microphone to Gemini Live and plays the assistant's reply back through its own
-speaker (muteable per device). One versioned `/ws/phone` socket carries commands,
-logs, status, files and audio **in both directions**, with backoff, heartbeat
-and token renewal. Socket authentication uses a short-lived, one-time ticket,
-so the bearer token is not exposed in the WebSocket URL. The `?token=` fallback
-is only used for desktops that explicitly advertise no ticket support, and it
-is announced on screen — a ticket failure on a current desktop retries instead
-of leaking the token. Every desktop control is reachable from it,
-including the confirmation gate for shutdown, restart and Wi-Fi. Paired devices
-are remembered across a desktop restart; **Revoke devices** clears them for
-good. [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) has the full list.
+It is a full remote assistant console, not just a text remote: the phone streams
+its microphone to Gemini Live and plays the assistant's reply back through its
+own speaker (muteable per device). The same measured 3-D head the desktop shows
+is rendered on the phone at every screen size, animating with assistant state and
+speech; desktop content, document reviews and interactive quizzes are mirrored
+into a panel, and quiz results go back through the same command channel. One
+versioned `/ws/phone` socket carries commands, logs, status, files and audio
+**in both directions**, with backoff, heartbeat and token renewal. Socket
+authentication uses a short-lived, one-time ticket, so the bearer token is not
+exposed in the WebSocket URL. The `?token=` fallback is only used for desktops
+that explicitly advertise no ticket support, and it is announced on screen — a
+ticket failure on a current desktop retries instead of leaking the token. Every
+desktop control is reachable from it, including the confirmation gate for
+shutdown, restart and Wi-Fi. Paired devices are remembered across a desktop
+restart; **Revoke devices** clears them for good.
+[INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) has the full list.
 
 **HTTPS matters.** Browsers require a secure context (HTTPS or `localhost`)
 before they will install a web app or grant microphone access. AES-GCM also

@@ -149,6 +149,38 @@ class ErrorMessage(Envelope):
     error: str = ""
 
 
+class ContentMessage(Envelope):
+    """A rich panel from a plugin, mirrored from the desktop HUD."""
+
+    type: Literal["content"] = "content"
+    title: str = ""
+    text: str = ""
+
+
+class ReviewMessage(Envelope):
+    """A structured document review, mirrored from the desktop board."""
+
+    type: Literal["review"] = "review"
+    title: str = ""
+    summary: str = ""
+    findings: list[dict[str, Any]] = Field(default_factory=list)
+    unclear: list[str] = Field(default_factory=list)
+
+
+class QuizMessage(Envelope):
+    """An interactive quiz. Answers go back as a normal command when finished."""
+
+    type: Literal["quiz"] = "quiz"
+    topic: str = ""
+    questions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class QuizClearMessage(Envelope):
+    """Close a quiz on every phone (the desktop quiz was dismissed)."""
+
+    type: Literal["quiz_clear"] = "quiz_clear"
+
+
 InboundMessage = Annotated[
     Union[
         HelloMessage,
@@ -173,6 +205,10 @@ OutboundMessage = Annotated[
         ConfirmRequestMessage,
         ConfirmClearMessage,
         ErrorMessage,
+        ContentMessage,
+        ReviewMessage,
+        QuizMessage,
+        QuizClearMessage,
     ],
     Field(discriminator="type"),
 ]

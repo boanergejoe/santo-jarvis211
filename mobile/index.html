@@ -103,6 +103,77 @@
     .enc-badge.off { background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.2); color: var(--red); }
     .url { font-size: 10px; font-family: monospace; color: var(--muted); padding: 4px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; white-space: nowrap; }
 
+    /* ── AVATAR + ASSISTANT PANEL ── */
+    /* The same holographic head the desktop shows, projected into Canvas2D.
+       It is part of the shell at every viewport size — never a breakpoint
+       hides it. The chat scrolls independently under it. */
+    #avatar-stage {
+      position: relative; flex: 0 0 auto; width: 100%;
+      height: clamp(96px, 18dvh, 168px); min-height: 88px;
+      border-bottom: 1px solid var(--border);
+      background: radial-gradient(ellipse at 50% 62%, var(--adim) 0%, transparent 68%);
+      overflow: hidden;
+    }
+    #avatar { display: block; width: 100%; height: 100%; }
+    #avatar-cap {
+      position: absolute; right: calc(12px + env(safe-area-inset-right));
+      bottom: 6px; font-size: 0.5rem; font-weight: 700; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--muted); pointer-events: none;
+    }
+    .assistant-panel {
+      flex: 0 1 auto; width: 100%; max-width: var(--chat-max);
+      max-height: 38dvh; margin-inline: auto; overflow-y: auto;
+      padding: 12px max(14px, env(safe-area-inset-right)) 12px
+               max(14px, env(safe-area-inset-left));
+      border-bottom: 1px solid var(--border); background: rgba(15,18,28,0.96);
+      animation: pop 0.18s ease;
+    }
+    .assistant-panel[hidden] { display: none; }
+    .panel-head {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+      font-size: 0.625rem; font-weight: 700; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--accent);
+    }
+    .panel-head button {
+      margin-left: auto; min-height: 32px; padding: 0 10px; cursor: pointer;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--muted); font-size: 0.5625rem;
+      font-weight: 700; letter-spacing: 1px;
+    }
+    .panel-title { font-size: 0.9375rem; font-weight: 700; margin-bottom: 8px; }
+    .panel-body { font-size: 0.8125rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .panel-finding {
+      margin-top: 8px; padding: 9px 11px; border-radius: 9px;
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .panel-finding .sev {
+      font-size: 0.5rem; font-weight: 700; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .panel-finding.serious { border-color: rgba(248,113,113,0.35); }
+    .panel-finding.caution { border-color: rgba(234,179,8,0.35); }
+    .panel-q { font-size: 0.9375rem; font-weight: 600; margin: 12px 0 8px; }
+    .panel-count { font-size: 0.5625rem; letter-spacing: 2px; color: var(--muted); }
+    .panel-opt {
+      display: block; width: 100%; min-height: 44px; margin: 6px 0; padding: 10px 12px;
+      text-align: left; cursor: pointer; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text); font-size: 0.8125rem;
+    }
+    .panel-opt:disabled { cursor: default; opacity: 0.72; }
+    .panel-typed { display: flex; gap: 8px; margin-top: 8px; }
+    .panel-typed input {
+      flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 9px 12px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; color: var(--text); font-size: 16px;
+    }
+    .panel-typed button {
+      min-height: 44px; padding: 0 14px; cursor: pointer; border-radius: 10px;
+      background: var(--accent); border: none; color: #fff;
+      font-size: 0.625rem; font-weight: 700; letter-spacing: 1px;
+    }
+    .panel-note { margin-top: 8px; font-size: 0.75rem; line-height: 1.5; color: var(--green); }
+
     /* ── CHAT ── */
     .msg {
       max-width: min(86%, 42rem); padding: 10px 14px; border-radius: 14px;
@@ -243,6 +314,7 @@
     /* Compact phones: give the input its own row so nothing gets squeezed out. */
     @media (max-width: 359px) {
       .logo { font-size:0.75rem; letter-spacing:3px; }
+      #avatar-stage { height:104px; min-height:96px; }
       .url { display:none; }
       #inp { flex-basis:100%; order:1; }
       footer > .btn-attach, footer > #mic-btn, footer > #wake, footer > .btn-send { order:2; }
@@ -271,6 +343,8 @@
     /* Short landscape: reclaim vertical space; keep controls on screen. */
     @media (max-height: 480px) and (orientation: landscape) {
       header { padding-top:calc(4px + env(safe-area-inset-top)); padding-bottom:4px; }
+      #avatar-stage { height:76px; min-height:70px; }
+      .assistant-panel { max-height:30dvh; }
       footer { padding-top:5px; padding-bottom:calc(5px + env(safe-area-inset-bottom)); }
       main { padding-top:6px; padding-bottom:calc(4px + env(safe-area-inset-bottom)); }
       .logo { font-size:0.75rem; letter-spacing:3px; }
@@ -299,6 +373,19 @@
     <span class="url" aria-hidden="true">__IP__:__PORT__</span>
   </header>
 
+  <div id="avatar-stage" role="img" aria-label="Animated 3D head of S.A.N.T.O">
+    <canvas id="avatar"></canvas>
+    <span id="avatar-cap" aria-hidden="true">HOLO · LIVE</span>
+  </div>
+
+  <section id="assistant-panel" class="assistant-panel" hidden
+           role="region" aria-label="Assistant panel">
+    <div class="panel-head"><span id="panel-kind">ASSISTANT</span>
+      <button type="button" onclick="closePanel()" aria-label="Close assistant panel">CLOSE</button>
+    </div>
+    <div id="panel-body"></div>
+  </section>
+
   <main id="feed" role="log" aria-live="polite" aria-label="Conversation with S.A.N.T.O"></main>
 
   <footer>
@@ -311,6 +398,8 @@
     <button class="btn btn-send" id="send-btn" type="button" onclick="doSend()" aria-label="Send command">SEND</button>
   </footer>
 
+  <script src="/avatar-mesh.js" defer></script>
+  <script src="/avatar.js" defer></script>
   <script src="/core.js" defer></script>
 </body>
 </html>

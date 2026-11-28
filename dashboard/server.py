@@ -1092,6 +1092,18 @@ class DashboardServer:
             return FileResponse(STATIC_DIR / "core.js",
                                 media_type="application/javascript")
 
+        @app.get("/avatar-mesh.js", include_in_schema=False)
+        async def pwa_avatar_mesh():
+            # The same measured head geometry the desktop HUD uses, exported
+            # from core/avatar_mesh.py. Static so the offline PWA keeps it.
+            return FileResponse(STATIC_DIR / "avatar-mesh.js",
+                                media_type="application/javascript")
+
+        @app.get("/avatar.js", include_in_schema=False)
+        async def pwa_avatar():
+            return FileResponse(STATIC_DIR / "avatar.js",
+                                media_type="application/javascript")
+
         @app.get("/sw.js", include_in_schema=False)
         async def pwa_worker():
             return FileResponse(STATIC_DIR / "sw.js",

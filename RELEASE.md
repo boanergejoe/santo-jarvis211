@@ -6,6 +6,11 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-28
 
+- A follow-up `v1.1.1` is being prepared on the final green commit. It adds the
+  phone-rendered 3-D head, mirrored content/review/quiz panels and a deterministic
+  fix for the macOS upload-cancel test. It will be tagged only after that commit's
+  CI matrix passes. GitHub currently has only `SANTO_KEYSTORE_BASE64`; the three
+  password/alias secrets still need to be added before Release can sign an APK.
 - `v1.1.0` is tagged at `441611e` and its six-job Python/PWA CI matrix passed.
   **No release assets are published yet.** The Release run stopped at
   `Prepare Android signing keystore` because `SANTO_KEYSTORE_BASE64` was not
@@ -68,7 +73,10 @@ or GitHub Pages would not provide the desktop bridge the remote controls.
 The APK is a small Kotlin **WebView wrapper** around the existing PWA, not a
 standalone assistant and not a fully native reimplementation. It packages the
 remote UI so Android users have a direct GitHub download, but S.A.N.T.O must
-still be running on a computer and reachable over HTTPS.
+still be running on a computer and reachable over HTTPS. From `v1.1.1` that UI
+is a full remote assistant console: voice, text, files, confirmations, the
+animated 3-D head and mirrored content/review/quiz panels. The heavy work still
+happens on the desktop, where the model, plugins and computer-control keys live.
 
 - Setup accepts an HTTPS dashboard address, or scans the desktop QR code when
   that QR advertises an HTTPS origin. The desktop defaults to a plain LAN `http://`

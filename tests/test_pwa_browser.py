@@ -1,9 +1,10 @@
 """Real-browser smoke suite for the S.A.N.T.O phone PWA.
 
 Runs a real uvicorn dashboard (with test-only control routes) and drives
-Chromium through Playwright: pairing, responsive widths, WAKE visibility,
-command failure + retry, reconnect, confirmation, uploads, service worker,
-background microphone, socket-ticket security and mic-denial cleanup.
+Chromium through Playwright: pairing, responsive widths, the 3-D avatar,
+mirrored content/review/quiz panels, WAKE visibility, command failure + retry,
+reconnect, confirmation, uploads, service worker, background microphone,
+socket-ticket security and mic-denial cleanup.
 It does not emulate iOS Safari or real Android background audio — those need
 manual device QA (see TESTING-MOBILE.md).
 
@@ -33,6 +34,13 @@ confirm_result = {}
 async def _test_status(req: Request):
     body = await req.json()
     await srv.broadcast(envelope("status", state=body["state"]))
+    return {"ok": True}
+
+
+@srv.app.post("/test/panel")
+async def _test_panel(req: Request):
+    body = await req.json()
+    await srv.broadcast(envelope(body["type"], **body.get("fields", {})))
     return {"ok": True}
 
 
@@ -169,7 +177,10 @@ with sync_playwright() as p:
     layout_probe = """() => {
       const send  = document.getElementById('send-btn').getBoundingClientRect();
       const input = document.getElementById('inp').getBoundingClientRect();
+      const av    = document.getElementById('avatar-stage').getBoundingClientRect();
+      const avCss = getComputedStyle(document.getElementById('avatar-stage'));
       return {
+        avatar: av.width > 60 && av.height > 60 && avCss.display !== 'none',
         doc: document.documentElement.scrollWidth,
         body: document.body.scrollWidth,
         inner: window.innerWidth,
@@ -200,7 +211,7 @@ with sync_playwright() as p:
             metrics = stable_eval(layout_probe)
             fits = (metrics["doc"] <= metrics["inner"] + 1
                     and metrics["body"] <= metrics["inner"] + 1
-                    and metrics["send"] and metrics["input"])
+                    and metrics["send"] and metrics["input"] and metrics["avatar"])
             if fits:
                 break
             page.wait_for_timeout(100)
@@ -219,12 +230,56 @@ with sync_playwright() as p:
                 "document.documentElement.style.removeProperty('--app-h');"
                 "window.dispatchEvent(new Event('resize'))")
 
+    # ── the desktop head is really rendered, not a hidden placeholder ──────
+    painted = stable_eval(
+        "window.SantoAvatar && window.SantoAvatar.ready "
+        "? window.SantoAvatar._painted() : 0")
+    check(painted > 5, f"3D avatar canvas paints pixels ({painted})")
+
+    # ── rich assistant panels mirror the desktop board ─────────────────────
+    post("/test/panel", {"type": "content",
+                         "fields": {"title": "Weather", "text": "Sunny, 24C."}})
+    page.wait_for_selector("#assistant-panel:not([hidden])", timeout=5000)
+    check(page.locator("#panel-body").inner_text().find("Sunny, 24C.") >= 0,
+          "content panel reaches the phone")
+
+    post("/test/panel", {"type": "review", "fields": {
+        "title": "Contract", "summary": "Two issues.",
+        "findings": [{"severity": "serious", "heading": "Clause 4",
+                      "detail": "Auto-renewal hidden."}]}})
+    page.wait_for_function(
+        "document.querySelector('#panel-body').textContent.includes('Auto-renewal hidden.')",
+        timeout=5000)
+    check(page.locator(".panel-finding.serious").count() == 1,
+          "review panel keeps severity on the phone")
+
+    post("/test/panel", {"type": "quiz", "fields": {
+        "topic": "Maths", "questions": [
+            {"question": "2 + 2?", "options": ["3", "4"], "answer": "4"},
+            {"question": "Capital of France?", "answer": "Paris"}]}})
+    page.wait_for_function(
+        "document.querySelector('.panel-q')?.textContent === '2 + 2?'", timeout=5000)
+    page.locator(".panel-opt", has_text="4").first.click()
+    check("correct" in page.locator(".panel-note").first.inner_text().lower(),
+          "quiz multiple choice is marked on the phone")
+    page.locator(".panel-opt", has_text="NEXT").click()
+    page.fill(".panel-typed input", "Paris")
+    page.locator(".panel-typed button").click()
+    check("judge" in page.locator(".panel-note").first.inner_text().lower(),
+          "quiz typed answer is left for the assistant")
+    page.locator(".panel-opt", has_text="FINISH").click()
+    page.wait_for_function("document.getElementById('assistant-panel').hidden",
+                           timeout=5000)
+    check(True, "quiz results are sent back as a command")
+
     # ── WAKE hidden while active, shown while sleeping ─────────────────────
     check(not page.locator("#wake").is_visible(), "WAKE hidden while active")
     post("/test/status", {"state": "sleeping"})
     page.wait_for_function(
         "document.getElementById('wake').classList.contains('show')", timeout=5000)
     check(page.locator("#wake").is_visible(), "WAKE visible while sleeping")
+    check(stable_eval("window.SantoAvatar.getState()") == "sleeping",
+          "avatar follows the sleeping state")
     post("/test/status", {"state": "active"})
     page.wait_for_function(
         "!document.getElementById('wake').classList.contains('show')", timeout=5000)
@@ -292,15 +347,30 @@ with sync_playwright() as p:
     check(True, "upload failure is visible")
     page.unroute("**/api/upload")
 
-    def slow_upload(route):
-        time.sleep(1.0)          # keep the request in flight long enough to cancel
-        route.continue_()
+    # Hold the request open instead of relying on a 1 s sleep: on a loaded
+    # macOS runner the upload can finish mid-click and remove the button, so
+    # Playwright's multi-step click() reports "element detached". With the
+    # request held, the button stays until the page-side click fires.
+    held = {}
 
-    page.route("**/api/upload", slow_upload)
+    def hold_upload(route):
+        held["route"] = route        # deliberately leave the request in flight
+
+    page.route("**/api/upload", hold_upload)
     page.set_input_files("#file-inp", {"name": "cancel.txt", "mimeType": "text/plain",
                                        "buffer": b"x" * 200000})
-    page.click(".fc-cancel", timeout=5000)
-    page.unroute("**/api/upload", slow_upload)
+    # click() re-runs actionability checks; the app's finish() removes the
+    # button as soon as the XHR settles. Dispatch the DOM click synchronously
+    # the moment the button exists, then verify the visible result.
+    page.wait_for_function("""
+        () => {
+          const b = document.querySelector('.fc-cancel');
+          if (!b) return false;
+          b.click();
+          return true;
+        }
+    """, timeout=10000)
+    page.unroute("**/api/upload", hold_upload)
     page.wait_for_function(
         "Array.from(document.querySelectorAll('.fc-lbl')).some(e => e.textContent === 'Cancelled')",
         timeout=5000)
@@ -326,6 +396,14 @@ with sync_playwright() as p:
     caches = stable_eval("caches.keys()")
     check(any(k.startswith("santo-shell-") for k in caches),
           f"service worker shell cached {caches}")
+    shell_assets = stable_eval("""async () => {
+      const name = (await caches.keys()).find(k => k.startsWith('santo-shell-'));
+      if (!name) return [];
+      const cache = await caches.open(name);
+      return (await cache.keys()).map(r => new URL(r.url).pathname);
+    }""")
+    check("/avatar.js" in shell_assets and "/avatar-mesh.js" in shell_assets,
+          f"avatar assets are cached offline: {shell_assets}")
 
     # ── installed shell is usable with no internet ─────────────────────────
     context.set_offline(True)

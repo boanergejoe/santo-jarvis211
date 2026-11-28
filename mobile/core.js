@@ -145,6 +145,10 @@ const stTxt = document.getElementById('st');
 const wake  = document.getElementById('wake');
 const inp   = document.getElementById('inp');
 const sendBtn = document.getElementById('send-btn');
+const avatar = window.SantoAvatar || null;
+const panel = document.getElementById('assistant-panel');
+const panelKind = document.getElementById('panel-kind');
+const panelBody = document.getElementById('panel-body');
 
 /* Browser chrome and the on-screen keyboard change the *visual* viewport on
    mobile without changing window.innerHeight. One CSS variable drives the
@@ -187,6 +191,7 @@ function _paintStatus() {
   pill.setAttribute('aria-label', 'Connection status: ' + text);
   if (stTxt) stTxt.textContent = text;
   if (wake) wake.classList.toggle('show', live && _remoteState !== 'active');
+  if (avatar && avatar.setState) avatar.setState(live ? _remoteState : _linkState);
 }
 function setLink(s) { _linkState = s; _paintStatus(); }
 function setStatus(s) {
@@ -348,6 +353,18 @@ function playAssistantAudio(buf) {
   const ctx = _ensurePlayCtx();
   if (!ctx) return;
   const pcm = new Int16Array(buf);
+  // Drive the on-screen head from the same PCM that is about to be spoken.
+  // A 20 ms frame at 16 kHz is small; sampling every 8th value is plenty for
+  // a mouth-openness level and keeps this cheap on an older phone.
+  let energy = 0, samples = 0;
+  for (let i = 0; i < pcm.length; i += 8) {
+    const v = pcm[i] / 32768;
+    energy += v * v; samples++;
+  }
+  if (avatar && avatar.speak) {
+    const level = samples ? Math.min(1, Math.sqrt(energy / samples) * 3.4) : 0;
+    avatar.speak(level, 0.5 + level * 0.3);
+  }
   const rate = Number(_audioMeta.sample_rate) || 16000;
   const out = _resample(pcm, rate, ctx.sampleRate);
   if (ctx.state !== 'running') {
@@ -467,6 +484,191 @@ function _showConfirm(m) {
   _confirmTimer = setTimeout(() => {
     if (_confirmKey === key) { _dismissConfirm(); sys('Confirmation timed out.'); }
   }, secs * 1000);
+}
+
+// ── Rich assistant panels mirrored from the desktop board ───────────────────
+// Plugins on the PC call player.show_content / show_review / show_quiz. Those
+// signals now reach the phone too, so the APK is a full assistant console:
+// voice, text, files, confirmation, rich output and quizzes — not just a mic.
+let _quiz = null;
+
+function _clear(node) {
+  while (node && node.firstChild) node.removeChild(node.firstChild);
+}
+function _openPanel(kind) {
+  if (!panel || !panelBody) return;
+  panel.hidden = false;
+  if (panelKind) panelKind.textContent = String(kind || 'assistant').toUpperCase();
+  _clear(panelBody);
+  if (avatar && avatar.glance) avatar.glance(0.0, -0.85, 1.3);
+}
+function closePanel() {
+  if (panel) panel.hidden = true;
+  _clear(panelBody);
+  _quiz = null;
+  sys('Assistant panel closed.');
+}
+
+function _renderContent(m) {
+  _openPanel(m.kind || 'content');
+  const title = document.createElement('div');
+  title.className = 'panel-title'; title.textContent = m.title || 'S.A.N.T.O';
+  const body = document.createElement('div');
+  body.className = 'panel-body'; body.textContent = m.text || '';
+  panelBody.append(title, body);
+}
+
+function _renderReview(m) {
+  _openPanel(m.kind || 'review');
+  const title = document.createElement('div');
+  title.className = 'panel-title'; title.textContent = m.title || 'Review';
+  const summary = document.createElement('div');
+  summary.className = 'panel-body'; summary.textContent = m.summary || '';
+  panelBody.append(title, summary);
+  for (const f of (Array.isArray(m.findings) ? m.findings : [])) {
+    const item = document.createElement('div');
+    const sev = String((f && f.severity) || 'note').toLowerCase();
+    item.className = 'panel-finding ' + (['serious', 'caution', 'note'].includes(sev) ? sev : 'note');
+    const tag = document.createElement('div');
+    tag.className = 'sev'; tag.textContent = sev;
+    item.appendChild(tag);
+    if (f && f.heading) {
+      const h = document.createElement('div');
+      h.className = 'panel-title'; h.textContent = f.heading;
+      item.appendChild(h);
+    }
+    if (f && f.detail) {
+      const d = document.createElement('div');
+      d.className = 'panel-body'; d.textContent = f.detail;
+      item.appendChild(d);
+    }
+    if (f && f.suggestion) {
+      const s = document.createElement('div');
+      s.className = 'panel-note'; s.textContent = '→ ' + f.suggestion;
+      item.appendChild(s);
+    }
+    panelBody.appendChild(item);
+  }
+  const unclear = Array.isArray(m.unclear) ? m.unclear : [];
+  if (unclear.length) {
+    const u = document.createElement('div');
+    u.className = 'panel-body';
+    u.textContent = '\nUnclear: ' + unclear.map(String).join('; ');
+    panelBody.appendChild(u);
+  }
+}
+
+function _renderQuiz(m) {
+  const questions = Array.isArray(m.questions) ? m.questions : [];
+  if (!questions.length) { sys('The quiz arrived with no questions.'); return; }
+  _quiz = {
+    topic: String(m.topic || 'quiz'),
+    questions: questions, i: 0, results: [], answered: false,
+  };
+  _openPanel(m.kind || 'quiz');
+  _quizRender();
+}
+
+function _quizRender() {
+  if (!_quiz || !panelBody) return;
+  const q = _quiz.questions[_quiz.i] || {};
+  _quiz.answered = false;
+  _clear(panelBody);
+  const count = document.createElement('div');
+  count.className = 'panel-count';
+  count.textContent = _quiz.topic.toUpperCase() + '  ·  ' +
+    (_quiz.i + 1) + ' / ' + _quiz.questions.length;
+  const question = document.createElement('div');
+  question.className = 'panel-q'; question.textContent = q.question || '';
+  panelBody.append(count, question);
+
+  const opts = Array.isArray(q.options) ? q.options : [];
+  if (opts.length) {
+    for (const text of opts) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'panel-opt';
+      b.textContent = String(text);
+      b.onclick = () => _quizSubmit(String(text));
+      panelBody.appendChild(b);
+    }
+  } else {
+    const row = document.createElement('div');
+    row.className = 'panel-typed';
+    const field = document.createElement('input');
+    field.type = 'text'; field.placeholder = 'your answer';
+    field.setAttribute('aria-label', 'Your answer');
+    const send = document.createElement('button');
+    send.type = 'button'; send.textContent = 'ANSWER';
+    send.onclick = () => _quizSubmit(field.value);
+    field.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); _quizSubmit(field.value); }
+    });
+    row.append(field, send);
+    panelBody.appendChild(row);
+    field.focus({ preventScroll: true });
+  }
+}
+
+function _quizSubmit(givenRaw) {
+  if (!_quiz || _quiz.answered) return;
+  _quiz.answered = true;
+  const q = _quiz.questions[_quiz.i] || {};
+  const given = String(givenRaw == null ? '' : givenRaw).trim();
+  const norm = s => String(s == null ? '' : s).trim().toLowerCase();
+  const opts = Array.isArray(q.options) ? q.options : [];
+  // Multiple choice can be marked here. Typed answers are sent to the
+  // assistant for judgement — a phone-side string compare would be wrong.
+  const verdict = opts.length ? norm(given) === norm(q.answer) : null;
+  _quiz.results.push({
+    question: String(q.question || ''), type: String(q.type || ''),
+    given: given, answer: String(q.answer || ''), correct: verdict,
+  });
+  for (const el of panelBody.querySelectorAll('.panel-opt, .panel-typed input, .panel-typed button')) {
+    el.disabled = true;
+  }
+  const note = document.createElement('div');
+  note.className = 'panel-note';
+  note.style.whiteSpace = 'pre-wrap';
+  note.textContent = verdict === true ? '✓ correct'
+    : verdict === false ? '✕ expected: ' + (q.answer || '')
+    : '… noted — S.A.N.T.O will judge this one';
+  if (q.note) note.textContent += '\n' + q.note;
+  panelBody.appendChild(note);
+
+  const next = document.createElement('button');
+  next.type = 'button'; next.className = 'panel-opt';
+  next.textContent = _quiz.i >= _quiz.questions.length - 1 ? 'FINISH  →' : 'NEXT  →';
+  next.onclick = _quizNext;
+  panelBody.appendChild(next);
+}
+
+function _quizNext() {
+  if (!_quiz) return;
+  if (_quiz.i >= _quiz.questions.length - 1) _quizFinish();
+  else { _quiz.i += 1; _quizRender(); }
+}
+
+function _quizFinish() {
+  if (!_quiz) return;
+  const topic = _quiz.topic, results = _quiz.results;
+  const right = results.filter(r => r.correct === true).length;
+  const unsure = results.filter(r => r.correct === null).length;
+  const lines = ['[QUIZ_DONE] topic=' + topic + ' | auto-marked ' +
+    right + '/' + results.length + ' correct' +
+    (unsure ? ', ' + unsure + ' still need your marking' : '')];
+  results.forEach((r, i) => {
+    const state = r.correct === true ? 'correct'
+      : r.correct === false ? 'wrong' : 'NEEDS MARKING';
+    lines.push((i + 1) + '. [' + r.type + '] ' + r.question +
+      ' | they answered: ' + (r.given || '(blank)') +
+      ' | expected: ' + r.answer + ' | ' + state);
+  });
+  lines.push('Mark every NEEDS MARKING answer yourself, then tell them how they ' +
+    'did in their own language — score, what they got wrong and why.');
+  const msg = lines.join('\n');
+  closePanel();
+  const card = append('user', 'Quiz results');
+  _sendCommand(msg, card);   // same channel a desktop quiz result uses
 }
 
 // ── Unified socket: tickets, reconnect, heartbeat, protocol events ──────────
@@ -663,6 +865,10 @@ async function connect() {
       case 'confirm_clear':
         if (!m.key || m.key === _confirmKey) _dismissConfirm();
         break;
+      case 'content':        _renderContent({ ...m, kind: 'content' }); break;
+      case 'review':         _renderReview({ ...m, kind: 'review' }); break;
+      case 'quiz':           _renderQuiz({ ...m, kind: 'quiz' }); break;
+      case 'quiz_clear':     closePanel(); break;
       case 'error':          sys(m.error || 'Remote error.'); break;
       default: break; // unknown future types are ignored, never fatal
     }
@@ -990,6 +1196,7 @@ async function _sendCommand(text, card) {
   }
   _sending = true;
   if (sendBtn) sendBtn.disabled = true;
+  if (avatar && avatar.setState) avatar.setState('thinking');
   _markCommand(card, 'pending');
   try {
     const enc = await _encrypt(text);
@@ -1017,6 +1224,7 @@ async function _sendCommand(text, card) {
   } finally {
     _sending = false;
     if (sendBtn) sendBtn.disabled = false;
+    if (avatar && avatar.setState) avatar.setState(_remoteState);
   }
 }
 

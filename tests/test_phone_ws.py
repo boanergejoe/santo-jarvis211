@@ -211,6 +211,14 @@ assert parse_inbound({"type": "command", "text": "open notepad"}).text == "open 
 assert parse_inbound({"v": 1, "type": "confirm_response",
                       "key": "k1", "accepted": True}).accepted is True
 assert parse_outbound(envelope("confirm_request", key="k1", title="Shutdown?")) is not None
+# Rich assistant panels now travel over the same versioned envelope.
+assert parse_outbound(envelope("content", title="Notes", text="hello")) is not None
+assert parse_outbound(envelope("review", title="Doc", summary="ok",
+                               findings=[{"severity": "note", "detail": "one"}])) is not None
+assert parse_outbound(envelope("quiz", topic="Maths",
+                               questions=[{"question": "2+2?", "options": ["4"],
+                                           "answer": "4"}])) is not None
+assert parse_outbound(envelope("quiz_clear")) is not None
 assert parse_inbound({"type": "unknown_future_type"}) is None
 print("protocol schema OK")
 
