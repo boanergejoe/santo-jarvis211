@@ -85,13 +85,22 @@ def source_checks():
           "reading Wi-Fi state stays read-only and needs no approval")
     check("needsConfirmation(name, args)" in bridge,
           "the native gate sees tool arguments before deciding to ask")
+    keystore = (KOTLIN / "standalone" / "SecureKeyStore.kt").read_text(encoding="utf-8")
+    check("listModels" in client and "fun validate(model: String): Validation" in client,
+          "key validation is live and chooses a model the key can actually use")
+    check("repository.saveKey(key)" in bridge and "repository.selectModel(validation.model)" in bridge,
+          "a verified key is saved natively before the UI round trip")
+    check("lastError" in keystore and "repository.keyError()" in bridge,
+          "Keystore failures are reported instead of silently swallowed")
+    check("No reply from the key check" in js,
+          "a missing native result cannot leave the panel stuck on CHECKING KEY")
 
 
 FAKE_BRIDGE = r"""
 (() => {
   window.__calls = [];
   const rec = (name, ...args) => window.__calls.push([name, ...args]);
-  const models = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"];
+  const models = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
   let hasKey = false;
   let history = [];
   const perms = {
@@ -110,7 +119,8 @@ FAKE_BRIDGE = r"""
       rec("checkKey", value);
       const valid = String(value || "").indexOf("VALID_KEY") === 0;
       setTimeout(() => window.__santoNativeResult(id, JSON.stringify({
-        ok: valid, valid: valid, error: valid ? "" : "Gemini rejected this API key."
+        ok: valid, valid: valid, hasKey: valid, model: "gemini-2.5-flash",
+        error: valid ? "" : "Gemini rejected this API key."
       })), 15);
     },
     setKey: value => {
@@ -220,6 +230,8 @@ def browser_check():
                   "a good key is validated live before it is saved")
             check(page.evaluate("window.__calls.some(c => c[0] === 'setKey')"),
                   "verified key is sent to native storage only")
+            check(page.locator("#model").input_value() == "gemini-2.5-flash",
+                  "the model chosen by live validation is used for the first command")
             check(TEST_KEY not in page.content(),
                   "the API key is never rendered into the DOM")
 

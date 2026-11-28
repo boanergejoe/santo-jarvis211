@@ -64,7 +64,9 @@ class SantoBridge(
     @JavascriptInterface
     fun setKey(value: String): String {
         val saved = repository.saveKey(value)
-        return json(saved, if (saved) "Key saved on this device." else "That key could not be saved.")
+        val message = if (saved) "Key saved on this device."
+        else "That key could not be saved. ${repository.keyError()}".trim()
+        return json(saved, message)
             .put("hasKey", repository.hasKey())
             .toString()
     }
@@ -83,12 +85,23 @@ class SantoBridge(
         }
         modelThread.execute {
             try {
-                GeminiClient(key).validate(repository.model())
-                result(id, json(true).put("valid", true))
-            } catch (e: Exception) {
+                val validation = GeminiClient(key).validate(repository.model())
+                // Persist natively too: the JS round trip must never be the only
+                // thing between a verified key and a phone that can use it.
+                val saved = repository.saveKey(key)
+                if (saved) repository.selectModel(validation.model)
+                val payload = if (saved) {
+                    json(true).put("valid", true).put("hasKey", true)
+                        .put("model", validation.model)
+                } else {
+                    json(false, "That key could not be saved. ${repository.keyError()}".trim())
+                        .put("valid", false).put("hasKey", false)
+                }
+                result(id, payload)
+            } catch (e: Throwable) {
                 val message = (e.message ?: "That key could not be verified.")
                     .replace(key, "[redacted]").take(200)
-                result(id, json(false, message).put("valid", false))
+                result(id, json(false, message).put("valid", false).put("hasKey", false))
             }
         }
     }
@@ -272,12 +285,25 @@ class SantoBridge(
     private fun result(requestId: String, payload: JSONObject) {
         val js = "window.__santoNativeResult && window.__santoNativeResult(" +
             JSONObject.quote(requestId) + ", " + JSONObject.quote(payload.toString()) + ");"
-        web.post { web.evaluateJavascript(js, null) }
+        eval(js)
     }
 
     private fun fire(global: String, payload: JSONObject) {
         val js = "window.$global && window.$global(" + JSONObject.quote(payload.toString()) + ");"
-        web.post { web.evaluateJavascript(js, null) }
+        eval(js)
+    }
+
+    /** Always deliver on the WebView thread, with one fallback if it is busy. */
+    private fun eval(js: String) {
+        web.post {
+            try {
+                web.evaluateJavascript(js, null)
+            } catch (_: Exception) {
+                activity.runOnUiThread {
+                    try { web.evaluateJavascript(js, null) } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     private fun okJson(): JSONObject = json(true)

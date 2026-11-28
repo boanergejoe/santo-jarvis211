@@ -18,6 +18,9 @@ import java.nio.charset.StandardCharsets
 class GeminiClient(private val apiKey: String) {
     private data class Parsed(val parts: JSONArray, val text: String)
 
+    /** The model the key can actually use, returned by the live check. */
+    data class Validation(val model: String)
+
     fun generate(
         prompt: String,
         history: List<ChatMessage>,
@@ -25,10 +28,8 @@ class GeminiClient(private val apiKey: String) {
         tools: JSONArray? = null,
         executor: ToolExecutor? = null
     ): ModelReply {
-        val chosen = if (model in MODELS) model else MODELS.first()
-        val ladder = (listOf(chosen) + MODELS.filter { it != chosen }).distinct().take(3)
         var lastFailure: ModelFailure? = null
-        for (candidate in ladder) {
+        for (candidate in ladder(model)) {
             try {
                 return generateWithTools(prompt, history, candidate, tools, executor)
             } catch (e: ModelFailure) {
@@ -39,22 +40,77 @@ class GeminiClient(private val apiKey: String) {
         throw lastFailure ?: ModelFailure("Gemini could not answer that request.")
     }
 
-    /** A tiny live request made the moment a key is entered. */
-    fun validate(model: String) {
-        val chosen = if (model in MODELS) model else MODELS.first()
+    /**
+     * A tiny live request made the moment a key is entered. Asking the API which
+     * models this key can reach is both cheaper and more reliable than guessing
+     * three model names: a valid key whose first rung is retired or rate-limited
+     * must not be rejected. A generation probe is kept as a fallback for API
+     * versions that do not expose the models list.
+     */
+    fun validate(model: String): Validation {
+        val ordered = ladder(model)
+        try {
+            val available = listModels()
+            val usable = ordered.firstOrNull { it in available }
+                ?: throw ModelFailure("This key cannot use any supported Gemini model.",
+                    retryable = false)
+            return Validation(usable)
+        } catch (e: ModelFailure) {
+            if (!e.retryable) throw e
+            // The models list is unavailable; prove the key with a real turn.
+        }
+
         val contents = buildContents("Reply with OK.", emptyList())
         var lastFailure: ModelFailure? = null
-        for (candidate in (listOf(chosen) + MODELS.filter { it != chosen }).distinct().take(3)) {
+        for (candidate in ordered) {
             try {
                 generateOnce(contents, candidate, null,
                     connectMs = CHECK_CONNECT_MS, readMs = CHECK_READ_MS)
-                return
+                return Validation(candidate)
             } catch (e: ModelFailure) {
                 lastFailure = e
                 if (!e.retryable) throw e
             }
         }
         throw lastFailure ?: ModelFailure("Gemini could not verify that key.")
+    }
+
+    private fun ladder(model: String): List<String> {
+        val chosen = if (model in MODELS) model else MODELS.first()
+        // Enough rungs to get past retired and rate-limited models without
+        // turning one answer into a multi-minute tour of the whole list.
+        return (listOf(chosen) + MODELS.filter { it != chosen }).distinct().take(6)
+    }
+
+    /** Live model list for this key. Names arrive as "models/<name>". */
+    private fun listModels(): Set<String> {
+        val connection = URL(ENDPOINT).openConnection() as HttpURLConnection
+        return try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = CHECK_CONNECT_MS
+            connection.readTimeout = CHECK_READ_MS
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("x-goog-api-key", apiKey)
+            val code = connection.responseCode
+            val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw httpFailure(code, raw)
+            val root = try {
+                JSONObject(raw)
+            } catch (_: JSONException) {
+                throw ModelFailure("Gemini returned an unreadable model list.", retryable = true)
+            }
+            val names = HashSet<String>()
+            val array = root.optJSONArray("models") ?: JSONArray()
+            for (i in 0 until array.length()) {
+                val name = array.optJSONObject(i)?.optString("name").orEmpty()
+                    .removePrefix("models/")
+                if (name.isNotBlank()) names.add(name)
+            }
+            names
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun generateWithTools(
@@ -268,12 +324,18 @@ Never describe a tool call as something you did unless its result says it worked
         private const val MAX_TOOL_ROUNDS = 4
 
         // The configured model is tried first; alternates absorb 404/429/503.
+        // Kept in step with core.gemini's measured text ladder so a key that
+        // cannot reach the first rung still finds one that answers.
         val MODELS = listOf(
             "gemini-3.5-flash-lite",
             "gemini-flash-lite-latest",
             "gemini-3.1-flash-lite",
             "gemini-3.5-flash",
+            "gemini-3.6-flash",
             "gemini-3.8-flash",
+            "gemini-flash-latest",
+            "gemini-3.7-flash",
+            "gemini-3-flash-preview",
             "gemini-2.5-flash-lite",
             "gemini-2.5-flash"
         )

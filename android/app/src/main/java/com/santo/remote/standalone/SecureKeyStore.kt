@@ -24,6 +24,10 @@ import javax.crypto.spec.SecretKeySpec
  */
 class SecureKeyStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private var lastError: String = ""
+
+    /** Why the last save failed, in words the user can act on. */
+    fun lastError(): String = lastError
 
     fun hasSecret(): Boolean = !loadSecret().isNullOrBlank()
 
@@ -31,8 +35,10 @@ class SecureKeyStore(context: Context) {
         val secret = value.trim()
         if (secret.isEmpty()) {
             clearSecret()
+            lastError = "No key was entered."
             return false
         }
+        lastError = ""
         return try {
             val entry = rsaEntry()
             val aesKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -58,6 +64,8 @@ class SecureKeyStore(context: Context) {
             }
         } catch (e: Exception) {
             clearSecret()
+            lastError = "Android Keystore refused to store the key: " +
+                (e.message ?: e.javaClass.simpleName)
             false
         }
     }

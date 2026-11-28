@@ -16,6 +16,8 @@ class StandaloneRepository(context: Context) {
 
     fun loadKey(): String? = secure.loadSecret()
 
+    fun keyError(): String = secure.lastError()
+
     fun clearKey() = secure.clearSecret()
 
     fun model(): String {

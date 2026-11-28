@@ -36,7 +36,7 @@ cannot be installed; the Python-side checks still run.
 |---|---|---|
 | `python tests/run_all.py` | Windows, project `.venv` | `ALL_OK` |
 | `python tests/test_pwa_browser.py` | Headless Chromium, fake microphone | `ALL_OK`; `320×640` Send on screen at `bottom=630`, plus an explicit stale `--app-h` guard |
-| `python tests/test_standalone_ui.py` | Headless Chromium, fake `SantoBridge`, no desktop or key | `ALL_OK`; no-key BYOK prompt, rejected key stays unready, verified key closes Settings, key never in DOM, chat/local history, permission rows, Allow/Deny callbacks including Wi-Fi, tool results, no duplicated reply, bundled avatar, review/quiz panels, remote mode still reachable, no page errors |
+| `python tests/test_standalone_ui.py` | Headless Chromium, fake `SantoBridge`, no desktop or key | `ALL_OK`; no-key BYOK prompt, rejected key stays unready, verified key closes Settings, key never in DOM, live model choice, native save before UI round trip, stuck-key timeout guard, chat/local history, permission rows, Allow/Deny callbacks including Wi-Fi, tool results, no duplicated reply, bundled avatar, review/quiz panels, remote mode still reachable, no page errors |
 | `gradlew assembleDebug` after the phone-tool change | Windows, JDK 17 + Android SDK 34 | `BUILD SUCCESSFUL`; native phone-tool layer compiled and APK packaged with `assets/standalone/...` |
 | Phone avatar + assistant panels | Same Chromium run | `ALL_OK`; head paints at 320–1440px, follows sleep state, panel/quiz events render and quiz answers return as commands |
 | `python tests/android_device_check.py --adb … --serial emulator-5554` | Android emulator, `sdk_gphone64_x86_64` | `ALL_OK` — permissions, keyboard, audio, HOME-backgrounding, socket drop/reconnect and screen off/on |

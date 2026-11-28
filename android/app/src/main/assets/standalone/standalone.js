@@ -450,7 +450,16 @@
       var id = 'k' + (++seq);
       state.checkingKey = true;
       setStatus('CHECKING KEY', 'on');
+      // A native check must never leave the panel stuck on CHECKING KEY.
+      var checkTimer = setTimeout(function () {
+        if (!pending[id]) return;
+        delete pending[id];
+        state.checkingKey = false;
+        setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
+        toast('No reply from the key check. Check the internet connection and try again.', true);
+      }, 45000);
       pending[id] = function (result) {
+        clearTimeout(checkTimer);
         state.checkingKey = false;
         $('key').value = '';
         if (!result || !result.ok) {
@@ -458,11 +467,18 @@
           setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
           return;
         }
+        if (result.model) { state.model = result.model; $('model').value = result.model; }
         var saved = call('setKey', value);
-        state.hasKey = !!saved.hasKey;
+        state.hasKey = !!(result.hasKey || saved.hasKey);
+        if (!state.hasKey) {
+          toast((saved && saved.error) || 'That key could not be stored on this phone.', true);
+          setStatus('ADD KEY', 'warn');
+          avatarState('sleeping');
+          return;
+        }
         openSettings(false);
-        setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
-        avatarState(state.hasKey ? 'active' : 'sleeping');
+        setStatus('LOCAL', 'on');
+        avatarState('active');
         toast('Key verified. S.A.N.T.O is ready on this phone.');
       };
       try {
