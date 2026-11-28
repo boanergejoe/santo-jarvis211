@@ -14,4 +14,5 @@
     <string name="certificate_rejected">Certificate rejected. The desktop must present a valid HTTPS certificate.</string>
     <string name="download_saved">Download saved</string>
     <string name="download_failed">Download could not be saved</string>
+    <string name="download_too_large">Download is too large for the Android bridge (20 MB limit)</string>
 </resources>

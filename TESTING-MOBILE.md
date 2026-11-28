@@ -1,15 +1,19 @@
 # Mobile / dashboard verification
 
 Automated checks live in this repo under [`tests/`](tests/) — they are not in a
-temporary folder. Run all of them with the project interpreter:
+temporary folder. Run the Python/PWA suite with the project interpreter:
 
 ```bash
 python tests/run_all.py
 ```
 
+The two adb harnesses are opt-in (`--device` / `--wrapper`) because they need a
+connected Android device; see the device sections below.
+
 That script installs nothing. It runs `py_compile`, `node --check`, the PWA
 route smoke test, the versioned protocol/ticket/revocation test, paired-device
-persistence, and the real Chromium browser suite. First-time browser setup:
+persistence, the HTTPS QR/manual-URL test, and the real Chromium browser suite.
+First-time browser setup:
 
 ```bash
 pip install -r requirements.txt
@@ -27,8 +31,8 @@ cannot be installed; the Python-side checks still run.
 | `python tests/test_pwa_browser.py` | Headless Chromium, fake microphone | `ALL_OK`; `320×640` Send on screen at `bottom=630`, plus an explicit stale `--app-h` guard |
 | `python tests/android_device_check.py --adb … --serial emulator-5554` | Android emulator, `sdk_gphone64_x86_64` | `ALL_OK` — permissions, keyboard, audio, HOME-backgrounding, socket drop/reconnect and screen off/on |
 | Android Media Session metadata | Same emulator | `INFO absent` — Chrome may not publish it without a real audio track; the app's own audio state is still checked |
-| Android WebView APK wrapper (debug) | Emulator `sdk_gphone64_x86_64`, `adb reverse` | `ALL_OK` — install, setup, QR entry, pairing, socket, WebView mic request + Android grant, authenticated blob download; audio-source start `INFO absent` (emulator has no usable mic) |
-| Android WebView APK wrapper (signed release) | Emulator `sdk_gphone64_x86_64`, trusted HTTPS tunnel | `ALL_OK` — signed APK installs, accepts only the HTTPS origin, pairs, opens the socket, requests/grants the mic and saves the authenticated download; audio-source start `INFO absent` on the emulator |
+| Android WebView APK wrapper (debug) | Emulator `sdk_gphone64_x86_64`, `adb reverse` | `ALL_OK` — install, setup, QR button presence, exact manual URL entry, pairing, socket, WebView mic request + Android grant, authenticated blob download; audio-source start `INFO absent` (emulator has no usable mic) |
+| Android WebView APK wrapper (signed release) | Emulator `sdk_gphone64_x86_64`, trusted HTTPS tunnel | `ALL_OK` — signed JKS APK installs, accepts only the HTTPS origin, pairs, opens the socket, requests/grants the mic and saves the authenticated download; audio-source start `INFO absent` (emulator has no usable mic) |
 | Physical Android device | Not connected | Pending |
 | Physical iPhone / iPad | Not available | Pending |
 
@@ -84,10 +88,12 @@ $env:ANDROID_HOME = $sdk
 ### Android WebView APK wrapper automation
 
 `tests/android_wrapper_check.py` installs the APK and drives the native WebView
-instead of Chrome. It checks APK installation, the setup screen and QR entry,
-pairing, the `/ws/phone` socket, the WebView audio permission request plus the
-Android runtime grant, and an authenticated blob download saved by the Kotlin
-bridge into `Download/Santo/`.
+instead of Chrome. It checks APK installation, the setup screen, QR **button
+presence**, exact manual URL entry, pairing, the `/ws/phone` socket, the WebView
+audio permission request plus the Android runtime grant, and an authenticated
+blob download saved by the Kotlin bridge into `Download/Santo/`. It does not
+drive the camera scanner or execute `UrlRules.scannedTarget`; QR scanning still
+needs a physical-device check.
 
 ```bash
 # Debug APK: loopback origin through adb reverse
@@ -103,10 +109,20 @@ python tests/android_wrapper_check.py \
 ```
 
 The tunnel must forward to the local `--port` (the harness starts its dashboard
-on that port). Add `--require-audio` on physical hardware: without it, an
+on that port). For the desktop QR to advertise that origin, set
+`dashboard_public_url` in `config/api_keys.json` before opening **Remote
+Control**; the default LAN `http://` QR is rejected by a release APK. Add
+`--require-audio` on physical hardware: without it, an
 emulator whose audio source cannot start is reported as `INFO` while the
 permission request and grant are still verified in logcat. Screenshots, the UI
 dump and logcat land in `tests/_android_artifacts/`.
+
+Quick-tunnel hostnames are not stable: a reconnect can give the same tunnel a
+different `*.trycloudflare.com` name mid-run. The APK's origin lock correctly
+refuses the new host, so pairing would fail. The harness detects that from its
+own `page finished` logs and exits with `HOST_DRIFT` (code 4) plus the current
+URL to use; restart the tunnel and rerun. Use a stable reverse proxy for
+repeatable results, and run only one tunnel process at a time.
 
 ## What the automated suite covers
 

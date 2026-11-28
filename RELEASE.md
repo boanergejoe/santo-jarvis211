@@ -1,6 +1,6 @@
 # Release decisions
 
-`v1.0.0` was the source-only release. The Android remote APK is added in
+`v1.0.0` was the source-only release. The Android remote APK is planned for
 `v1.1.0`, built from a tag only after the six-job CI matrix passes. There is no
 Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
@@ -11,17 +11,29 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
   `Prepare Android signing keystore` because `SANTO_KEYSTORE_BASE64` was not
   configured; the APK is not downloadable until a Release run succeeds.
 - The Android project has been compiled locally with JDK 17 and Android SDK 34.
-  `assembleDebug` and a signed `assembleRelease` both succeeded; the signed APK
-  was checked with `apksigner verify --print-certs` (signed with a local **QA**
-  keystore, not the release identity) and `aapt dump badging`
-  (`versionCode='10100'`, `versionName='1.1.0'`).
-- `tests/android_wrapper_check.py` returned `ALL_OK` twice on emulator
-  `emulator-5554`: the debug APK over `adb reverse`, and the signed release APK
-  over a trusted HTTPS tunnel. Both cover install, setup and QR entry, pairing,
-  the `/ws/phone` socket, the WebView audio permission request plus the Android
-  runtime grant, and an authenticated blob download. The emulator has no usable
-  audio source, so capture start is reported as `INFO absent`; the permission
-  path itself is verified in logcat.
+  `assembleDebug` and `assembleRelease` both succeeded. The signed APK was built
+  with the one-time JKS keystore created by
+  `android/tools/release-toolchain.ps1`, and verified with
+  `apksigner verify --print-certs` (certificate
+  `CN=S.A.N.T.O Remote, OU=Release, O=Santo, C=US`, SHA-256 digest
+  `707180631a6dcdcab3c2db5f7af270348e0e2af2968e7977c01bd7ad62fc16f4`) and
+  `aapt dump badging` (`versionCode='10100'`, `versionName='1.1.0'`). The
+  keystore and its four secret values live outside the repository; they are not
+  committed. **They still must be added as GitHub Actions secrets before a
+  Release can sign an APK.**
+- `tests/android_wrapper_check.py` reached `ALL_OK` on emulator `emulator-5554`
+  with the debug APK over `adb reverse`. It covers install, setup, exact manual
+  URL entry, pairing, the `/ws/phone` socket, the WebView audio permission
+  request plus the Android runtime grant, and an authenticated blob download.
+  It checks that the QR **button exists**; it does not drive the camera scanner.
+  The emulator has no usable audio source, so capture start is reported as
+  `INFO absent`; the permission path itself is verified in logcat.
+- `tests/android_wrapper_check.py` also returned `ALL_OK` with the signed
+  release APK over a trusted HTTPS tunnel, covering the same install, pairing,
+  socket, microphone-permission and authenticated-download checks. A quick
+  tunnel that rotates its hostname mid-run is detected as `HOST_DRIFT` and must
+  be rerun with the tunnel's current URL. Details are in
+  [`TESTING-MOBILE.md`](TESTING-MOBILE.md).
 - Physical Android and physical iPhone/iPad Safari checks are still pending. An
   emulator is not physical-device sign-off.
 - CI now also compiles `android/` with `assembleDebug` on every push and PR, and
@@ -40,8 +52,8 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 ## What a release contains
 
 - `v1.0.0`: source zip, source tar.gz and `SHA256SUMS.txt`.
-- `v1.1.0` and later: the same source archives plus `santo-remote-vX.Y.Z.apk`
-  and its SHA-256 entry in `SHA256SUMS.txt`.
+- `v1.1.0` and later, once a Release run succeeds: the same source archives plus
+  `santo-remote-vX.Y.Z.apk` and its SHA-256 entry in `SHA256SUMS.txt`.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate
   non-goals; `python setup.py` is the supported install path, and
   `python setup.py --check` is the fast integrity check used by CI.
@@ -58,7 +70,10 @@ standalone assistant and not a fully native reimplementation. It packages the
 remote UI so Android users have a direct GitHub download, but S.A.N.T.O must
 still be running on a computer and reachable over HTTPS.
 
-- Setup accepts an HTTPS dashboard address or scans the desktop QR code.
+- Setup accepts an HTTPS dashboard address, or scans the desktop QR code when
+  that QR advertises an HTTPS origin. The desktop defaults to a plain LAN `http://`
+  QR, which the APK rejects; set `dashboard_public_url` in `config/api_keys.json`
+  to a trusted HTTPS tunnel/proxy origin before opening **Remote Control**.
   Camera permission is requested only when the scan button is used.
 - Navigation is locked to the selected dashboard origin. JavaScript and DOM
   storage are enabled; mixed content and TLS certificate errors are rejected.
@@ -85,15 +100,20 @@ it prevents future updates signed with the same identity.
 
 ### Create the signing key (one time)
 
-`keytool` ships with JDK 17. Run this on a machine you control:
+The repository helper finds a JDK even when `keytool` is not on `PATH`, forces
+the JKS keystore type (so the store and key passwords are both honoured), and
+writes the four secret values to a file outside the repository:
 
-```bash
-keytool -genkeypair -v -keystore santo-release.jks -alias santo \
-  -keyalg RSA -keysize 2048 -validity 10000
+```powershell
+.\android\tools\release-toolchain.ps1 -CreateKeystore `
+    -KeystoreDir "$env:USERPROFILE\.santo-release"
 ```
 
-Back up `santo-release.jks` securely, keep it out of the repository, and use the
-same key for every later release. Encode it for the Actions secret in PowerShell:
+If the JDK or SDK lives in a non-standard place, pass `-JavaHome` and
+`-AndroidHome` as well. Back up the keystore and both passwords securely, keep
+them out of the repository, and use the same key for every later release. The
+helper writes `github-secrets.txt` beside the keystore; copy those four values
+into the Actions secrets. To encode an existing keystore by hand:
 
 ```powershell
 [Convert]::ToBase64String([IO.File]::ReadAllBytes(".\santo-release.jks")) | Set-Clipboard
@@ -104,10 +124,20 @@ repository secret** and add the four names above. Use the passwords and alias
 from the `keytool` run. Never paste a keystore or password into an issue, a
 commit, or release notes.
 
-After the secrets exist, re-run the existing tag — no new tag is needed:
-**Actions → Release → Run workflow → `main`, tag `v1.1.0`**. Then confirm the
-release contains `santo-remote-v1.1.0.apk`, the source archives and a
-`SHA256SUMS.txt` covering all three, and check the APK hash before sharing it:
+After the secrets exist, move the existing tag to the final commit and push the
+branch first — no new tag name is needed:
+
+```bash
+git push origin main
+git tag -f v1.1.0 <final-commit>
+git push origin refs/tags/v1.1.0 --force
+```
+
+The workflow requires the tag commit to equal the commit whose CI matrix ran, so
+a dispatch from stale `main` is rejected. Then run
+**Actions → Release → Run workflow → `main`, tag `v1.1.0`**. Confirm the release
+contains `santo-remote-v1.1.0.apk`, the source archives and a `SHA256SUMS.txt`
+covering all three, and check the APK hash before sharing it:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
@@ -127,9 +157,10 @@ Third-party components keep their own notices, listed in [`readme.md`](readme.md
   3.14) must pass `tests/run_all.py`, including the real Chromium PWA suite, and
   the `Android wrapper / assembleDebug` job must compile the Kotlin sources.
 - The wrapper is checked separately with `tests/android_wrapper_check.py`: APK
-  installation, setup screen, pairing, WebSocket connection, WebView microphone
-  permission and authenticated download. An emulator is not physical-device
-  sign-off.
+  installation, setup screen, exact manual URL entry, pairing, WebSocket
+  connection, WebView microphone permission and authenticated download. The QR
+  scanner button is only checked for presence, not driven through the camera.
+  An emulator is not physical-device sign-off.
 - Physical Android and physical iPhone/iPad Safari checks remain pending until
   they are run on real hardware. Release notes must keep that limit visible.
 - Review [`SECURITY.md`](SECURITY.md) and [`PRIVACY.md`](PRIVACY.md) before

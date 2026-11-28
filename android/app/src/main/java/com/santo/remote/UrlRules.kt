@@ -40,18 +40,23 @@ object UrlRules {
     fun scannedTarget(contents: String): Pair<String, String> {
         val value = contents.trim()
         val origin = normalize(value)
+        // A QR code without a scheme must still produce a loadable URL.
+        // Rebuilding it from the validated origin avoids handing WebView a
+        // bare "host/auto-login?key=…" string, which it treats as a search.
         val uri = Uri.parse(if (value.contains("://")) value else "https://$value")
         val path = uri.path ?: ""
-        return if (path.startsWith("/auto-login")) {
-            origin to value
-        } else {
-            origin to "$origin/login"
-        }
+        if (!path.startsWith("/auto-login")) return origin to "$origin/login"
+        val query = uri.query?.let { "?$it" } ?: ""
+        val fragment = uri.fragment?.let { "#$it" } ?: ""
+        return origin to "$origin$path$query$fragment"
     }
 
     fun sameOrigin(url: String, origin: String): Boolean {
         val u = Uri.parse(url)
         val o = Uri.parse(origin)
+        // "https://attacker@trusted" parses with a trusted host but is not a
+        // URL the dashboard ever produced. Refuse userinfo in either side.
+        if (u.userInfo != null || o.userInfo != null) return false
         val us = (u.scheme ?: "").lowercase()
         val os = (o.scheme ?: "").lowercase()
         val uh = u.host ?: return false

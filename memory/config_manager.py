@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse, urlunparse
 
 def get_base_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -142,6 +143,25 @@ def get_assistant_name() -> str:
 def get_user_name() -> str:
     """Return the configured user name for addressing."""
     return load_api_keys().get("user_name", "")
+
+
+def get_dashboard_public_url() -> str:
+    """The HTTPS origin advertised in the desktop QR code and manual URL.
+
+    A tunnel or reverse proxy has a real certificate, so its origin is safe for
+    the APK. Only an origin is returned: paths, queries, credentials and plain
+    HTTP are ignored because they must never be encoded into a QR target.
+    """
+    value = str(load_api_keys().get("dashboard_public_url", "")).strip().rstrip("/")
+    if not value.startswith("https://"):
+        return ""
+    try:
+        parsed = urlparse(value)
+    except Exception:
+        return ""
+    if not parsed.netloc or parsed.username or parsed.password:
+        return ""
+    return urlunparse(("https", parsed.netloc, "", "", "", ""))
 
 
 @_locked

@@ -10,16 +10,20 @@ it with **Add to Home Screen** / **Install app**, after which it opens full-scre
 like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
-`v1.0.0` was source-only: a zip and tar.gz with checksums. From `v1.1.0`,
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases) also
-provide a signed Android APK. Windows, macOS and Linux installers are still not
-built; `python setup.py` is the supported desktop install path.
+`v1.0.0` was source-only: a zip and tar.gz with checksums. `v1.1.0` is intended
+to add a signed Android APK, but the APK is **not downloadable yet**: the Release
+workflow still needs its four signing secrets and a successful run. Windows,
+macOS and Linux installers are not built; `python setup.py` is the supported
+desktop install path.
 
 The APK is a **remote client**, not a standalone assistant. S.A.N.T.O must be
 running on your computer and reachable over HTTPS. Install the APK, type the
 desktop's HTTPS address (or scan the QR code from **Remote Control**), and pair
-with the key the desktop shows. The PWA remains available from the same address
-for iPhone/iPad and desktop browsers. No AAB is published for Google Play.
+with the key the desktop shows. The desktop's default QR contains a plain LAN
+`http://` address, which the APK rejects; for QR pairing, set
+`dashboard_public_url` to a trusted HTTPS tunnel or proxy origin before opening
+**Remote Control** (see §3). The PWA remains available from the same address for
+iPhone/iPad and desktop browsers. No AAB is published for Google Play.
 
 The source is at **https://github.com/boanergejoe/santo-jarvis211.git**:
 
@@ -53,7 +57,7 @@ app, which also cuts its live socket and any pending connection tickets.
 
 | Device | Steps |
 |---|---|
-| **Android APK** | Download `santo-remote-vX.Y.Z.apk` from GitHub Releases, allow installation of unknown apps for your browser/file manager, install, then enter the desktop HTTPS address or scan its QR code. |
+| **Android APK** | Download `santo-remote-vX.Y.Z.apk` from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/latest), allow installation of unknown apps for your browser/file manager, install, then enter the desktop HTTPS address or scan its QR code. Verify the file against `SHA256SUMS.txt` on the release page before opening it. |
 | **Android (Chrome)** | Open the address → menu `⋮` → **Install app** / **Add to Home screen**. |
 | **iPhone / iPad (Safari)** | Open the address → **Share** → **Add to Home Screen**. Chrome/Firefox on iOS cannot install PWAs; use Safari once. |
 | **Windows / macOS / Linux (Chrome or Edge)** | Open the address → click the install icon in the address bar, or menu → **Save and share** → **Install page as app**. |
@@ -87,10 +91,23 @@ So there are two ways to use the remote:
   the app from there, and keep the tunnel running while you want remote access.
   A reverse proxy on your own domain, or Tailscale with HTTPS, works the same way.
 
+For **QR pairing from the APK**, put the tunnel origin in
+`config/api_keys.json` before you open **Remote Control**:
+
+```json
+{
+  "dashboard_public_url": "https://your-tunnel.example"
+}
+```
+
+Only the HTTPS origin is used; paths, queries and credentials are ignored. The
+desktop then puts that origin in both the QR code and the manual address.
+
 S.A.N.T.O also has a built-in self-signed HTTPS mode
-(`"dashboard_https": true` in the settings). It is enough for local testing once
-you accept the certificate on the device, but a real certificate is what makes
-installation reliable across every phone and browser.
+(`"dashboard_https": true`). That can work for **browser/PWA** testing once the
+certificate is accepted on the device, but the APK rejects every TLS error —
+it has no certificate-accept path. Use a trusted certificate (a quick tunnel or
+your own reverse proxy) for APK pairing, not self-signed HTTPS.
 
 > The desktop app still does the work. The PWA is the remote control: voice input
 > and text go to the computer, and the computer's tools, files and desktop actions
@@ -190,7 +207,9 @@ confirmations, uploads, service worker, mic denial, mic survival across a
 socket drop and a hidden tab, explicit stop, the encryption notice, and socket
 ticket security. `test_phone_ws.py` covers the versioned protocol, tickets and
 revocation; `test_device_persistence.py` covers restart/renewal;
-`test_shell_routes.py` covers the served PWA routes.
+`test_shell_routes.py` covers the served PWA routes. This command skips the two
+adb harnesses unless you pass `--device` or `--wrapper` with a connected device
+and APK; see [TESTING-MOBILE.md](TESTING-MOBILE.md) for those commands.
 
 Real Android Chrome and iOS Safari QA is still a manual step, with a device-by-
 device checklist in [TESTING-MOBILE.md](TESTING-MOBILE.md): microphone

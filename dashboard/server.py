@@ -831,9 +831,21 @@ class DashboardServer:
         certs = BASE_DIR / "config" / "certs"
         return (certs / "santo.key").exists() and (certs / "santo.crt").exists()
 
+    @staticmethod
+    def _public_https_url() -> str:
+        """Configured tunnel/reverse-proxy origin for the QR code, if any."""
+        try:
+            from memory.config_manager import get_dashboard_public_url
+            return get_dashboard_public_url()
+        except Exception:
+            return ""
+
     def get_url(self) -> str:
         """The full URL the QR code carries — always with its scheme, so a
         scanner never has to guess."""
+        public = self._public_https_url()
+        if public:
+            return public
         if self._ssl_enabled():
             return f"https://{self._ip}:{SECURE_PORT}"
         return f"http://{self._ip}:{PORT}"
@@ -846,6 +858,11 @@ class DashboardServer:
         looks exactly like the server being switched off. The redirector speaks
         HTTP, so it answers, and sends the browser on to the secure page.
         """
+        public = self._public_https_url()
+        if public:
+            # A bare host would make some browsers try http:// first, which a
+            # tunnel with a real certificate may not answer.
+            return public
         return f"{self._ip}:{PORT}"
 
     def _load_device_sessions(self) -> dict:

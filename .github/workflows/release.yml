@@ -65,6 +65,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           DISPATCH_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
+          GH_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -72,22 +73,32 @@ jobs:
           else
             TAG="$REF_NAME"
           fi
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid release tag: $TAG"
+          # Prerelease suffixes would collide on versionCode with the final
+          # tag, causing Android to skip a direct-install update.
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tags must be plain vX.Y.Z (got: $TAG)"
             exit 1
           fi
           git rev-parse --verify "refs/tags/$TAG^{commit}" >/dev/null
-          if [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
-            VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))
-            echo "SANTO_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          TAG_SHA=$(git rev-parse "$TAG^{commit}")
+          # The reusable ci job runs on github.sha. For a dispatch that is the
+          # selected branch, so the tag must point at that exact commit;
+          # otherwise this run could publish code the matrix never tested.
+          if [ "$TAG_SHA" != "$GH_SHA" ]; then
+            echo "::error::Tag $TAG points at $TAG_SHA but CI ran on $GH_SHA"
+            exit 1
           fi
+          BASH_REMATCH=()
+          [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
+          VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))
+          echo "SANTO_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "value=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Refuse archives containing secrets
         shell: bash
         run: |
           set -euo pipefail
-          bad="$(git ls-tree -r --name-only HEAD | grep -E '(^|/)(config/api_keys\.json|config/certs/.+|\.env(\..*)?|.*token[^/]*\.json|.*client_secret[^/]*\.json|.*credentials[^/]*\.json|.*\.(pem|key|pfx))$' || true)"
+          bad="$(git ls-tree -r --name-only HEAD | grep -E '(^|/)(config/api_keys\.json|config/certs/.+|\.env(\..*)?|github-secrets\.txt|.*token[^/]*\.json|.*client_secret[^/]*\.json|.*credentials[^/]*\.json|.*\.(pem|key|jks|keystore|p12|pfx))$' || true)"
           if [ -n "$bad" ]; then
             echo "Refusing to release: tracked files look like credentials:"
             echo "$bad"
@@ -147,6 +158,7 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.release_tag.outputs.value }}
+          EXPECTED_SIGNER_SHA256: 707180631a6dcdcab3c2db5f7af270348e0e2af2968e7977c01bd7ad62fc16f4
         run: |
           set -euo pipefail
           APK="dist/santo-remote-$TAG.apk"
@@ -154,6 +166,7 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
           "$APKSIGNER" verify --print-certs "$APK" | tee apksigner.txt
           grep -q 'Signer #1 certificate DN:' apksigner.txt
+          grep -qi "Signer #1 certificate SHA-256 digest: $EXPECTED_SIGNER_SHA256" apksigner.txt
           "$AAPT" dump badging "$APK" | tee aapt.txt
           grep -q "versionCode='$SANTO_VERSION_CODE' versionName='${TAG#v}'" aapt.txt
           ( cd dist && sha256sum -c SHA256SUMS.txt )
@@ -176,14 +189,18 @@ jobs:
             echo "The APK is a remote client, not a standalone assistant. S.A.N.T.O must"
             echo "be running on your computer and reachable at an HTTPS address. Type"
             echo "that address into the app or scan the desktop QR code, then pair with"
-            echo "the key shown in Remote Control. The mobile PWA remains available from"
-            echo "the same HTTPS address for iPhone/iPad and desktop browsers."
-            echo "An AAB for Google Play is not published here; the APK is the direct-install build."
+            echo "the key shown in Remote Control. For QR pairing with the APK, set"
+            echo "dashboard_public_url to a trusted HTTPS tunnel origin before opening"
+            echo "Remote Control; the default LAN http:// QR is rejected by the APK."
+            echo "The mobile PWA remains available from the same HTTPS address for"
+            echo "iPhone/iPad and desktop browsers. An AAB for Google Play is not"
+            echo "published here; the APK is the direct-install build."
             echo
             echo "Automated gate: CI matrix on Windows, macOS and Linux ran \`tests/run_all.py\`,"
             echo "including the real Chromium PWA suite and the 320px Send-button regression check."
-            echo "Android emulator evidence and the remaining physical-device checklist are in"
-            echo "https://github.com/boanergejoe/santo-jarvis211/blob/$TAG/TESTING-MOBILE.md"
+            echo "The Android emulator result summary and the remaining physical-device"
+            echo "checklist are in https://github.com/boanergejoe/santo-jarvis211/blob/$TAG/TESTING-MOBILE.md"
+            echo "Raw screenshots and logcat are local QA artifacts, not release assets."
             echo "An emulator is not physical-device sign-off."
             echo
             echo "Read https://github.com/boanergejoe/santo-jarvis211/blob/$TAG/SECURITY.md before"
@@ -199,8 +216,17 @@ jobs:
           TAG: ${{ steps.release_tag.outputs.value }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" \
-            dist/*.zip dist/*.tar.gz dist/*.apk dist/SHA256SUMS.txt \
-            --title "S.A.N.T.O $TAG" \
-            --notes-file release-notes.md \
-            --verify-tag
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # A failed upload can leave a release behind; a retry must repair
+            # it rather than fail on "release already exists".
+            gh release upload "$TAG" \
+              dist/*.zip dist/*.tar.gz dist/*.apk dist/SHA256SUMS.txt --clobber
+            gh release edit "$TAG" \
+              --title "S.A.N.T.O $TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" \
+              dist/*.zip dist/*.tar.gz dist/*.apk dist/SHA256SUMS.txt \
+              --title "S.A.N.T.O $TAG" \
+              --notes-file release-notes.md \
+              --verify-tag
+          fi

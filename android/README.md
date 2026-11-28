@@ -3,6 +3,30 @@
 This is a Kotlin WebView wrapper around the existing phone PWA. It is not a
 standalone assistant: the desktop app must be running and reachable over HTTPS.
 
+## Toolchain
+
+A JDK 17 and Android SDK 34 are required. If `java`/`keytool`/`adb` are not on
+`PATH`, the helper finds them and sets the variables for the current PowerShell
+session (pass the roots if they live in a non-standard place):
+
+```powershell
+.\android\tools\release-toolchain.ps1
+# or:
+.\android\tools\release-toolchain.ps1 `
+    -JavaHome 'E:\path\to\jdk-17' -AndroidHome 'E:\path\to\android-sdk'
+```
+
+The same helper can create the one-time release keystore and a file containing
+the four GitHub Actions secret values, always outside the repository:
+
+```powershell
+.\android\tools\release-toolchain.ps1 -CreateKeystore `
+    -KeystoreDir "$env:USERPROFILE\.santo-release"
+```
+
+It forces the JKS format so the store and key passwords are both honoured.
+Back up the keystore and both passwords; future updates must use the same key.
+
 ## Build locally
 
 ```bash
@@ -37,14 +61,19 @@ python tests/android_wrapper_check.py \
 ```
 
 For the signed release APK, the app rejects plain HTTP. Expose the local
-dashboard through a trusted HTTPS tunnel and pass its URL:
+dashboard through a trusted HTTPS tunnel and pass both the tunnel URL and the
+local port it forwards to:
 
 ```bash
 python tests/android_wrapper_check.py \
   --adb E:\path\to\adb.exe --serial <serial> \
   --apk dist/santo-remote-vX.Y.Z.apk \
-  --public-url https://your-tunnel.example
+  --port 8765 --public-url https://your-tunnel.example
 ```
+
+QR pairing needs the same HTTPS origin: set `dashboard_public_url` in
+`config/api_keys.json` to the tunnel origin before opening **Remote Control**.
+The desktop's default LAN QR is `http://`, which a release APK refuses.
 
 The debug build may use `http://localhost:PORT` through `adb reverse`; that is
 a loopback test origin, not a certificate bypass. Add `--require-audio` when

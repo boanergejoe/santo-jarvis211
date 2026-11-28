@@ -158,9 +158,10 @@ The phone remote is a Progressive Web App: nothing to compile, no app store, one
 set of files for every platform. Scan the **Remote Control** QR code, then use
 **Install app** (Android/Chrome/Edge) or **Add to Home Screen** (iPhone/Safari).
 It opens full-screen like a native app and talks to S.A.N.T.O on your computer.
-From `v1.1.0`, GitHub Releases also provide a signed **Android APK** that wraps
-the same remote for direct installation; it still requires the desktop app and
-an HTTPS address. No AAB for Google Play is published there.
+`v1.1.0` is intended to add a signed **Android APK** wrapping the same remote
+for direct installation, but the Release run has not published it yet. It still
+requires the desktop app and an HTTPS address. No AAB for Google Play is
+published.
 
 It is a full voice endpoint, not just a text remote: the phone streams its
 microphone to Gemini Live and plays the assistant's reply back through its own
@@ -871,7 +872,7 @@ python main.py
 The canonical repository is **https://github.com/boanergejoe/santo-jarvis211.git**.
 Downloads come from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases).
 
-- **Releases:** `v1.0.0` was source-only (zip, tar.gz and checksums). From `v1.1.0`, Releases also publish a signed Android remote APK; there is no AAB and no Windows/macOS/Linux installer. `setup.py` is the desktop install path, and `python setup.py --check` is the quick integrity check used by CI. The publication, licence and mobile-client decisions are recorded in [RELEASE.md](RELEASE.md).
+- **Releases:** `v1.0.0` was source-only (zip, tar.gz and checksums). `v1.1.0` is intended to add a signed Android remote APK, but no APK asset is published until the signing secrets are configured and a Release run succeeds; there is no AAB and no Windows/macOS/Linux installer. `setup.py` is the desktop install path, and `python setup.py --check` is the quick integrity check used by CI. The publication, licence and mobile-client decisions are recorded in [RELEASE.md](RELEASE.md).
 - **Desktop:** clone it, run `python setup.py`, then `python main.py`. Nothing secret is committed: `config/api_keys.json`, TLS keys in `config/certs/`, OAuth tokens and learned memories are all git-ignored and stay on the machine.
 - **Phone remote:** the installable PWA lives in `mobile/` and `dashboard/server.py` serves it on the same origin as the API; `android/` holds the Kotlin WebView wrapper published as a direct-install APK. A real device needs HTTPS before it can be installed — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) for the tunnel, APK and Add-to-Home-Screen steps.
 - **Before exposing it:** read [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). A paired phone can run desktop commands, and the microphone and text go to the AI provider you configure.
@@ -1091,7 +1092,7 @@ Your voice is streamed to Google's Gemini Live API while a session is open, and 
 Personal and non-commercial use only.
 Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
 
-`v1.0.0` was source-only; from `v1.1.0` releases include a signed Android remote APK. No Windows, macOS or Linux installers are published. CC BY-NC 4.0 does not permit commercial distribution or selling the app. Commercial use needs a separate licence from the maintainer. See [RELEASE.md](RELEASE.md) for why that restriction was chosen for this release.
+`v1.0.0` was source-only; `v1.1.0` is planned to include a signed Android remote APK, subject to the Release signing gate. No Windows, macOS or Linux installers are published. CC BY-NC 4.0 does not permit commercial distribution or selling the app. Commercial use needs a separate licence from the maintainer. See [RELEASE.md](RELEASE.md) for why that restriction was chosen for this release.
 
 ---
 

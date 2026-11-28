@@ -58,3 +58,4 @@ android/build/
 android/app/build/
 *.jks
 *.keystore
+github-secrets.txt
