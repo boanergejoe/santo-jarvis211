@@ -18,8 +18,17 @@ import java.nio.charset.StandardCharsets
 class GeminiClient(private val apiKey: String) {
     private data class Parsed(val parts: JSONArray, val text: String)
 
-    /** The model the key can actually use, returned by the live check. */
-    data class Validation(val model: String)
+    /**
+     * The model the key can actually use, plus an honesty flag. A key that is
+     * accepted by Gemini but whose model list does not match our pinned names
+     * must still be saved: refusing it over a model-name mismatch was why
+     * "SAVE KEY" appeared to do nothing on perfectly good keys.
+     */
+    data class Validation(
+        val model: String,
+        val verified: Boolean = true,
+        val note: String = ""
+    )
 
     fun generate(
         prompt: String,
@@ -29,7 +38,7 @@ class GeminiClient(private val apiKey: String) {
         executor: ToolExecutor? = null
     ): ModelReply {
         var lastFailure: ModelFailure? = null
-        for (candidate in ladder(model)) {
+        for (candidate in ladder(model, 6)) {
             try {
                 return generateWithTools(prompt, history, candidate, tools, executor)
             } catch (e: ModelFailure) {
@@ -52,35 +61,57 @@ class GeminiClient(private val apiKey: String) {
         try {
             val available = listModels()
             val usable = ordered.firstOrNull { it in available }
-                ?: throw ModelFailure("This key cannot use any supported Gemini model.",
-                    retryable = false)
-            return Validation(usable)
+                ?: available.firstOrNull { isUsableExtra(it) }
+            if (usable != null) return Validation(usable)
+            // The key reached Gemini, so it is real. A model-name mismatch must
+            // not throw away the key: store it and let the first command report
+            // any model error with the exact reason.
+            return Validation(ordered.first(), verified = false,
+                note = "Key stored. Gemini listed no model this build recognises; try a command.")
         } catch (e: ModelFailure) {
-            if (!e.retryable) throw e
+            // 401/403 is the only result that really means "bad key". Everything
+            // else (400 model wording, 404, 429, 5xx) must not block the save.
+            if (e.status == 401 || e.status == 403) throw e
+            if (!e.retryable) {
+                return Validation(ordered.first(), verified = false,
+                    note = "Key stored, but Gemini did not confirm it: ${e.message.orEmpty()}".trim())
+            }
             // The models list is unavailable; prove the key with a real turn.
+        } catch (e: Exception) {
+            return Validation(ordered.first(), verified = false,
+                note = "Key stored, but Gemini could not be reached to verify it.")
         }
 
         val contents = buildContents("Reply with OK.", emptyList())
-        var lastFailure: ModelFailure? = null
-        for (candidate in ordered) {
+        for (candidate in ordered.take(6)) {
             try {
                 generateOnce(contents, candidate, null,
                     connectMs = CHECK_CONNECT_MS, readMs = CHECK_READ_MS)
                 return Validation(candidate)
             } catch (e: ModelFailure) {
-                lastFailure = e
-                if (!e.retryable) throw e
+                if (e.status == 401 || e.status == 403) throw e
+                if (!e.retryable) break
+            } catch (e: Exception) {
+                break
             }
         }
-        throw lastFailure ?: ModelFailure("Gemini could not verify that key.")
+        return Validation(ordered.first(), verified = false,
+            note = "Key stored, but Gemini could not confirm it just now. Try a command.")
     }
 
-    private fun ladder(model: String): List<String> {
+    private fun ladder(model: String, limit: Int = Int.MAX_VALUE): List<String> {
         val chosen = if (model in MODELS) model else MODELS.first()
-        // Enough rungs to get past retired and rate-limited models without
-        // turning one answer into a multi-minute tour of the whole list.
-        return (listOf(chosen) + MODELS.filter { it != chosen }).distinct().take(6)
+        // Validation uses the full ladder so a key can reach the pinned 2.5
+        // rungs too. Answers stay capped: one request must not tour every model.
+        return (listOf(chosen) + MODELS.filter { it != chosen }).distinct().take(limit)
     }
+
+    /** A real flash model returned by the API that is not in our pinned list. */
+    private fun isUsableExtra(name: String): Boolean =
+        name.length <= 80 && name.startsWith("gemini-")
+            && name.matches(Regex("[A-Za-z0-9._-]+"))
+            && name.contains("flash")
+            && !name.contains("live") && !name.contains("image")
 
     /** Live model list for this key. Names arrive as "models/<name>". */
     private fun listModels(): Set<String> {
@@ -307,9 +338,17 @@ happened. If result.ok is false, say what stopped it and never claim success.
 If a tool says a permission is off, tell the user to open Settings → Phone access
 and enable it; do not pretend the action succeeded.
 Actions marked as needing approval show the user an Allow / Deny dialog. If the
-user denies it, say that plainly. File tools only reach the app's own S.A.N.T.O
-folder; never claim access to other folders.
-Never describe a tool call as something you did unless its result says it worked.
+user denies it, say that plainly. If an approval is unavailable because the app
+is in the background, ask the user to open S.A.N.T.O and try again; never act
+without approval.
+read_screen reads only the text currently visible on the phone, and only when
+the user asks about the screen and has turned Screen access on in Android
+settings. Never claim to have seen a screenshot or pixels.
+Tasks can continue behind other apps with a visible notification. Do not say a
+task is running in the background unless a tool result supports it.
+File tools only reach the app's own S.A.N.T.O folder; never claim access to
+other folders. Never describe a tool call as something you did unless its result
+says it worked.
 """
     }
 

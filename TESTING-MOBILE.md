@@ -45,7 +45,8 @@ cannot be installed; the Python-side checks still run.
 | Android WebView APK wrapper (signed release) | Emulator `sdk_gphone64_x86_64`, trusted HTTPS tunnel | `ALL_OK` — signed JKS APK installs, accepts only the HTTPS origin, pairs, opens the socket, requests/grants the mic and saves the authenticated download; audio-source start `INFO absent` (emulator has no usable mic) |
 | GitHub Release `v1.1.3` | Release run `46170185212`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all three downloaded hashes match; APK hash `81ab396e8784d6a00e854d286a07cd9c6250eaa27fca75ec7652a56c8aa7f6d6` |
 | GitHub Release `v1.1.5` | Release run `46175490593`, public asset downloads | `success` — signed APK with standalone + remote modes, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `9c660d2d8965e90d6600fe1cc8948570fcdba2943d1b8c12119a38ad0ff6d3e7`; signer digest, `versionCode='10105'`, `versionName='1.1.5'`, both activities and bundled standalone assets verified; no key material or browser network calls in standalone JavaScript |
-| Physical Android device | Not connected | Pending |
+| GitHub Release `v1.1.7` | Release run pending, public asset downloads | Pending — tagged from this tree; signed APK, source archives and `SHA256SUMS.txt` must match, with `versionName='1.1.7'` and signer digest `0b363b3a…79c7bc` |
+| Physical Android device | Infinix X669 attached, ADB transport unauthorized/offline | Pending — no install or display check could run; see [RELEASE.md](RELEASE.md) |
 | Physical iPhone / iPad | Not available | Pending |
 
 These results are a release gate for the automated and emulator layers only.
@@ -110,8 +111,12 @@ requests, no embedded key literal, direct HTTPS model calls in native Kotlin,
 Keystore-backed BYOK with no `getKey`-style bridge method, manifest permissions,
 permission checks and
 sandboxed file tools in `PhoneTools.kt`, and Gemini function calling in
-`GeminiClient.kt`. The fake bridge records calls so the test can prove where the
-key and prompts go.
+`GeminiClient.kt`. It also proves that an inconclusive live check still stores
+the key with an honest warning, that screen reading is a user-enabled
+accessibility service behind a permission check, that background tasks use a
+typed foreground service with a notification, and that approval cannot be
+granted by an invisible dialog. The fake bridge records calls so the test can
+prove where the key and prompts go.
 
 ```bash
 python tests/test_standalone_ui.py
@@ -224,7 +229,7 @@ foreground service, which is a separate project.
 | Android emulator (APK wrapper, debug) | `sdk_gphone64_x86_64`, native WebView app | `adb reverse` to localhost, debug build | `ALL_OK` 2026-11-28; install, pairing, socket, mic permission request/grant and authenticated blob download verified; audio-source start `INFO absent` on the emulator. |
 | Android emulator (APK wrapper, signed) | `sdk_gphone64_x86_64`, native WebView app | Cloudflare quick tunnel to the local dashboard | `ALL_OK` 2026-11-28; same checks over HTTPS with the signed APK, including the blob download bridge. Audio-source start still `INFO absent` on the emulator. |
 | Physical Android (remote mode) | — | — | Pending — plug in a device with USB debugging and run the harness (add `--require-audio`), then complete the 14 checks above. |
-| Physical Android (standalone mode) | — | — | Pending — open the APK, save a real BYOK key (including a rejected one), check direct replies, voice input/output, Keystore persistence across restart, key removal and switching back to remote. For phone tools: grant and revoke each Android permission and confirm the tool refuses while off; verify Allow/Deny on text, call, stop app, Wi-Fi and delete; confirm file tools stay in the `S.A.N.T.O` folder. Browser fake-bridge checks are not device sign-off. |
+| Physical Android (standalone mode) | — | — | Pending — open the APK, save a real BYOK key (including a rejected one and one with no model-list match), check direct replies, voice input/output, Keystore persistence across restart, key removal and switching back to remote. For phone tools: grant and revoke each Android permission and confirm the tool refuses while off; verify Allow/Deny on text, call, stop app, Wi-Fi and delete; confirm file tools stay in the `S.A.N.T.O` folder. Turn **Screen access** on in Android settings and ask what is on screen, then switch it off and confirm the tool refuses. Start a task, switch apps and confirm the "S.A.N.T.O is working" notification appears and clears when the task ends. Browser fake-bridge checks are not device sign-off. |
 | iPhone / iPad | — | — | Pending — physical Safari check required; no iOS automation is included. |
 
 Do not mark the release as physically QA'd until the three pending rows contain

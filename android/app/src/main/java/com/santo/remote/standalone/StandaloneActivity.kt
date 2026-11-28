@@ -53,6 +53,16 @@ class StandaloneActivity : AppCompatActivity() {
         web.loadUrl(ASSET_ROOT + "index.html")
     }
 
+    override fun onResume() {
+        super.onResume()
+        inForeground = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        inForeground = false
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<String>,
@@ -78,7 +88,10 @@ class StandaloneActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private companion object {
+    companion object {
         const val ASSET_ROOT = "file:///android_asset/standalone/"
+
+        /** Used to refuse invisible Allow/Deny prompts while the app is behind other apps. */
+        @Volatile var inForeground: Boolean = false
     }
 }

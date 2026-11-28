@@ -11,8 +11,8 @@ like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
 `v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
-`v1.1.5`, is **published and downloadable** from
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.5):
+`v1.1.7`, is **published and downloadable** from
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.7):
 it includes a signed Android APK with standalone and desktop-remote modes,
 source archives and `SHA256SUMS.txt`. Windows, macOS and Linux installers are
 not built; `python setup.py` is the supported desktop install path.
@@ -175,17 +175,18 @@ The phone is a real voice endpoint, not just a text dashboard:
 
 Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
-is bundled inside the APK. The live key check and the phone tools described below
-are in this source tree; the published `v1.1.5` APK predates them, so build this
-tree as described in [`android/README.md`](android/README.md) to use them.
+is bundled inside the APK. The live key check, phone tools, screen access and
+background tasks described below are all in the published `v1.1.7` APK.
 
 1. Open **Settings** and paste your own **Gemini API key**, then **SAVE KEY**.
-   The app makes a live request to Gemini before accepting it: a bad key shows
-   the reason and nothing is stored, while a good key closes Settings and the
-   assistant is ready for the first command without a restart. The key is
-   encrypted on the device with an Android Keystore key that cannot be exported.
-   It is not bundled in the APK, is never shown back to the page's JavaScript,
-   and is only used for direct HTTPS requests to Gemini.
+   The app makes a live request to Gemini first. A key Gemini explicitly rejects
+   shows the reason and nothing is stored. A working key is saved, closes
+   Settings and is ready for the first command without a restart — even if the
+   model list was unreachable or used a name this build does not know, in which
+   case the app says the check was inconclusive instead of claiming success.
+   The key is encrypted on the device with an Android Keystore key that cannot
+   be exported. It is not bundled in the APK, is never shown back to the page's
+   JavaScript, and is only used for direct HTTPS requests to Gemini.
 2. Pick a model, then type a message or tap the microphone. Ask it to *open an
    app*, *set the volume to 40*, *turn on the flashlight*, *copy this to the
    clipboard*, *show my battery*, *send a text*, *write a note* and so on. Replies
@@ -194,13 +195,22 @@ tree as described in [`android/README.md`](android/README.md) to use them.
    CHAT** removes it.
 3. In **Settings → Phone access**, grant the Android permissions for the tools
    you want. Each row shows ON/OFF; normal permissions open Android's grant
-   dialog, while **Change brightness** and **Silent mode / Do Not Disturb** open
-   the matching Android settings screen because Android does not let an app
-   grant itself those two. A tool whose permission is off refuses to run and
-   says so — it never silently succeeds. Sending a text, making a call, stopping
-   an app, changing Wi-Fi and deleting a file also show an **ALLOW / DENY**
-   dialog on the phone before they happen.
-4. **REMOVE** deletes the saved key from the device. **DESKTOP REMOTE** switches
+   dialog, while **Change brightness**, **Silent mode / Do Not Disturb**,
+   **Run behind other apps** and **Read what's on screen** open the matching
+   Android settings screen because Android does not let an app grant itself
+   those. A tool whose permission is off refuses to run and says so — it never
+   silently succeeds. Sending a text, making a call, stopping an app, changing
+   Wi-Fi and deleting a file also show an **ALLOW / DENY** dialog on the phone
+   before they happen. If the app is behind another app when approval is
+   needed, the action is refused rather than approved invisibly.
+4. To let a task finish while you use other apps, keep **Run behind other apps**
+   on. A task shows a persistent "S.A.N.T.O is working" notification with a tap
+   to return, and the indicator disappears when the task finishes. To let the
+   assistant answer questions about what is on your phone, switch **Read what's
+   on screen** on in Android Accessibility. It reads visible text only when you
+   ask about the screen, keeps no history and is listed by Android so you can
+   turn it off at any time. See [SECURITY.md](SECURITY.md) for the boundaries.
+5. **REMOVE** deletes the saved key from the device. **DESKTOP REMOTE** switches
    to the original mode without reinstalling.
 
 Standalone is **not offline**: without internet there are no model replies, and
@@ -208,9 +218,10 @@ a valid key with an available model is required. There is no on-device model. It
 controls **the phone it runs on**, not a computer: desktop commands, computer
 files and desktop confirmations belong to the separate Desktop remote mode.
 File tools are sandboxed to a `S.A.N.T.O` folder inside the app's own storage —
-Android does not give a normal app unrestricted access to every folder. Voice
-recognition, notifications and some background behaviour are also what Android
-and the installed speech engine allow.
+Android does not give a normal app unrestricted access to every folder.
+Standalone background tasks use the APK's visible foreground-service
+notification, not the browser's best-effort background behaviour. Speech
+recognition still depends on the engines installed on the phone.
 
 The shell is Android-only in the APK. The PWA at the desktop's HTTPS address is
 the remote client for iPhone/iPad and desktop browsers.

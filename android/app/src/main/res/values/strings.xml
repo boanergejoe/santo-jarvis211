@@ -18,4 +18,5 @@
     <string name="download_saved">Download saved</string>
     <string name="download_failed">Download could not be saved</string>
     <string name="download_too_large">Download is too large for the Android bridge (20 MB limit)</string>
+    <string name="screen_access_description">S.A.N.T.O Screen Access lets the assistant read the text visible on your phone when you ask about your screen. It is off until you enable it in Android settings, shows no overlay, records no screenshots and stores no history.</string>
 </resources>

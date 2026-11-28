@@ -22,14 +22,23 @@ class StandaloneRepository(context: Context) {
 
     fun model(): String {
         val stored = prefs.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
-        return if (stored in MODELS) stored else DEFAULT_MODEL
+        return if (safeModel(stored)) stored else DEFAULT_MODEL
     }
 
     fun selectModel(value: String): Boolean {
-        if (value !in MODELS) return false
-        prefs.edit().putString(KEY_MODEL, value).apply()
+        val clean = value.trim()
+        if (!safeModel(clean)) return false
+        prefs.edit().putString(KEY_MODEL, clean).apply()
         return true
     }
+
+    /**
+     * Pinned names plus names returned by the live model list. The regex keeps
+     * the value safe to use as one URL path segment; without it a bad key check
+     * could otherwise strand the app on a model it can never call.
+     */
+    private fun safeModel(value: String): Boolean =
+        value.length <= 80 && value.matches(Regex("gemini-[A-Za-z0-9._-]+"))
 
     fun muted(): Boolean = prefs.getBoolean(KEY_MUTED, false)
 

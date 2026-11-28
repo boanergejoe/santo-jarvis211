@@ -109,6 +109,43 @@ def source_checks():
           "errors shown to the user never carry the key itself")
     check("No reply from the key check" in js,
           "a missing native result cannot leave the panel stuck on CHECKING KEY")
+    check("val verified: Boolean = true" in client and "verified = false" in client,
+          "a reachable key is saved even when the model check is inconclusive")
+    check("isUsableExtra" in client and "ordered.take(6)" in client,
+          "validation reaches newer models while answers stay time-bounded")
+    check("safeModel" in (KOTLIN / "standalone" / "StandaloneRepository.kt").read_text(encoding="utf-8"),
+          "live-chosen model names are stored behind a strict URL-safe check")
+    check("put(\"verified\", validation.verified)" in bridge
+          and "result.verified === false" in js,
+          "the UI says plainly when a saved key was not confirmed")
+
+    # Screen access and background operation are consent-based and visible.
+    screen_service = (KOTLIN / "standalone" / "SantoScreenService.kt").read_text(encoding="utf-8")
+    task_service = (KOTLIN / "standalone" / "SantoTaskService.kt").read_text(encoding="utf-8")
+    activity = (KOTLIN / "standalone" / "StandaloneActivity.kt").read_text(encoding="utf-8")
+    check("AccessibilityService" in screen_service and "canRetrieveWindowContent" in
+          (ROOT / "android" / "app" / "src" / "main" / "res" / "xml" / "santo_accessibility.xml").read_text(encoding="utf-8"),
+          "screen reading is a user-enabled Android accessibility service")
+    check("startForeground" in task_service and "STOP_FOREGROUND_REMOVE" in task_service,
+          "background tasks show a foreground notification and remove it on stop")
+    check("android.permission.FOREGROUND_SERVICE_DATA_SYNC" in manifest
+          and "android:foregroundServiceType=\"dataSync\"" in manifest,
+          "manifest declares the typed foreground service")
+    check("BIND_ACCESSIBILITY_SERVICE" in manifest
+          and "android.accessibilityservice.AccessibilityService" in manifest,
+          "only Android can bind the screen-reading service")
+    check("Settings.ACTION_ACCESSIBILITY_SETTINGS" in tools
+          and "Settings.ACTION_APP_NOTIFICATION_SETTINGS" in tools,
+          "screen access and background switches open Android settings")
+    check("\"read_screen\"" in tools and "special = listOf(\"screen\")" in tools
+          and "if (!granted(\"screen\"))" in tools,
+          "screen reading is task-scoped and stops when permission is off")
+    check("SantoTaskService.start(app)" in bridge and "SantoTaskService.stop(app)" in bridge,
+          "the background indicator follows a task from start to finish")
+    check("inForeground" in activity and "Approval.UNAVAILABLE" in bridge,
+          "approval is never granted by a dialog the user cannot see")
+    check("Screen access" in html and "visible notification" in html,
+          "settings disclose screen reading and the background indicator")
 
 
 FAKE_BRIDGE = r"""
@@ -132,9 +169,13 @@ FAKE_BRIDGE = r"""
     history: () => JSON.stringify(history),
     checkKey: (value, id) => {
       rec("checkKey", value);
-      const valid = String(value || "").indexOf("VALID_KEY") === 0;
+      const raw = String(value || "");
+      const unverified = raw.indexOf("SAVED_UNVERIFIED_") === 0;
+      const valid = raw.indexOf("VALID_KEY") === 0 || unverified;
       setTimeout(() => window.__santoNativeResult(id, JSON.stringify({
         ok: valid, valid: valid, hasKey: valid, model: "gemini-2.5-flash",
+        verified: !unverified,
+        note: unverified ? "Key stored, but Gemini could not confirm it just now." : "",
         error: valid ? "" : "Gemini rejected this API key."
       })), 15);
     },
@@ -340,6 +381,19 @@ def browser_check():
             page.click("#remote-btn")
             check(page.evaluate("window.__calls.some(c => c[0] === 'openRemote')"),
                   "desktop remote remains available as a separate mode")
+
+            # A reachable key whose live check is inconclusive must still be
+            # stored, with an honest warning instead of a false "verified".
+            page.fill("#key", "SAVED_UNVERIFIED_KEY")
+            page.click("#save-key")
+            page.wait_for_function(
+                "!document.getElementById('settings').classList.contains('show') "
+                "&& document.getElementById('st').textContent === 'LOCAL'", timeout=5000)
+            check("could not confirm" in page.locator("#toast").inner_text(),
+                  "an inconclusive check saves the key but says it was not confirmed")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'setKey' "
+                                "&& c[1] === 'SAVED_UNVERIFIED_KEY')"),
+                  "the inconclusive key reaches native storage")
             check(not errors, f"no browser errors: {errors}")
 
             browser.close()

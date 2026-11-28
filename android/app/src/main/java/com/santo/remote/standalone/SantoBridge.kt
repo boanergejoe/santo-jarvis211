@@ -39,12 +39,16 @@ class SantoBridge(
     private val voice = StandaloneVoice(activity) { payload -> fire("__santoVoice", payload) }
     private val confirmations = ConcurrentHashMap<String, Confirmation>()
     private val seq = AtomicInteger()
+    private val activeTasks = AtomicInteger()
+    private val app = activity.applicationContext
     // Only a key that passed the live check may be written. JavaScript is
     // untrusted code inside this WebView: it must not be able to skip the
     // verification step by calling setKey directly.
     @Volatile private var validatedKey: String = ""
 
     private class Confirmation(val latch: CountDownLatch, val answer: AtomicBoolean)
+
+    private enum class Approval { ALLOW, DENY, UNAVAILABLE }
 
     @JavascriptInterface
     fun status(): String = okJson()
@@ -100,25 +104,30 @@ class SantoBridge(
         modelThread.execute {
             try {
                 val validation = GeminiClient(key).validate(repository.model())
-                // Persist natively too: the JS round trip must never be the only
-                // thing between a verified key and a phone that can use it.
-                val saved = repository.saveKey(key)
-                if (saved) {
-                    validatedKey = key
-                    repository.selectModel(validation.model)
-                }
-                val payload = if (saved) {
-                    json(true).put("valid", true).put("hasKey", true)
-                        .put("model", validation.model)
-                } else {
-                    json(false, ("That key could not be saved. "
+                // Persist natively: the JS round trip must never be the only
+                // thing between a working key and a phone that can use it.
+                if (!repository.saveKey(key)) {
+                    result(id, json(false, ("That key could not be saved. "
                         + redact(repository.keyError(), key)).trim())
-                        .put("valid", false).put("hasKey", false)
+                        .put("valid", false).put("verified", false).put("hasKey", false))
+                    return@execute
+                }
+                validatedKey = key
+                repository.selectModel(validation.model)
+                val payload = json(true)
+                    .put("valid", validation.verified)
+                    .put("verified", validation.verified)
+                    .put("hasKey", true)
+                    .put("model", repository.model())
+                if (validation.note.isNotBlank()) {
+                    payload.put("note", redact(validation.note, key))
                 }
                 result(id, payload)
             } catch (e: Throwable) {
+                // Only an explicit 401/403 reaches here. A network failure is
+                // handled inside validate() so a good key is still stored.
                 result(id, json(false, safeError(e, key))
-                    .put("valid", false).put("hasKey", false))
+                    .put("valid", false).put("verified", false).put("hasKey", false))
             }
         }
     }
@@ -199,13 +208,22 @@ class SantoBridge(
         val model = repository.model()
         val declarations = tools.descriptors()
         modelThread.execute {
+            beginTask()
             try {
                 val reply = GeminiClient(key).generate(text, prior, model, declarations,
                     object : ToolExecutor {
                         override fun execute(name: String, args: JSONObject): JSONObject {
-                            if (tools.needsConfirmation(name, args)
-                                && !confirm(name, tools.summary(name, args))) {
-                                val denied = json(false, "You declined ${tools.label(name)}.")
+                            val approval = if (tools.needsConfirmation(name, args)) {
+                                confirm(name, tools.summary(name, args))
+                            } else {
+                                Approval.ALLOW
+                            }
+                            if (approval != Approval.ALLOW) {
+                                val denied = json(false, if (approval == Approval.UNAVAILABLE) {
+                                    "This action needs your approval. Open S.A.N.T.O to allow or deny it."
+                                } else {
+                                    "You declined ${tools.label(name)}."
+                                })
                                 fireTool(name, denied)
                                 return denied
                             }
@@ -221,6 +239,8 @@ class SantoBridge(
                     .put("actions", reply.actions))
             } catch (e: Exception) {
                 result(id, json(false, e.message ?: "S.A.N.T.O could not answer that request."))
+            } finally {
+                endTask()
             }
         }
     }
@@ -274,11 +294,33 @@ class SantoBridge(
     fun shutdown() {
         for (confirmation in confirmations.values) confirmation.latch.countDown()
         confirmations.clear()
+        if (activeTasks.get() > 0) {
+            activeTasks.set(0)
+            SantoTaskService.stop(app)
+        }
         modelThread.shutdownNow()
         voice.shutdown()
     }
 
-    private fun confirm(name: String, detail: String): Boolean {
+    /** One notification for any number of overlapping tasks. */
+    private fun beginTask() {
+        if (activeTasks.incrementAndGet() == 1) {
+            // A start restriction must not turn into a failed user command.
+            try { SantoTaskService.start(app) } catch (_: Exception) {}
+        }
+    }
+
+    private fun endTask() {
+        if (activeTasks.decrementAndGet() <= 0) {
+            activeTasks.set(0)
+            try { SantoTaskService.stop(app) } catch (_: Exception) {}
+        }
+    }
+
+    private fun confirm(name: String, detail: String): Approval {
+        // A dialog the user cannot see is not consent. Never approve by default
+        // just because the app has been backgrounded mid-task.
+        if (!StandaloneActivity.inForeground) return Approval.UNAVAILABLE
         val id = "c" + seq.incrementAndGet()
         val latch = CountDownLatch(1)
         val answer = AtomicBoolean(false)
@@ -289,7 +331,8 @@ class SantoBridge(
             .put("title", tools.label(name))
             .put("detail", detail))
         return try {
-            if (!latch.await(CONFIRM_WAIT_SECONDS, TimeUnit.SECONDS)) false else answer.get()
+            if (!latch.await(CONFIRM_WAIT_SECONDS, TimeUnit.SECONDS)) Approval.DENY
+            else if (answer.get()) Approval.ALLOW else Approval.DENY
         } finally {
             confirmations.remove(id)
         }

@@ -132,6 +132,27 @@ class PhoneTools(private val activity: Activity) {
                     false
                 }
             }
+            "accessibility" -> {
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                return try {
+                    activity.startActivity(intent)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            "app_notifications" -> {
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                return try {
+                    activity.startActivity(intent)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
         }
         val permission = spec.permission ?: return false
         if (permission == Manifest.permission.POST_NOTIFICATIONS && Build.VERSION.SDK_INT < 33) {
@@ -194,6 +215,7 @@ class PhoneTools(private val activity: Activity) {
         "notify" -> notify(args.optString("title"), args.optString("message"))
         "open_camera" -> openCamera()
         "set_reminder" -> setReminder(args)
+        "read_screen" -> readScreen(args.optString("query"))
         else -> fail("I do not have a phone tool called $name.")
     }
 
@@ -451,6 +473,28 @@ class PhoneTools(private val activity: Activity) {
         return ok(info.joinToString("; "))
     }
 
+    /**
+     * Reads the snapshot kept by the user-enabled accessibility service. This is
+     * text only, no screenshot, and it is only called from a model tool call in
+     * response to a user request. A permission that is off stops it here.
+     */
+    private fun readScreen(query: String): JSONObject {
+        if (!granted("screen")) return permissionError("screen")
+        val snapshot = SantoScreenService.Snapshot
+        if (!snapshot.active || snapshot.text.isBlank()) {
+            return fail("No screen text is available yet. Keep Screen access on and ask again.")
+        }
+        val needle = query.trim()
+        val answer = if (needle.isEmpty()) {
+            snapshot.text
+        } else {
+            val lines = snapshot.text.lines().filter { it.contains(needle, true) }
+            if (lines.isEmpty()) "No on-screen text matched \"${needle.take(80)}\"."
+            else lines.joinToString("\n")
+        }
+        return ok("On screen (${snapshot.packageName}): ${answer.take(MAX_READ_CHARS)}")
+    }
+
     private fun notify(title: String, message: String): JSONObject {
         val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return fail("Notifications are not available.")
@@ -501,6 +545,13 @@ class PhoneTools(private val activity: Activity) {
             "write_settings" -> Settings.System.canWrite(app)
             "notification_policy" -> (app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
                 ?.isNotificationPolicyAccessGranted == true
+            "accessibility" -> {
+                val enabled = Settings.Secure.getString(
+                    app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+                val component = app.packageName + SantoScreenService.SERVICE_SUFFIX
+                enabled.split(':').any { it.equals(component, ignoreCase = true) }
+            }
+            "app_notifications" -> notificationsAllowed()
             else -> {
                 val permission = spec.permission ?: return true
                 if (permission == Manifest.permission.POST_NOTIFICATIONS &&
@@ -512,6 +563,11 @@ class PhoneTools(private val activity: Activity) {
             }
         }
     }
+
+    private fun notificationsAllowed(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
 
     private fun requirePermission(permission: String): JSONObject? {
         val key = PERMISSIONS.entries.firstOrNull { it.value.permission == permission }?.key
@@ -547,6 +603,9 @@ class PhoneTools(private val activity: Activity) {
             "vibrate" to PermissionSpec(Manifest.permission.VIBRATE, "Vibrate"),
             "stop_apps" to PermissionSpec(Manifest.permission.KILL_BACKGROUND_PROCESSES, "Stop apps"),
             "notifications" to PermissionSpec(Manifest.permission.POST_NOTIFICATIONS, "Post notifications"),
+            "screen" to PermissionSpec(null, "Read what's on screen (Android accessibility)", "accessibility"),
+            "background" to PermissionSpec(Manifest.permission.POST_NOTIFICATIONS,
+                "Run behind other apps (notification)", "app_notifications"),
             "brightness" to PermissionSpec(null, "Change brightness (system setting)", "write_settings"),
             "dnd" to PermissionSpec(null, "Silent mode / Do Not Disturb (system setting)", "notification_policy")
         )
@@ -643,7 +702,13 @@ class PhoneTools(private val activity: Activity) {
                 schema(emptyMap(), emptyList()), label = "Open camera"),
             Tool("set_reminder", "Open the clock app with a reminder at a given time.",
                 schema(mapOf("hour" to number("Hour, 0-23."), "minute" to number("Minute, 0-59."),
-                    "message" to text("Reminder text.")), listOf("hour")), label = "Set reminder")
+                    "message" to text("Reminder text.")), listOf("hour")), label = "Set reminder"),
+            Tool("read_screen", "Read the text currently visible on the phone screen. "
+                + "Needs Screen access enabled in Android settings; use it only when the user "
+                + "asks what is on their screen.",
+                schema(mapOf("query" to text("Optional word or phrase to find on the screen.")),
+                    emptyList()),
+                special = listOf("screen"), label = "Read screen")
         )
     }
 }

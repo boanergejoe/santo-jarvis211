@@ -86,10 +86,13 @@ boundary; the OS or browser may suspend it at any time.
 ## Standalone mode on Android
 
 Standalone mode needs no desktop and no pairing key. It uses a Gemini key you
-enter yourself, checks that key with a tiny live request before saving it, and
-stores it wrapped by an Android Keystore key that cannot be exported. The page's
-JavaScript never receives the key; the native side makes the HTTPS request and
-redacts the key from error text.
+enter yourself and stores it wrapped by an Android Keystore key that cannot be
+exported. The page's JavaScript never receives the key; the native side makes
+the HTTPS request and redacts the key from error text. A live check runs before
+the save, but a reachable key is **not** thrown away because of a model-name
+mismatch or a dropped connection: in that case the key is stored and the app
+says plainly that the check was inconclusive. Only a clear Gemini rejection of
+the key itself (HTTP 401/403) prevents the save.
 
 The assistant can act on the phone through native tools: open, list and stop
 apps, set volume, brightness, ringer mode and Wi-Fi, use the camera flashlight,
@@ -111,6 +114,43 @@ and set a reminder. Each tool declares what it needs:
 - **Every result is evidence.** Gemini receives the real `{ok, text}` result of
   a tool call and is told never to claim success when `ok` is false; the shell
   shows the same result in the chat log.
+
+### Screen access
+
+`read_screen` is the only way the assistant can see what is on your phone. It
+uses an Android Accessibility service that is **off until you switch it on**
+in Android settings from the **Screen access** row. Android itself lists the
+service under Accessibility, so it is visible and revocable in the OS.
+
+- It reads the text of the current window (labels and content descriptions),
+  not screenshots, pixels or keystrokes. It stores one in-memory snapshot and
+  keeps no history of what it saw.
+- It runs only when a model calls the tool in response to a request you made.
+  There is no continuous upload and no screen recording.
+- If the permission is switched off, the tool refuses to run and the assistant
+  is told it failed rather than getting a stale snapshot.
+- The app cannot grant itself this permission or hide the service; the row in
+  Settings only opens Android's Accessibility screen.
+
+Treat it like any other powerful Android accessibility service: enable it only
+if you want the assistant to answer questions about what is on your screen,
+and turn it off in Android settings when you no longer need it.
+
+### Background operation
+
+A task continues behind other apps through a **foreground service with a
+persistent notification** — "S.A.N.T.O is working". The notification is the
+visible, honest indicator; there is no silent background mode. It starts when
+you send a command and stops when that command finishes, and you can dismiss
+the app at any time. Android needs Notifications enabled for the indicator to
+appear, so the **Run behind other apps** row opens Android's notification
+settings for this app.
+
+Irreversible actions keep the same **ALLOW / DENY** rule in the background. If
+the app is behind another app when approval is needed, no invisible dialog is
+treated as consent: the action is refused with "open S.A.N.T.O to allow or deny
+it". Background operation does not grant extra permissions or bypass Android's
+battery and notification rules.
 
 Turning a permission off in Android settings immediately stops the matching
 tools, and **REMOVE** in Settings deletes the saved Gemini key.

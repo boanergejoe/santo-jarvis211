@@ -113,7 +113,10 @@
   function fillModels(models, current) {
     var select = $('model');
     select.textContent = '';
-    var list = models && models.length ? models : [current || 'gemini-3.5-flash-lite'];
+    var list = models && models.length ? models.slice() : [];
+    // A model chosen by the live check may be newer than the pinned list.
+    if (current && list.indexOf(current) === -1) list.unshift(current);
+    if (!list.length) list = ['gemini-3.5-flash-lite'];
     for (var i = 0; i < list.length; i++) {
       var option = document.createElement('option');
       option.value = list[i];
@@ -479,7 +482,13 @@
         openSettings(false);
         setStatus('LOCAL', 'on');
         avatarState('active');
-        toast('Key verified. S.A.N.T.O is ready on this phone.');
+        if (result.verified === false || result.note) {
+          // Saved is still saved. Say plainly that the live check was incomplete
+          // instead of claiming a verification that did not happen.
+          toast(result.note || 'Key saved, but Gemini could not confirm it yet.', true);
+        } else {
+          toast('Key verified. S.A.N.T.O is ready on this phone.');
+        }
       };
       try {
         native('checkKey', value, id);

@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Background tasks run as a foreground service with a visible notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
@@ -77,6 +80,26 @@
             android:name=".standalone.StandaloneActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Task-scoped background operation. The notification is always visible. -->
+        <service
+            android:name=".standalone.SantoTaskService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Screen text reading. Android shows it under Settings → Accessibility
+             and only a user can switch it on; the app cannot grant it itself. -->
+        <service
+            android:name=".standalone.SantoScreenService"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/santo_accessibility" />
+        </service>
     </application>
 
 </manifest>
