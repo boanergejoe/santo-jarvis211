@@ -5,9 +5,13 @@ The APK opens a chooser with two modes:
 - **Standalone assistant** runs entirely on the phone with no desktop. The
   bundled WebView shell talks to native Kotlin (`standalone/`) for the Gemini
   key, model calls, phone tools, permissions, confirmations, voice and history.
-  A key is validated with a live request before it is saved. Tools run only with
-  the matching Android permission, and irreversible actions require an on-screen
-  Allow/Deny. Files are confined to the app's own `S.A.N.T.O` folder.
+  A live check runs before the save, but a reachable key is kept even when the
+  check is inconclusive (the app says so instead of claiming verification). Tools
+  run only with the matching Android permission, and irreversible actions require
+  an on-screen Allow/Deny that is refused while the app is in the background.
+  Screen text is read only through a user-enabled accessibility service, and
+  tasks can continue behind other apps under a visible foreground notification.
+  Files are confined to the app's own `S.A.N.T.O` folder.
 - **Desktop remote** is the WebView wrapper around the phone PWA described
   below. The desktop app must be running and reachable over HTTPS.
 

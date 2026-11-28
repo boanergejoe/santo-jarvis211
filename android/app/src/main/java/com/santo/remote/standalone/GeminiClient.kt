@@ -100,17 +100,21 @@ class GeminiClient(private val apiKey: String) {
     }
 
     private fun ladder(model: String, limit: Int = Int.MAX_VALUE): List<String> {
-        val chosen = if (model in MODELS) model else MODELS.first()
+        // Honour a model discovered by the live check too: rejecting it here
+        // would save a working name and then answer with a retired default.
+        val chosen = if (isSafeModel(model)) model else MODELS.first()
         // Validation uses the full ladder so a key can reach the pinned 2.5
         // rungs too. Answers stay capped: one request must not tour every model.
         return (listOf(chosen) + MODELS.filter { it != chosen }).distinct().take(limit)
     }
 
+    /** Safe to use as one URL path segment after the models endpoint. */
+    private fun isSafeModel(name: String): Boolean =
+        name.length <= 80 && name.matches(Regex("gemini-[A-Za-z0-9._-]+"))
+
     /** A real flash model returned by the API that is not in our pinned list. */
     private fun isUsableExtra(name: String): Boolean =
-        name.length <= 80 && name.startsWith("gemini-")
-            && name.matches(Regex("[A-Za-z0-9._-]+"))
-            && name.contains("flash")
+        isSafeModel(name) && name.contains("flash")
             && !name.contains("live") && !name.contains("image")
 
     /** Live model list for this key. Names arrive as "models/<name>". */

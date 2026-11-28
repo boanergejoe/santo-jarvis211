@@ -26,10 +26,18 @@ class SantoScreenService : AccessibilityService() {
         } catch (_: Exception) {
             null
         } ?: return
+        val owner = root.packageName?.toString().orEmpty().take(120)
+        // Never snapshot our own settings: the BYOK field is on that screen.
+        if (owner == packageName) {
+            Snapshot.packageName = owner
+            Snapshot.text = ""
+            Snapshot.updatedAt = System.currentTimeMillis()
+            return
+        }
         val lines = ArrayList<String>()
         collect(root, lines, 0)
         val text = lines.joinToString("\n").trim()
-        Snapshot.packageName = root.packageName?.toString().orEmpty().take(120)
+        Snapshot.packageName = owner
         Snapshot.text = text.take(MAX_CHARS)
         Snapshot.updatedAt = System.currentTimeMillis()
         Snapshot.active = true
@@ -47,6 +55,9 @@ class SantoScreenService : AccessibilityService() {
 
     private fun collect(node: AccessibilityNodeInfo?, lines: MutableList<String>, depth: Int) {
         if (node == null || depth > MAX_DEPTH || lines.size >= MAX_NODES) return
+        // Password fields are never part of a screen reading, even if the user
+        // has Screen access on while typing into another app.
+        if (try { node.isPassword } catch (_: Exception) { false }) return
         val label = try {
             node.text?.toString()?.trim().orEmpty()
         } catch (_: Exception) {

@@ -7,6 +7,27 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+- `v1.1.8` is **pending** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.8>. It is a
+  small follow-up to `v1.1.7`: answers now use the model name discovered by the
+  live check instead of silently falling back to a pinned default, and screen
+  snapshots exclude password fields and S.A.N.T.O's own settings so a typed key
+  cannot be read back. Tag, Release run and asset hashes are recorded here once
+  the workflow succeeds.
+- `v1.1.7` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.7>. It was
+  tagged at `b6d5a55`, whose CI matrix passed, and Release run
+  `46197504972` succeeded. It keeps the official signing identity and the
+  `santo-remote-vX.Y.Z.apk` filename. The signed APK hash is
+  `28c5c59ed54ee6c29280e0736ed21bb9f143d2fc09a0b4bb93315017d0291067`; it was
+  independently checked with `apksigner verify --print-certs` (signer digest
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`) and
+  `aapt dump badging` (`versionCode='10107'`, `versionName='1.1.7'`). It saves a
+  reachable key even when the live model check is inconclusive, with an honest
+  warning, and adds user-enabled screen-text access plus task-scoped background
+  operation behind a visible notification. All four downloaded assets matched
+  `SHA256SUMS.txt`. Physical-device QA is **still pending** for the same reason
+  as `v1.1.6`: the Infinix X669 stayed ADB unauthorized/offline.
 - `v1.1.6` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.6>. It was
   tagged at `3c1a152`, whose CI matrix passed, and Release run
@@ -115,6 +136,9 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 - `v1.1.5`: same asset layout and filename pattern, with the standalone mode
   added to the APK. Direct APK:
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.5/santo-remote-v1.1.5.apk>.
+- `v1.1.6`–`v1.1.8`: same four assets and filename pattern. Direct APK for
+  `v1.1.7`:
+  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.7/santo-remote-v1.1.7.apk>.
   Keep using the latest GitHub Release link rather than a hardcoded version if
   you want the current build.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate
@@ -148,7 +172,13 @@ Kotlin WebView wrapper.
 - Standalone is **not offline**: model replies need internet and a valid key. It
   cannot control a computer, files or other apps; that is what remote mode is for.
 - All model calls have finite timeouts and a small fallback ladder, with errors
-  redacted so a key cannot leak into the chat view.
+  redacted so a key cannot leak into the chat view. From `v1.1.8` a model name
+  discovered by the live check is also used for answers, not just stored.
+- From `v1.1.7`, screen text is available only through an Android accessibility
+  service the user enables in system settings; it reads visible text on request,
+  excludes password fields and S.A.N.T.O's own settings from `v1.1.8`, and is
+  never a screenshot. Tasks continue behind other apps under a foreground-service
+  notification, and approvals are refused while the app is not visible.
 
 ### Desktop remote (unchanged)
 

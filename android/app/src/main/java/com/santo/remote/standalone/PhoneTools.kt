@@ -484,6 +484,11 @@ class PhoneTools(private val activity: Activity) {
         if (!snapshot.active || snapshot.text.isBlank()) {
             return fail("No screen text is available yet. Keep Screen access on and ask again.")
         }
+        // Belt and braces: never return text captured from our own settings,
+        // where the user's model key may be typed.
+        if (snapshot.packageName == app.packageName) {
+            return fail("Screen text is not available while S.A.N.T.O is open.")
+        }
         val needle = query.trim()
         val answer = if (needle.isEmpty()) {
             snapshot.text

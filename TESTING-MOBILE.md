@@ -36,7 +36,7 @@ cannot be installed; the Python-side checks still run.
 |---|---|---|
 | `python tests/run_all.py` | Windows, project `.venv` | `ALL_OK` |
 | `python tests/test_pwa_browser.py` | Headless Chromium, fake microphone | `ALL_OK`; `320×640` Send on screen at `bottom=630`, plus an explicit stale `--app-h` guard |
-| `python tests/test_standalone_ui.py` | Headless Chromium, fake `SantoBridge`, no desktop or key | `ALL_OK`; no-key BYOK prompt, rejected key stays unready, verified key closes Settings, key never in DOM, live model choice, native save before UI round trip, stuck-key timeout guard, chat/local history, permission rows, Allow/Deny callbacks including Wi-Fi, tool results, no duplicated reply, bundled avatar, review/quiz panels, remote mode still reachable, no page errors |
+| `python tests/test_standalone_ui.py` | Headless Chromium, fake `SantoBridge`, no desktop or key | `ALL_OK`; no-key BYOK prompt, rejected key stays unready, verified key closes Settings, inconclusive check saves with an honest warning, key never in DOM, live model choice, native save before UI round trip, stuck-key timeout guard, chat/local history, permission rows, Allow/Deny callbacks including Wi-Fi, tool results, no duplicated reply, bundled avatar, review/quiz panels, remote mode still reachable, source checks for user-enabled screen reading, foreground-service tasks and no invisible approvals, no page errors |
 | `gradlew assembleDebug` after the phone-tool change | Windows, JDK 17 + Android SDK 34 | `BUILD SUCCESSFUL`; native phone-tool layer compiled and APK packaged with `assets/standalone/...` |
 | Phone avatar + assistant panels | Same Chromium run | `ALL_OK`; head paints at 320–1440px, follows sleep state, panel/quiz events render and quiz answers return as commands |
 | `python tests/android_device_check.py --adb … --serial emulator-5554` | Android emulator, `sdk_gphone64_x86_64` | `ALL_OK` — permissions, keyboard, audio, HOME-backgrounding, socket drop/reconnect and screen off/on |
@@ -45,7 +45,8 @@ cannot be installed; the Python-side checks still run.
 | Android WebView APK wrapper (signed release) | Emulator `sdk_gphone64_x86_64`, trusted HTTPS tunnel | `ALL_OK` — signed JKS APK installs, accepts only the HTTPS origin, pairs, opens the socket, requests/grants the mic and saves the authenticated download; audio-source start `INFO absent` (emulator has no usable mic) |
 | GitHub Release `v1.1.3` | Release run `46170185212`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all three downloaded hashes match; APK hash `81ab396e8784d6a00e854d286a07cd9c6250eaa27fca75ec7652a56c8aa7f6d6` |
 | GitHub Release `v1.1.5` | Release run `46175490593`, public asset downloads | `success` — signed APK with standalone + remote modes, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `9c660d2d8965e90d6600fe1cc8948570fcdba2943d1b8c12119a38ad0ff6d3e7`; signer digest, `versionCode='10105'`, `versionName='1.1.5'`, both activities and bundled standalone assets verified; no key material or browser network calls in standalone JavaScript |
-| GitHub Release `v1.1.7` | Release run pending, public asset downloads | Pending — tagged from this tree; signed APK, source archives and `SHA256SUMS.txt` must match, with `versionName='1.1.7'` and signer digest `0b363b3a…79c7bc` |
+| GitHub Release `v1.1.7` | Release run `46197504972`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `28c5c59ed54ee6c29280e0736ed21bb9f143d2fc09a0b4bb93315017d0291067`; signer digest `0b363b3a…79c7bc`, `versionCode='10107'`, `versionName='1.1.7'` verified; inconclusive key saves, screen access and background tasks are in the signed build |
+| GitHub Release `v1.1.8` | Release run pending, public asset downloads | Pending — tag from this tree; must keep the pinned signer and `versionName='1.1.8'` |
 | Physical Android device | Infinix X669 attached, ADB transport unauthorized/offline | Pending — no install or display check could run; see [RELEASE.md](RELEASE.md) |
 | Physical iPhone / iPad | Not available | Pending |
 
@@ -103,9 +104,10 @@ $env:ANDROID_HOME = $sdk
 `tests/test_standalone_ui.py` does not need a phone, a desktop, a tunnel or a real
 key. It copies the APK's `assets/standalone/` shell plus the shared avatar files
 from `mobile/` into a temporary folder, injects a fake `SantoBridge` into
-Chromium and drives the real bundled HTML/JS. It also rejects a fake bad key
-before accepting a good one, checks the permission list and the Allow/Deny
-callbacks (including Wi-Fi), and prints tool results in the conversation. Source
+Chromium and drives the real bundled HTML/JS. It also rejects an explicitly
+rejected key while still accepting an inconclusively checked one, checks the
+permission list and the Allow/Deny callbacks (including Wi-Fi), and prints tool
+results in the conversation. Source
 assertions guard the security boundaries: no desktop URL, no browser network
 requests, no embedded key literal, direct HTTPS model calls in native Kotlin,
 Keystore-backed BYOK with no `getKey`-style bridge method, manifest permissions,

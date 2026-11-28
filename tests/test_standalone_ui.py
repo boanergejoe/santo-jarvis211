@@ -118,6 +118,8 @@ def source_checks():
     check("put(\"verified\", validation.verified)" in bridge
           and "result.verified === false" in js,
           "the UI says plainly when a saved key was not confirmed")
+    check("isSafeModel(model)" in client,
+          "a live-discovered model is used for answers, not merely stored")
 
     # Screen access and background operation are consent-based and visible.
     screen_service = (KOTLIN / "standalone" / "SantoScreenService.kt").read_text(encoding="utf-8")
@@ -140,6 +142,9 @@ def source_checks():
     check("\"read_screen\"" in tools and "special = listOf(\"screen\")" in tools
           and "if (!granted(\"screen\"))" in tools,
           "screen reading is task-scoped and stops when permission is off")
+    check("node.isPassword" in screen_service and "owner == packageName" in screen_service
+          and "snapshot.packageName == app.packageName" in tools,
+          "screen snapshots exclude password fields and the app's own key settings")
     check("SantoTaskService.start(app)" in bridge and "SantoTaskService.stop(app)" in bridge,
           "the background indicator follows a task from start to finish")
     check("inForeground" in activity and "Approval.UNAVAILABLE" in bridge,

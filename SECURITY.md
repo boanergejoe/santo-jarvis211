@@ -123,8 +123,9 @@ in Android settings from the **Screen access** row. Android itself lists the
 service under Accessibility, so it is visible and revocable in the OS.
 
 - It reads the text of the current window (labels and content descriptions),
-  not screenshots, pixels or keystrokes. It stores one in-memory snapshot and
-  keeps no history of what it saw.
+  not screenshots, pixels or keystrokes. Password fields and S.A.N.T.O's own
+  settings are excluded, so a typed model key never enters a screen reading.
+  It stores one in-memory snapshot and keeps no history of what it saw.
 - It runs only when a model calls the tool in response to a request you made.
   There is no continuous upload and no screen recording.
 - If the permission is switched off, the tool refuses to run and the assistant

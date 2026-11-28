@@ -11,8 +11,8 @@ like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
 `v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
-`v1.1.7`, is **published and downloadable** from
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.7):
+`v1.1.8`, is **published and downloadable** from
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.8):
 it includes a signed Android APK with standalone and desktop-remote modes,
 source archives and `SHA256SUMS.txt`. Windows, macOS and Linux installers are
 not built; `python setup.py` is the supported desktop install path.
@@ -176,7 +176,7 @@ The phone is a real voice endpoint, not just a text dashboard:
 Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access and
-background tasks described below are all in the published `v1.1.7` APK.
+background tasks described below are all in the published `v1.1.8` APK.
 
 1. Open **Settings** and paste your own **Gemini API key**, then **SAVE KEY**.
    The app makes a live request to Gemini first. A key Gemini explicitly rejects

@@ -54,6 +54,32 @@ desktop app's dashboard on the same origin as the page you installed:
 Use HTTPS and pair only devices you trust. See [SECURITY.md](SECURITY.md) for
 transport details, token lifetimes and revocation.
 
+## What standalone mode does
+
+Standalone mode on Android has no desktop and no pairing token:
+
+- Your Gemini API key is encrypted with a non-exportable Android Keystore key and
+  is sent only as an HTTPS header to `generativelanguage.googleapis.com`. It is
+  never shown to the page's JavaScript, written to logs or bundled in the APK.
+  A live check runs before saving, but a reachable key is still stored if that
+  check cannot confirm a model name; the app reports it as unconfirmed.
+- Chat text and history stay on the phone. Assistant replies come directly from
+  Gemini; there is no S.A.N.T.O server in the path.
+- **Screen access** is off until you enable it in Android's Accessibility
+  settings. Only when you ask about your screen can a tool read one in-memory
+  snapshot of the current window's text (labels and content descriptions).
+  Password fields and S.A.N.T.O's own settings are excluded, so a typed key is
+  not captured. There are no screenshots, pixels, keystrokes, recordings,
+  screen-history files or continuous uploads. Turning the Android setting off
+  stops the tool at once.
+- A task that continues behind other apps runs as a foreground service with the
+  persistent notification "S.A.N.T.O is working". It is scoped to your request
+  and stops when the task ends; Notifications must be enabled to see it. No
+  extra permission is granted by running in the background, and an Allow/Deny
+  approval is refused if the app is not visible.
+
+See [SECURITY.md](SECURITY.md) for the boundaries and how to revoke them.
+
 ## What S.A.N.T.O does not do
 
 - It does not require an account or send telemetry to the project maintainer.
