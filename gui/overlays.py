@@ -1661,6 +1661,7 @@ class RemoteKeyOverlay(QWidget):
         """)
         self._expiry          = time.time() + expiry_secs
         self._on_new_key      = None
+        self._on_manage       = None
         self._auto_login_url  = auto_login_url
         self._manual_url      = manual_url or url
 
@@ -1783,6 +1784,20 @@ class RemoteKeyOverlay(QWidget):
         new_btn.clicked.connect(self._refresh_key)
         btn_row.addWidget(new_btn)
 
+        devices_btn = QPushButton("DEVICES")
+        devices_btn.setFixedHeight(32)
+        devices_btn.setFont(hud_font(8, QFont.Weight.Bold))
+        devices_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        devices_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: {C.PANEL}; color: {C.PRI};
+                border: 1px solid {C.PRI_DIM}; border-radius: 5px;
+            }}
+            QPushButton:hover {{ background: {C.PRI_GHO}; border: 1px solid {C.PRI}; }}
+        """)
+        devices_btn.clicked.connect(self._manage_devices)
+        btn_row.addWidget(devices_btn)
+
         close_btn = QPushButton("DISMISS")
         close_btn.setFixedHeight(32)
         close_btn.setFont(hud_font(8, QFont.Weight.Bold))
@@ -1805,6 +1820,13 @@ class RemoteKeyOverlay(QWidget):
 
     def set_new_key_callback(self, fn) -> None:
         self._on_new_key = fn
+
+    def set_devices_callback(self, fn) -> None:
+        self._on_manage = fn
+
+    def _manage_devices(self):
+        if self._on_manage:
+            self._on_manage()
 
     def _update_qr(self, url: str) -> None:
         if not url:
@@ -1899,6 +1921,206 @@ class RemoteKeyOverlay(QWidget):
 
     def _do_close(self):
         self._ctimer.stop()
+        self.hide()
+        self.closed.emit()
+
+
+class DevicesOverlay(QWidget):
+    """Named paired-device list with individual rename/revoke and revoke-all.
+
+    Only the safe handle (`id`) is shown. Session keys and device tokens never
+    reach this widget — see DashboardServer._device_list().
+    """
+
+    closed = pyqtSignal()
+    _OW, _OH = 470, 440
+
+    def __init__(self, devices: list[dict], list_fn=None, rename_fn=None,
+                 revoke_fn=None, revoke_all_fn=None, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            DevicesOverlay {{
+                background: rgba(0, 4, 12, 0.97);
+                border: 1px solid {C.BORDER_B};
+                border-radius: 14px;
+            }}
+        """)
+        self._list_fn = list_fn
+        self._rename_fn = rename_fn
+        self._revoke_fn = revoke_fn
+        self._revoke_all_fn = revoke_all_fn
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 12, 18, 12)
+        lay.setSpacing(5)
+
+        title = QLabel("◈  PAIRED DEVICES")
+        title.setFont(hud_font(12, QFont.Weight.Bold))
+        title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(title)
+
+        self._status = QLabel("")
+        self._status.setFont(hud_font(8))
+        self._status.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+        self._status.setWordWrap(True)
+        lay.addWidget(self._status)
+
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setStyleSheet("background: transparent;")
+        self._rows = QWidget()
+        self._rows.setStyleSheet("background: transparent;")
+        self._row_lay = QVBoxLayout(self._rows)
+        self._row_lay.setContentsMargins(2, 2, 2, 2)
+        self._row_lay.setSpacing(6)
+        self._scroll.setWidget(self._rows)
+        lay.addWidget(self._scroll)
+
+        btn_row = QHBoxLayout()
+
+        def _btn(text, fn, color=C.PRI):
+            b = QPushButton(text)
+            b.setFixedHeight(30)
+            b.setFont(hud_font(8, QFont.Weight.Bold))
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet(f"""
+                QPushButton {{
+                    background: {C.PANEL}; color: {color};
+                    border: 1px solid {C.BORDER_B}; border-radius: 5px;
+                }}
+                QPushButton:hover {{ background: {C.PRI_GHO}; }}
+            """)
+            b.clicked.connect(fn)
+            btn_row.addWidget(b)
+            return b
+
+        self._revoke_all_btn = _btn("REVOKE ALL", self._revoke_all, C.RED)
+        _btn("REFRESH", self._refresh)
+        _btn("CLOSE", self._do_close)
+        lay.addLayout(btn_row)
+
+        self.render(devices)
+
+    def render(self, devices: list[dict]) -> None:
+        while self._row_lay.count():
+            item = self._row_lay.takeAt(0)
+            w = item.widget()
+            if w:
+                w.deleteLater()
+        self._revoke_all_btn.setProperty("armed", False)
+        self._revoke_all_btn.setText("REVOKE ALL")
+
+        if not devices:
+            empty = QLabel("No paired devices yet. Pair a phone to see it here.")
+            empty.setFont(hud_font(8))
+            empty.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+            self._row_lay.addWidget(empty)
+            return
+
+        for dev in devices:
+            row = QFrame()
+            row.setStyleSheet(
+                f"QFrame {{ background: {C.PANEL2}; "
+                f"border: 1px solid {C.BORDER}; border-radius: 8px; }}")
+            rlay = QVBoxLayout(row)
+            rlay.setContentsMargins(10, 8, 10, 8)
+            rlay.setSpacing(4)
+
+            name = dev.get("name") or "Unnamed device"
+            state = ("CONNECTED" if dev.get("connected") else
+                     "remembered")
+            if dev.get("self"):
+                state += " · this browser"
+            head = QLabel(f"{name}  ·  {state}")
+            head.setFont(hud_font(9, QFont.Weight.Bold))
+            head.setStyleSheet(
+                f"color: {C.GREEN if dev.get('connected') else C.PRI}; "
+                f"background: transparent;")
+            rlay.addWidget(head)
+
+            meta = QLabel(
+                f"{dev.get('method', '')}  ·  {dev.get('id', '')}"
+                + (f"  ·  muted" if dev.get("muted") else ""))
+            meta.setFont(hud_font(7))
+            meta.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+            rlay.addWidget(meta)
+
+            edit_row = QHBoxLayout()
+            edit = QLineEdit(dev.get("name", ""))
+            edit.setPlaceholderText("Device name")
+            edit.setFont(hud_font(8))
+            edit.setStyleSheet(
+                f"background: {C.BG}; color: {C.PRI}; "
+                f"border: 1px solid {C.BORDER}; border-radius: 4px;")
+            edit_row.addWidget(edit)
+
+            def _save(device_id=dev.get("id", ""), field=edit):
+                self._apply(self._rename_fn, device_id, field.text().strip())
+
+            save = QPushButton("SAVE")
+            save.setFont(hud_font(7, QFont.Weight.Bold))
+            save.setStyleSheet(
+                f"background: {C.PANEL}; color: {C.PRI}; "
+                f"border: 1px solid {C.PRI_DIM}; border-radius: 4px;")
+            save.clicked.connect(_save)
+            edit_row.addWidget(save)
+
+            revoke = QPushButton("REVOKE")
+            revoke.setFont(hud_font(7, QFont.Weight.Bold))
+            revoke.setStyleSheet(
+                f"background: transparent; color: {C.RED}; "
+                f"border: 1px solid {C.BORDER}; border-radius: 4px;")
+
+            def _revoke(device_id=dev.get("id", ""), button=revoke):
+                if button.property("armed"):
+                    self._apply(self._revoke_fn, device_id)
+                else:
+                    button.setProperty("armed", True)
+                    button.setText("SURE?")
+
+            revoke.clicked.connect(_revoke)
+            edit_row.addWidget(revoke)
+            rlay.addLayout(edit_row)
+            self._row_lay.addWidget(row)
+        self._row_lay.addStretch()
+
+    def _apply(self, fn, *args) -> None:
+        if not fn:
+            return
+        try:
+            result = fn(*args)
+            if isinstance(result, dict) and result.get("ok") is False:
+                self._status.setText(str(result.get("error", "That did not work.")))
+            else:
+                self._status.setText("")
+        except Exception as exc:
+            self._status.setText(f"Could not change devices: {exc}")
+        self._refresh()
+        # A revoke is scheduled on the asyncio loop by main.py; the first read
+        # can still see the old list. Pick up the settled state a moment later.
+        QTimer.singleShot(600, self._refresh)
+
+    def _refresh(self) -> None:
+        if not self.isVisible() or not self._list_fn:
+            return
+        try:
+            self.render(self._list_fn() or [])
+        except Exception as exc:
+            self._status.setText(f"Could not list devices: {exc}")
+
+    def _revoke_all(self) -> None:
+        if not self._revoke_all_fn:
+            return
+        if not self._revoke_all_btn.property("armed"):
+            self._revoke_all_btn.setProperty("armed", True)
+            self._revoke_all_btn.setText("SURE? REVOKE ALL")
+            return
+        self._apply(self._revoke_all_fn)
+
+    def _do_close(self):
         self.hide()
         self.closed.emit()
 

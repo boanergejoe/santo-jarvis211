@@ -15,7 +15,7 @@ import time
 import random
 from pathlib import Path
 
-from core import appidentity, outcome
+from core import appidentity, confirm, outcome
 from core.lazyimport import LazyModule, installed
 
 # pyautogui and pyperclip are imported on first USE, not at launch — see
@@ -360,6 +360,8 @@ def _close_app(app_name: str, confirmed_index: int | None = None) -> str:
           obeyed.
         * Two equally good matches is a question, not a coin toss. Closing the
           wrong window loses somebody's unsaved work.
+        * It asks the USER first through core.confirm, on a target-specific
+          key. Nothing is closed until a person presses CONFIRM.
         * It asks politely — WM_CLOSE on Windows, SIGTERM elsewhere — so an
           application with unsaved changes gets to say so, and it NEVER
           escalates to a kill.
@@ -428,6 +430,27 @@ def _close_app(app_name: str, confirmed_index: int | None = None) -> str:
         print(f"[ComputerControl] close_app: '{app_name}' -> {target_name} "
               f"(also matched: {', '.join(n for n, _ in ranked[1:5])})")
 
+    # The polite close request below is still an interruption: an unsaved
+    # document can be lost even though no process is killed. `confirmed_index`
+    # above was only ever a way to pick WHICH app, never a human's permission —
+    # so it must not satisfy this gate.
+    if confirm.pending_title():
+        return outcome.ask(
+            "close_app",
+            "there is already a confirmation waiting on screen - the user has "
+            "to answer that one first",
+            app=app_name, matched=target_name,
+        )
+    return confirm.request(
+        key=f"close_app:{target_name.lower()}",
+        title="Close an application?",
+        detail=f"Ask {target_name} to close. Any unsaved work may be lost.",
+        run=lambda a=app_name, n=target_name, g=group: _close_app_now(a, n, g),
+    )
+
+
+def _close_app_now(app_name: str, target_name: str, group: list) -> str:
+    """Send the polite close requests, then report only what was observed."""
     closed, still_open, reason = 0, 0, ""
     for match in group:
         gone, detail = appidentity.request_close(match)

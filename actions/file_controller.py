@@ -10,6 +10,7 @@ try:
 except ImportError:
     _SEND2TRASH = False
 
+from core import confirm, outcome
 from core.undo import push_undo
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
@@ -266,14 +267,19 @@ def create_folder(path: str, name: str = "") -> str:
         return f"Could not create folder: {e}"
 
 
-def delete_file(path: str, name: str = "") -> str:
+def _delete_target(path: str, name: str = ""):
+    """Resolve and check a delete target before anybody is asked to approve it.
+
+    Refusing a protected directory or a missing file here means the HUD never
+    shows a confirmation for something that could not be deleted anyway.
+    Returns (target, error_message) — never both, never neither."""
     try:
         base   = _resolve_path(path)
         target = (base / name) if name else base
         if not _is_safe_path(target):
-            return f"Access denied: {target}"
+            return None, f"Access denied: {target}"
         if not target.exists():
-            return f"Not found: {target.name}"
+            return None, f"Not found: {target.name}"
 
         # Safe-directory check — protect critical user folders
         protected = {
@@ -281,19 +287,56 @@ def delete_file(path: str, name: str = "") -> str:
             _get_pictures(), _get_music(), _get_videos(), Path.home()
         }
         if target.resolve() in {p.resolve() for p in protected}:
-            return f"Protected directory, cannot delete: {target.name}"
+            return None, f"Protected directory, cannot delete: {target.name}"
+        return target, None
+    except PermissionError:
+        return None, f"Permission denied: {path}"
+    except Exception as e:
+        return None, f"Could not delete: {e}"
 
+
+def _delete_file_now(target: Path) -> str:
+    """The actual delete. Only ever called by the confirmation gate."""
+    try:
         original = target.resolve()
         result   = _safe_trash(target)
         if result.startswith("Moved to Trash"):
             push_undo(f"deleted {original.name}",
                       lambda p=original: _restore_from_trash(p))
         return result
-
     except PermissionError:
-        return f"Permission denied: {path}"
+        return f"Permission denied: {target}"
     except Exception as e:
         return f"Could not delete: {e}"
+
+
+def delete_file(path: str, name: str = "") -> str:
+    """Park a deletion behind the same human gate as shutdown and Wi-Fi.
+
+    Trash and undo are still used — they are why a mistake is recoverable — but
+    "recoverable" is not the same as "does not need asking". A file the model
+    decided to delete is gone from where the user put it until somebody undoes
+    it, so a person presses the button first. The key names the exact target,
+    which stops a late answer from deleting a different file.
+    """
+    target, error = _delete_target(path, name)
+    if error:
+        return error
+    original = target.resolve()
+    if confirm.pending_title():
+        return outcome.ask(
+            "file_controller",
+            "there is already a confirmation waiting on screen - the user "
+            "has to answer that one first",
+            action="delete", target=original.name,
+        )
+    return confirm.request(
+        key=f"delete:{original.as_posix().lower()}",
+        title="Delete a file or folder?",
+        detail=f"Move '{original.name}' from {original.parent.name}/ to Trash. "
+               f"It can be undone afterwards.",
+        run=lambda t=target: _delete_file_now(t),
+    )
 
 
 def move_file(path: str, name: str = "", destination: str = "") -> str:

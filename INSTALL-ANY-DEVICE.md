@@ -59,8 +59,10 @@ text are sent to whichever AI provider you configure.
 The pairing key expires after ten minutes. Both QR pairing and manual pairing
 issue a persistent device token, so a desktop restart does **not** unpair the
 phone: the app asks for a fresh short-lived session token in the background.
-A device stays remembered until you press **Revoke all devices** in the desktop
-app, which also cuts its live socket and any pending connection tickets.
+A device stays remembered until you revoke it. Open **Remote Control → DEVICES**
+in the desktop app to see the paired devices by name, rename one, or revoke just
+that phone — including its live socket and pending tickets. **Revoke all devices**
+in the same panel still removes every paired device at once.
 
 ## 2. Install it
 
@@ -145,9 +147,10 @@ The phone is a real voice endpoint, not just a text dashboard:
   embedded in a link.
 - **Same desktop actions.** Commands enter the same conversation as spoken ones,
   so every Windows/macOS/Linux control is available: apps, files, volume,
-  brightness, windows, browser, reminders, messaging and more. For the three
-  irreversible ones (shutdown, restart, Wi-Fi), the confirmation banner appears
-  on the phone as well as the desktop — either device can approve it.
+  brightness, windows, browser, reminders, messaging and more. For irreversible
+  actions (shutdown, restart, Wi-Fi changes, file deletion, app closing and
+  message sending), the confirmation banner appears on the phone as well as the
+  desktop — either device can approve it.
 - **Files both ways.** Attachments upload to the computer; files the assistant
   receives appear as download cards on every paired device.
 - **Discovery without a native app.** `GET /api/discovery` publishes the protocol

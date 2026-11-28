@@ -137,6 +137,38 @@ class JarvisUI:
         self._win.on_remote_clicked = cb
 
     @property
+    def on_devices_list(self):
+        return self._win.on_devices_list
+
+    @on_devices_list.setter
+    def on_devices_list(self, cb):
+        self._win.on_devices_list = cb
+
+    @property
+    def on_device_rename(self):
+        return self._win.on_device_rename
+
+    @on_device_rename.setter
+    def on_device_rename(self, cb):
+        self._win.on_device_rename = cb
+
+    @property
+    def on_device_revoke(self):
+        return self._win.on_device_revoke
+
+    @on_device_revoke.setter
+    def on_device_revoke(self, cb):
+        self._win.on_device_revoke = cb
+
+    @property
+    def on_devices_revoke_all(self):
+        return self._win.on_devices_revoke_all
+
+    @on_devices_revoke_all.setter
+    def on_devices_revoke_all(self, cb):
+        self._win.on_devices_revoke_all = cb
+
+    @property
     def on_interrupt(self):
         return self._win.on_interrupt
 

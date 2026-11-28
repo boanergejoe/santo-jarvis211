@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 
-from core import outcome
+from core import confirm, outcome
 from core.lazyimport import LazyModule, installed
 
 # Imported on first USE, not at launch — see core/lazyimport.py. PAUSE is 0.06
@@ -340,20 +340,42 @@ def send_message(
         )
 
     preview = message_text[:50] + ("…" if len(message_text) > 50 else "")
-    print(f"[SendMessage] 📨 {platform} → {receiver}: {preview}")
-    if player:
-        player.write_log(f"[msg] {platform} → {receiver}")   # the message itself IS the news
 
-    threading.Thread(
-        target=_send_and_report,
-        args=(player, platform, receiver, message_text),
-        daemon=True, name="send-message",
-    ).start()
+    # A message reaches a real person and cannot be unsent. The old gate here
+    # was "the model said send", which is not a person saying send. The key
+    # names the platform and recipient so an answer to an earlier prompt cannot
+    # approve a different message.
+    if confirm.pending_title():
+        return outcome.ask(
+            "send_message",
+            "there is already a confirmation waiting on screen - the user has "
+            "to answer that one first",
+            to=receiver, platform=platform,
+        )
+    return confirm.request(
+        key=f"send_message:{platform.lower()}:{receiver.lower()}",
+        title="Send a message?",
+        detail=f"Send to {receiver} on {platform}: {preview}",
+        run=lambda: _start_send(player, platform, receiver, message_text),
+    )
+
+
+def _start_send(player, platform: str, receiver: str, message_text: str) -> str:
+    """Begin the send after a person has approved it, and report the ending."""
+    print(f"[SendMessage] 📨 {platform} → {receiver}: "
+          f"{message_text[:50]}{'…' if len(message_text) > 50 else ''}")
+    if player:
+        player.write_log(f"[msg] {platform} → {receiver}")  # the message IS the news
 
     # Sending opens an application, searches for a person and types — several
     # seconds during which the old code held the whole conversation still. The
     # answer goes out now and the result follows, which is the shape
     # whatsapp_call.py settled on for the same reason.
+    threading.Thread(
+        target=_send_and_report,
+        args=(player, platform, receiver, message_text),
+        daemon=True, name="send-message",
+    ).start()
     return outcome.started("send_message", platform=platform, to=receiver)
 
 

@@ -585,6 +585,10 @@ door stayed:
 * **"Revoke all devices" now ends the live sessions** it always claimed to. It
   cleared the remembered devices and left every session those devices had
   already opened working, which is the one case anybody presses it for.
+* **Paired devices are manageable individually.** Remote Control → DEVICES lists
+  them by name, renames one, and revokes one phone at a time; global revoke is
+  still there. The list and `/api/devices` never expose a session key or device
+  token.
 * When HTTPS *is* switched on, commands are **AES-256-GCM**, not AES-CBC. CBC
   concealed a message and did nothing to stop one being changed; an attacker on
   the same network could flip bits and the assistant would act on whatever fell
@@ -802,7 +806,7 @@ if action in _DANGEROUS_ACTIONS:            # {"restart", "shutdown"}
 
 `confirmed` is a **tool parameter, which means the model fills it in.** Nothing stopped it sending `confirmed=yes` on the first call and nothing checked that a human was ever involved. It was a convention, not a gate. And its coverage was two actions — so `toggle_wifi`, which cuts the assistant's own connection to the Live API and therefore *cannot be asked to undo itself*, went through with no gate at all.
 
-The token is now issued by the interface. Shutdown, restart and WiFi put a banner on the HUD and **return immediately**; the action runs only if you press CONFIRM. Nothing blocks — S.A.N.T.O keeps talking while the banner is up — so this is **cheaper than the old gate**, which burned two tool round trips on every power command.
+The token is now issued by the interface. Shutdown, restart, WiFi, file deletion, app closing and message sending put a banner on the HUD and **return immediately**; the action runs only if you press CONFIRM. Nothing blocks — S.A.N.T.O keeps talking while the banner is up — so this is **cheaper than the old gate**, which burned two tool round trips on every power command. Each prompt is keyed to its exact target, so an answer to an earlier one cannot approve a different deletion or message.
 
 > The split between the two mechanisms is about reversibility, not about how alarming a word sounds. Anything undoable is done at once; only the genuinely irreversible asks. An assistant that checks with you before turning the volume down is one you stop talking to.
 

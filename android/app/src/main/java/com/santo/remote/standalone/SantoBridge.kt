@@ -39,6 +39,10 @@ class SantoBridge(
     private val voice = StandaloneVoice(activity) { payload -> fire("__santoVoice", payload) }
     private val confirmations = ConcurrentHashMap<String, Confirmation>()
     private val seq = AtomicInteger()
+    // Only a key that passed the live check may be written. JavaScript is
+    // untrusted code inside this WebView: it must not be able to skip the
+    // verification step by calling setKey directly.
+    @Volatile private var validatedKey: String = ""
 
     private class Confirmation(val latch: CountDownLatch, val answer: AtomicBoolean)
 
@@ -63,10 +67,20 @@ class SantoBridge(
 
     @JavascriptInterface
     fun setKey(value: String): String {
-        val saved = repository.saveKey(value)
+        val key = value.trim()
+        val verified = validatedKey.isNotEmpty() && key == validatedKey
+        if (!verified) {
+            return json(false, "Check this key first before saving it.")
+                .put("hasKey", repository.hasKey())
+                .toString()
+        }
+        // checkKey has already stored it natively. Re-saving is redundant, but
+        // the round trip must still report the truth rather than a guess.
+        val hasKey = repository.hasKey()
+        val saved = hasKey || repository.saveKey(key)
         val message = if (saved) "Key saved on this device."
-        else "That key could not be saved. ${repository.keyError()}".trim()
-        return json(saved, message)
+        else "That key could not be saved. ${redact(repository.keyError(), key)}"
+        return json(saved, message.trim())
             .put("hasKey", repository.hasKey())
             .toString()
     }
@@ -89,19 +103,22 @@ class SantoBridge(
                 // Persist natively too: the JS round trip must never be the only
                 // thing between a verified key and a phone that can use it.
                 val saved = repository.saveKey(key)
-                if (saved) repository.selectModel(validation.model)
+                if (saved) {
+                    validatedKey = key
+                    repository.selectModel(validation.model)
+                }
                 val payload = if (saved) {
                     json(true).put("valid", true).put("hasKey", true)
                         .put("model", validation.model)
                 } else {
-                    json(false, "That key could not be saved. ${repository.keyError()}".trim())
+                    json(false, ("That key could not be saved. "
+                        + redact(repository.keyError(), key)).trim())
                         .put("valid", false).put("hasKey", false)
                 }
                 result(id, payload)
             } catch (e: Throwable) {
-                val message = (e.message ?: "That key could not be verified.")
-                    .replace(key, "[redacted]").take(200)
-                result(id, json(false, message).put("valid", false).put("hasKey", false))
+                result(id, json(false, safeError(e, key))
+                    .put("valid", false).put("hasKey", false))
             }
         }
     }
@@ -109,6 +126,9 @@ class SantoBridge(
     @JavascriptInterface
     fun clearKey(): String {
         repository.clearKey()
+        // Forget the verified key too. Otherwise JavaScript could call setKey
+        // with the old value after a clear and restore it without a live check.
+        validatedKey = ""
         return okJson().put("hasKey", false).toString()
     }
 
@@ -316,6 +336,19 @@ class SantoBridge(
         val cleaned = value.trim().take(64).replace(Regex("[^A-Za-z0-9_-]"), "")
         return cleaned.ifEmpty { "0" }
     }
+
+    /** Error text goes to a toast — the key itself must never travel with it. */
+    private fun redact(text: String, key: String): String {
+        var out = text
+        if (key.length >= 8) out = out.replace(key, "[redacted]")
+        return out.replace(Regex("AIza[0-9A-Za-z_\\-]{10,}"), "[redacted]")
+            .take(200)
+    }
+
+    private fun safeError(e: Throwable, key: String): String =
+        redact(e.message ?: e.javaClass.simpleName, key).ifEmpty {
+            "That key could not be verified."
+        }
 
     companion object {
         const val REQ_MIC = 2204

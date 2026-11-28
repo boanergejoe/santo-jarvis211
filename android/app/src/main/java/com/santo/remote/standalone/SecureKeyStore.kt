@@ -39,35 +39,54 @@ class SecureKeyStore(context: Context) {
             return false
         }
         lastError = ""
-        return try {
+        val aesKey = ByteArray(32)
+        // One flat try: the earlier nested version lost its finally block and
+        // sent the Kotlin compiler's control-flow checker into an infinite
+        // recursion. Keeping the AES bytes inside this block also guarantees
+        // they are wiped on every path.
+        val saved = try {
+            // Hold the old ciphertext until the new one is on disk. A failed
+            // replacement must not destroy a key that worked before.
+            val previousWrapped = prefs.getString(KEY_WRAPPED, null)
+            val previousIv = prefs.getString(KEY_IV, null)
+            val previousCipher = prefs.getString(KEY_CIPHER, null)
+
+            SecureRandom().nextBytes(aesKey)
             val entry = rsaEntry()
-            val aesKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            try {
-                val wrapped = Cipher.getInstance(RSA_TRANSFORMATION).apply {
-                    init(Cipher.ENCRYPT_MODE, entry.certificate.publicKey, oaepSpec())
-                }.doFinal(aesKey)
+            val wrapped = Cipher.getInstance(RSA_TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, entry.certificate.publicKey, oaepSpec())
+            }.doFinal(aesKey)
 
-                val aes = Cipher.getInstance(AES_TRANSFORMATION).apply {
-                    init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"))
-                }
-                val iv = aes.iv
-                val cipherText = aes.doFinal(secret.toByteArray(Charsets.UTF_8))
-
-                prefs.edit()
-                    .putString(KEY_WRAPPED, b64(wrapped))
-                    .putString(KEY_IV, b64(iv))
-                    .putString(KEY_CIPHER, b64(cipherText))
-                    .apply()
-                true
-            } finally {
-                aesKey.fill(0)
+            val aes = Cipher.getInstance(AES_TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"))
             }
+            val iv = aes.iv
+            val cipherText = aes.doFinal(secret.toByteArray(Charsets.UTF_8))
+
+            // commit(), not apply(): a "saved" key that has not reached disk
+            // can vanish when the app is killed a moment later.
+            val written = prefs.edit()
+                .putString(KEY_WRAPPED, b64(wrapped))
+                .putString(KEY_IV, b64(iv))
+                .putString(KEY_CIPHER, b64(cipherText))
+                .commit()
+            if (!written) {
+                prefs.edit()
+                    .putString(KEY_WRAPPED, previousWrapped)
+                    .putString(KEY_IV, previousIv)
+                    .putString(KEY_CIPHER, previousCipher)
+                    .commit()
+                lastError = "Android could not write the key to this phone."
+            }
+            written
         } catch (e: Exception) {
-            clearSecret()
             lastError = "Android Keystore refused to store the key: " +
                 (e.message ?: e.javaClass.simpleName)
             false
+        } finally {
+            aesKey.fill(0)
         }
+        return saved
     }
 
     fun loadSecret(): String? {
@@ -89,9 +108,13 @@ class SecureKeyStore(context: Context) {
                 aesKey.fill(0)
             }
         } catch (e: Exception) {
-            // A restored backup or changed keystore can leave unreadable data.
-            // Removing it makes the UI show the honest "add key" state.
-            clearSecret()
+            // A locked keystore, a restored backup or a transient hardware
+            // failure can make a GOOD key temporarily unreadable. Deleting the
+            // ciphertext here used to turn that into a permanently lost key:
+            // the UI showed "add key" and the next save overwrote it. Report
+            // the problem instead and leave the stored bytes untouched.
+            lastError = "The stored key could not be read just now: " +
+                (e.message ?: e.javaClass.simpleName)
             null
         }
     }
@@ -101,7 +124,7 @@ class SecureKeyStore(context: Context) {
             .remove(KEY_WRAPPED)
             .remove(KEY_IV)
             .remove(KEY_CIPHER)
-            .apply()
+            .commit()
     }
 
     private fun rsaEntry(): KeyStore.PrivateKeyEntry {

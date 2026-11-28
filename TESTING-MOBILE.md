@@ -207,6 +207,8 @@ on both platforms and record the results.
 | 12 | With reduced motion enabled, animations stop but controls still work | ☐ | ☐ |
 | 13 | Pair, restart the desktop app, confirm automatic renewal; revoke devices and confirm the phone is unpair | ☐ | ☐ |
 | 14 | Apply a PWA update notice; shell refreshes without losing pairing | ☐ | ☐ |
+| 15 | On the desktop, open Remote Control → DEVICES; confirm a paired phone is named and rename it | ☐ | ☐ |
+| 16 | Revoke one named device from the desktop; that phone loses access while the other stays connected | ☐ | ☐ |
 
 ### Recording results
 

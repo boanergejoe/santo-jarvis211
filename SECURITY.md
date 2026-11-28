@@ -11,13 +11,17 @@ A phone with a valid session can:
 - send text and microphone audio into the desktop conversation;
 - use the same desktop actions as spoken commands — apps, files, windows, volume,
   brightness, browser, reminders and any configured messaging plugin;
-- approve or deny irreversible confirmations (shutdown, restart, Wi-Fi) from the
-  phone as well as the desktop;
+- approve or deny irreversible confirmations from the phone as well as the
+  desktop: shutdown, restart, Wi-Fi changes, file deletion, app closing and
+  message sending;
 - upload files to the machine and download files the assistant produces;
 - receive assistant replies, which are mirrored to every paired phone.
 
 There is no per-command approval policy and no separate low-privilege phone
-role. Treat the device token as a bearer credential.
+role: an approved device still acts with the desktop user's permissions. The
+desktop now lists paired devices by name and can rename or revoke **one** of
+them; that is device management, not a read-only role. Treat the device token
+as a bearer credential.
 
 ## Credentials and storage
 
@@ -25,7 +29,7 @@ role. Treat the device token as a bearer credential.
 |---|---|---|
 | Gemini / plugin API keys | `config/api_keys.json` on the desktop | Git-ignored. Never commit it. |
 | Dashboard TLS key | `config/certs/` on the desktop | Generated locally; git-ignored. |
-| Paired device tokens | `config/api_keys.json` via `memory/config_manager.py` | Survive a desktop restart until **Revoke all devices**. |
+| Paired device tokens | `config/api_keys.json` via `memory/config_manager.py` | Survive a desktop restart until that device is revoked or **Revoke all devices** is pressed. |
 | Session token + pairing key | Browser `sessionStorage` (`santo_token`, `santo_key`) | Lasts for the tab/session; the desktop token expires after 12 hours. |
 | Device token, device id, mute preference | Browser `localStorage` (`santo_device_token`, `santo_device_id`, `santo_muted`) | Clearing site data removes them from the phone. |
 | Offline shell | Service-worker cache | HTML/CSS/JS/icons only — never API replies, tokens, commands or files. |
@@ -56,9 +60,12 @@ issue. If one leaks, revoke devices and regenerate the affected key.
   proxy logs or history. The legacy `?token=` form is accepted only for older
   desktops and is announced on screen; it is never used just because a current
   server had a transient ticket failure.
-- **Revoke works both ways.** **Revoke all devices** clears persistent device
-  tokens, live sockets, pending tickets and other sessions. Clear browser site
-  data on a lost phone to remove its local copy of the token.
+- **Revoke works both ways.** **Remote Control → DEVICES** names each paired
+  phone, lets you rename it, and revokes just that one — its remembered token,
+  live socket, pending tickets and sessions. **Revoke all devices** still does
+  the same for every device. The device list and the API never return the
+  session key or device token. Clear browser site data on a lost phone to
+  remove its local copy of the token.
 
 ## Exposing the remote safely
 

@@ -679,6 +679,10 @@ class JarvisLive:
         self.ui.ptt_hold          = self._on_ptt
         self.ui.on_text_command   = self._on_text_command
         self.ui.on_remote_clicked = self._make_remote_key
+        self.ui.on_devices_list       = self._paired_devices
+        self.ui.on_device_rename      = self._rename_paired_device
+        self.ui.on_device_revoke      = self._revoke_paired_device
+        self.ui.on_devices_revoke_all = self._revoke_all_paired_devices
         self.ui.on_interrupt      = self.interrupt
         self.ui.on_voice_change   = self._on_voice_change     # voice picker → rebuild session
         self.ui.on_audio_device_change = self._on_audio_device_change
@@ -1249,6 +1253,57 @@ class JarvisLive:
         # this object — it only ever sees what this callback returns.
         return (url, key, f"{url}/auto-login?key={key}", manual,
                 getattr(self._dashboard, "_bind_error", "") or "")
+
+    # ── Paired-device management from the HUD ────────────────────────────
+    # These callbacks are invoked on the Qt thread by DevicesOverlay. Listing
+    # and renaming are quick dictionary/config writes. Revoke also closes
+    # sockets, so it runs on the dashboard's own loop with a short bound on how
+    # long the button may hold the interface.
+
+    def _paired_devices(self) -> list[dict]:
+        dash = getattr(self, "_dashboard", None)
+        if not dash:
+            return []
+        try:
+            return dash._device_list()
+        except Exception as exc:
+            print(f"[Dashboard] Could not list devices: {exc}")
+            return []
+
+    def _dashboard_call(self, coro):
+        loop = getattr(self, "_loop", None)
+        if not loop:
+            return {"ok": False, "error": "The dashboard is not running."}
+        try:
+            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=1.5)
+        except Exception as exc:
+            print(f"[Dashboard] Device action failed: {exc}")
+            return {"ok": False, "error": str(exc)}
+
+    def _rename_paired_device(self, public_id: str, name: str) -> dict:
+        dash = getattr(self, "_dashboard", None)
+        if not dash:
+            return {"ok": False, "error": "The dashboard is not running."}
+        result = dash.rename_device(public_id, name)
+        return result or {"ok": False, "error": "Unknown device."}
+
+    def _revoke_paired_device(self, public_id: str) -> dict:
+        dash = getattr(self, "_dashboard", None)
+        if not dash:
+            return {"ok": False, "error": "The dashboard is not running."}
+        result = self._dashboard_call(dash.revoke_device(public_id))
+        if result and result.get("ok"):
+            self.ui.write_log(f"SYS: Revoked paired device {public_id}.")
+        return result
+
+    def _revoke_all_paired_devices(self) -> dict:
+        dash = getattr(self, "_dashboard", None)
+        if not dash:
+            return {"ok": False, "error": "The dashboard is not running."}
+        result = self._dashboard_call(dash.revoke_all_devices())
+        if result and result.get("ok"):
+            self.ui.write_log("SYS: Revoked all paired devices.")
+        return result
 
     def _on_text_command(self, text: str):
         if not self._loop or not self.session:

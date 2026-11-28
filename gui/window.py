@@ -74,6 +74,7 @@ from gui.widgets import (
 from gui.overlays import (
     AudioDeviceOverlay,
     ClipboardPanel,
+    DevicesOverlay,
     ConfirmBanner,
     CustomizeOverlay,
     MemoryOverlay,
@@ -144,6 +145,13 @@ class MainWindow(QMainWindow):
 
         self.on_text_command   = None
         self.on_remote_clicked = None   # callable: () -> (url, key) | None
+        # Paired-device management, bound by main.py to the dashboard server.
+        # All four run on the Qt thread and must return quickly; the server
+        # schedules socket teardown on its own loop.
+        self.on_devices_list      = None   # () -> list[dict]
+        self.on_device_rename     = None   # (public_id, name) -> dict | None
+        self.on_device_revoke     = None   # (public_id) -> dict | None
+        self.on_devices_revoke_all = None  # () -> dict | None
         self.on_interrupt      = None   # callable: () -> None — stop S.A.N.T.O mid-speech
         self.on_voice_change   = None   # callable: () -> None — rebuild session with new voice
         self.on_audio_device_change = None  # callable: () -> None — reopen audio streams
@@ -158,6 +166,7 @@ class MainWindow(QMainWindow):
         self._muted            = False
         self._current_file: str | None = None
         self._remote_overlay: RemoteKeyOverlay | None = None
+        self._devices_overlay: DevicesOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
 
         central = QWidget()
@@ -1145,6 +1154,13 @@ class MainWindow(QMainWindow):
         if self._remote_overlay and self._remote_overlay.isVisible():
             ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
             self._remote_overlay.setGeometry(
+                (cw.width()  - ow) // 2,
+                (cw.height() - oh) // 2,
+                ow, oh,
+            )
+        if self._devices_overlay and self._devices_overlay.isVisible():
+            ow, oh = DevicesOverlay._OW, DevicesOverlay._OH
+            self._devices_overlay.setGeometry(
                 (cw.width()  - ow) // 2,
                 (cw.height() - oh) // 2,
                 ow, oh,
@@ -2328,6 +2344,7 @@ class MainWindow(QMainWindow):
                                expiry_secs=600, parent=cw,
                                bind_error=berr)
         ov.set_new_key_callback(self.on_remote_clicked)
+        ov.set_devices_callback(self._open_devices)
         ov.setGeometry(
             (cw.width()  - ow) // 2,
             (cw.height() - oh) // 2,
@@ -2337,6 +2354,33 @@ class MainWindow(QMainWindow):
         ov.show()
         self._remote_overlay = ov
         self._log.append_log(f"SYS: Remote key generated — manual: {manual or url}")
+
+    def _open_devices(self):
+        """List paired phones and offer named rename / individual revoke."""
+        if not self.on_devices_list:
+            self._log.append_log("SYS: Dashboard not running — no device list.")
+            return
+        try:
+            devices = self.on_devices_list() or []
+        except Exception as exc:
+            self._log.append_log(f"SYS: Could not list paired devices: {exc}")
+            return
+        if self._devices_overlay:
+            self._devices_overlay._do_close()
+        cw = self.centralWidget()
+        ov = DevicesOverlay(
+            devices,
+            list_fn=self.on_devices_list,
+            rename_fn=self.on_device_rename,
+            revoke_fn=self.on_device_revoke,
+            revoke_all_fn=self.on_devices_revoke_all,
+            parent=cw,
+        )
+        ow, oh = DevicesOverlay._OW, DevicesOverlay._OH
+        ov.setGeometry((cw.width() - ow) // 2, (cw.height() - oh) // 2, ow, oh)
+        ov.closed.connect(lambda: setattr(self, '_devices_overlay', None))
+        ov.show()
+        self._devices_overlay = ov
 
     # ── Auto-start ──────────────────────────────────────────────────────────────
 

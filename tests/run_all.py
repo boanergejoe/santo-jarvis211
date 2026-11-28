@@ -78,8 +78,9 @@ if node:
 else:
     print("SKIP node --check (node not on PATH)")
 
-for script in ("test_shell_routes.py", "test_phone_ws.py",
-               "test_device_persistence.py", "test_dashboard_public_url.py"):
+for script in ("test_confirm_gate.py", "test_shell_routes.py",
+               "test_phone_ws.py", "test_device_persistence.py",
+               "test_device_management.py", "test_dashboard_public_url.py"):
     run(script, [sys.executable, str(TESTS / script)])
 
 if os.environ.get("SANTO_SKIP_BROWSER") == "1":

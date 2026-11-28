@@ -769,6 +769,10 @@ class DashboardServer:
         self._phone_sockets: dict[str, WebSocket] = {}
         self._phone_devices: dict[str, dict]      = {}
         self._token_devices: dict[str, str]       = {}
+        # Short-lived auth token → long-lived device token. This is the link
+        # that lets a revoke find every live session belonging to one phone,
+        # and lets a reconnect update that phone's friendly record.
+        self._token_device_tokens: dict[str, str] = {}
         # Irreversible actions can be confirmed on the phone as well as the HUD.
         self._confirm_waiters: dict[str, asyncio.Future] = {}
         self._confirm_callback                   = None
@@ -909,6 +913,117 @@ class DashboardServer:
     def set_device_mute(self, device_id: str, muted: bool) -> None:
         """Mute assistant speech playback on one phone, not on the desktop."""
         self._phone_devices.setdefault(device_id, {})["muted"] = bool(muted)
+
+    # ── per-device management ────────────────────────────────────────────
+
+    @staticmethod
+    def _public_device_id(dev_tok: str, record: dict | None = None) -> str:
+        """A stable, non-secret handle for a remembered device.
+
+        The device token is a credential: it can renew a session after a
+        restart. It is never sent to the UI or accepted as a revoke target.
+        Records written by older releases have no id; deriving it from the
+        token keeps them manageable without rewriting config at startup.
+        """
+        stored = (record or {}).get("public_id", "")
+        if isinstance(stored, str) and stored.startswith("dev-"):
+            return stored
+        return "dev-" + hashlib.sha256(dev_tok.encode("utf-8")).hexdigest()[:12]
+
+    def _find_device_token(self, public_id: str) -> str:
+        for dev_tok, record in self._device_sessions.items():
+            if self._public_device_id(dev_tok, record) == public_id:
+                return dev_tok
+        return ""
+
+    def _device_list(self, mine_token: str = "") -> list[dict]:
+        """Describe every remembered device without exposing any credential.
+
+        `session_key` and `device_token` are deliberately absent: this list is
+        shown on the HUD and returned by an authenticated read, and neither
+        needs to carry the ability to reconnect as that device.
+        """
+        mine_dev = self._token_device_tokens.get(mine_token, "")
+        out = []
+        for dev_tok, record in self._device_sessions.items():
+            dev_id = str(record.get("device_id", ""))
+            name = str(record.get("label") or record.get("device_name") or "")
+            out.append({
+                "id": self._public_device_id(dev_tok, record),
+                "name": name[:64],
+                "method": str(record.get("name", "")),
+                "device_id": dev_id,
+                "last_seen": float(record.get("last_seen", 0) or 0),
+                "connected": bool(dev_id and dev_id in self._phone_sockets),
+                "muted": bool(self._phone_devices.get(dev_id, {}).get("muted")),
+                "self": bool(mine_dev and dev_tok == mine_dev),
+            })
+        out.sort(key=lambda d: (not d["connected"], -d["last_seen"],
+                                d["name"].lower()))
+        return out
+
+    def rename_device(self, public_id: str, label: str) -> dict | None:
+        """Give one remembered device a name a person can recognise."""
+        dev_tok = self._find_device_token(public_id)
+        record = self._device_sessions.get(dev_tok)
+        if record is None:
+            return None
+        # Keep `name` as the pairing method ("manual"/"qr"). `label` is the
+        # human's own name, so renaming never destroys how it was paired.
+        record["label"] = str(label or "").strip()[:64]
+        self._persist_device_sessions()
+        return {"id": public_id, "name": record["label"]}
+
+    async def _drop_live_tokens(self, tokens) -> tuple[int, int]:
+        """Invalidate live sessions, tickets and sockets for these tokens."""
+        doomed = {t for t in tokens if t}
+        if not doomed:
+            return 0, 0
+        # Look the ids up BEFORE removing the token→device mapping.
+        devices = {self._token_devices.get(t) or self._device_id(t)
+                   for t in doomed}
+        for t in doomed:
+            self._tokens.pop(t, None)
+            self._token_keys.pop(t, None)
+            self._token_devices.pop(t, None)
+            self._token_device_tokens.pop(t, None)
+        self._ws_tickets = {
+            ticket: entry for ticket, entry in self._ws_tickets.items()
+            if entry.get("token") not in doomed
+        }
+        sockets = [(dev, ws) for dev, ws in list(self._phone_sockets.items())
+                   if dev in devices]
+        for dev, ws in sockets:
+            self._phone_sockets.pop(dev, None)
+            self._phone_devices.pop(dev, None)
+            asyncio.create_task(ws.close(code=4001))
+        return len(doomed), len(sockets)
+
+    async def revoke_all_devices(self, mine_token: str = "") -> dict:
+        """Revoke every paired device; keep the caller's own session alive."""
+        count = len(self._device_sessions)
+        doomed = [t for t in self._tokens if t != mine_token]
+        revoked, ended = await self._drop_live_tokens(doomed)
+        self._device_sessions.clear()
+        self._persist_device_sessions()
+        return {"ok": True, "revoked": count, "sessions_ended": revoked,
+                "sockets_closed": ended}
+
+    async def revoke_device(self, public_id: str,
+                            mine_token: str = "") -> dict | None:
+        """Revoke one named device and every session it opened."""
+        dev_tok = self._find_device_token(public_id)
+        if not dev_tok or dev_tok not in self._device_sessions:
+            return None
+        if mine_token and self._token_device_tokens.get(mine_token) == dev_tok:
+            return {"ok": False, "error": "You cannot revoke this device."}
+        doomed = [t for t, dt in self._token_device_tokens.items()
+                  if dt == dev_tok]
+        revoked, ended = await self._drop_live_tokens(doomed)
+        self._device_sessions.pop(dev_tok, None)
+        self._persist_device_sessions()
+        return {"ok": True, "revoked": 1, "sessions_ended": revoked,
+                "sockets_closed": ended}
 
     # ── one-time WebSocket tickets ──────────────────────────────────────
 
@@ -1154,11 +1269,14 @@ class DashboardServer:
                 dev_tok = secrets.token_urlsafe(32)
                 self._tokens[tok] = time.time()
                 self._token_keys[tok] = entered
+                self._token_device_tokens[tok] = dev_tok
                 self._aes_key(entered)                   # pre-derive & cache
                 # Manual pairing now gets the same persistent device token as
                 # the QR flow, so the phone can renew after a desktop restart.
                 self._device_sessions[dev_tok] = {
-                    "session_key": entered, "name": "manual",
+                    "session_key": entered, "name": "manual", "label": "",
+                    "device_id": "", "last_seen": now,
+                    "public_id": self._public_device_id(dev_tok),
                 }
                 self._persist_device_sessions()
                 if self._connect_callback:
@@ -1194,9 +1312,12 @@ class DashboardServer:
             dev_tok = secrets.token_urlsafe(32)
             self._tokens[tok] = time.time()
             self._token_keys[tok] = key
+            self._token_device_tokens[tok] = dev_tok
             self._aes_key(key)
             self._device_sessions[dev_tok] = {
-                "session_key": key, "name": "qr",
+                "session_key": key, "name": "qr", "label": "",
+                "device_id": "", "last_seen": now,
+                "public_id": self._public_device_id(dev_tok),
             }
             self._persist_device_sessions()
 
@@ -1258,6 +1379,7 @@ class DashboardServer:
             tok = secrets.token_urlsafe(32)
             self._tokens[tok] = time.time()
             self._token_keys[tok] = session_key
+            self._token_device_tokens[tok] = dev_tok
             self._aes_key(session_key)
             if self._connect_callback:
                 self._connect_callback()
@@ -1266,45 +1388,56 @@ class DashboardServer:
             ))
             return JSONResponse({"ok": True, "token": tok, "key": session_key})
 
+        @app.get("/api/devices")
+        async def list_devices(req: Request):
+            """Named, safe-to-display list of remembered phones.
+
+            No session key, device token or pairing key appears here: an
+            authenticated read must not hand out the credentials it lists.
+            """
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            mine = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            return JSONResponse({"ok": True, "devices": self._device_list(mine)})
+
+        @app.post("/api/devices/{public_id}/rename")
+        async def rename_device(public_id: str, req: Request):
+            """Give one remembered device a name a person can recognise."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            try:
+                body = await req.json()
+            except Exception:
+                return JSONResponse({"ok": False}, status_code=400)
+            changed = self.rename_device(public_id, str(body.get("name", "")))
+            if changed is None:
+                return JSONResponse({"error": "Unknown device"}, status_code=404)
+            return JSONResponse({"ok": True, **changed})
+
+        @app.post("/api/devices/{public_id}/revoke")
+        async def revoke_device(public_id: str, req: Request):
+            """Forget one device and end every session that device opened."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            mine = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            result = await self.revoke_device(public_id, mine)
+            if result is None:
+                return JSONResponse({"error": "Unknown device"}, status_code=404)
+            if not result.get("ok"):
+                return JSONResponse(result, status_code=400)
+            return JSONResponse(result)
+
         @app.post("/api/revoke-devices")
         async def revoke_devices(req: Request):
             """Invalidate all persistent device tokens (admin action)."""
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            # ALSO drop the live tokens, which this did not do.
-            #
-            # It cleared the remembered devices and left every session those
-            # devices had already opened working until the app restarted — so
-            # "revoke all devices" revoked nothing anybody was currently using,
-            # which is the one case somebody presses it for.
-            #
-            # The caller's own token is kept, or pressing the button would log
-            # out the person who pressed it.
-            mine  = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
-            mine_dev = self._token_devices.get(mine, "")
-            count = len(self._device_sessions)
-            live  = len(self._tokens) - (1 if mine in self._tokens else 0)
-            self._device_sessions.clear()
-            keep = self._tokens.get(mine)
-            revoked = [t for t in self._tokens if t != mine]
-            self._tokens.clear()
-            self._token_keys = {k: v for k, v in self._token_keys.items() if k == mine}
-            for t in revoked:
-                self._token_devices.pop(t, None)
-            if keep is not None:
-                self._tokens[mine] = keep
-            # Tickets minted before the revocation must not outlive it, and the
-            # revoked sockets must not keep working until the app restarts.
-            self._ws_tickets.clear()
-            stale = [ws for dev, ws in list(self._phone_sockets.items())
-                     if dev != mine_dev]
-            for dev, ws in list(self._phone_sockets.items()):
-                if dev != mine_dev:
-                    self._phone_sockets.pop(dev, None)
-            for ws in stale:
-                asyncio.create_task(ws.close(code=4001))
-            self._persist_device_sessions()
-            return JSONResponse({"ok": True, "revoked": count, "sessions_ended": live})
+            # ALSO drop the live tokens, which this did not do. The caller's
+            # token is kept, or pressing the button would log out the person
+            # who pressed it. Tickets minted before the revocation and sockets
+            # already open must not outlive it either.
+            mine = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            return JSONResponse(await self.revoke_all_devices(mine))
 
         @app.get("/api/discovery")
         async def discovery():
@@ -1608,6 +1741,16 @@ class DashboardServer:
                         self._phone_devices.setdefault(
                             dev, {"name": "", "muted": False}
                         )["name"] = msg.device_name or ""
+                        # Link this live socket back to the remembered device
+                        # so the HUD can name it and revoke just this one.
+                        dev_tok = self._token_device_tokens.get(tok, "")
+                        record = self._device_sessions.get(dev_tok)
+                        if record is not None:
+                            record["device_id"] = dev
+                            if msg.device_name:
+                                record["device_name"] = msg.device_name[:64]
+                            record["last_seen"] = time.time()
+                            self._persist_device_sessions()
                         await _send(envelope("hello", device_id=dev,
                                              protocol=PROTOCOL_VERSION))
 

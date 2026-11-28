@@ -11,8 +11,9 @@ THE PROBLEM WITH THE OLD GATE
     `confirmed` is a tool parameter, which means the *model* writes it. Nothing
     stops it from sending confirmed=yes on the first call, and nothing checks
     that a human was ever involved. It is a convention, not a gate — and its
-    coverage was two actions, so deleting files and switching off the WiFi the
-    assistant is talking over went through with no gate at all.
+    coverage was two actions, so deleting files, closing applications, sending
+    messages and switching off the WiFi the assistant is talking over went
+    through with no gate at all. Those actions now use this module too.
 
 THE DESIGN HERE
     The confirmation token is issued by the *interface*, never by the model:

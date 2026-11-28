@@ -92,6 +92,21 @@ def source_checks():
           "a verified key is saved natively before the UI round trip")
     check("lastError" in keystore and "repository.keyError()" in bridge,
           "Keystore failures are reported instead of silently swallowed")
+    load_body = re.search(r"fun loadSecret\(\): String\? \{(.*?)\n    \}",
+                          keystore, re.S)
+    check(load_body is not None and "clearSecret()" not in load_body.group(1),
+          "a temporarily unreadable key is not wiped from storage")
+    check(".commit()" in keystore and "previousWrapped" in keystore,
+          "key writes are durable and a failed save keeps the old key")
+    check("aesKey.fill(0)" in keystore,
+          "the temporary AES key is wiped on both success and failure")
+    check("validatedKey.isNotEmpty() && key == validatedKey" in bridge,
+          "setKey cannot bypass the live key check")
+    clear_body = re.search(r"fun clearKey\(\): String \{(.*?)\n    \}", bridge, re.S)
+    check(clear_body is not None and "validatedKey = \"\"" in clear_body.group(1),
+          "clearing a key also forgets the verified value in memory")
+    check("private fun redact(" in bridge and "safeError(e, key)" in bridge,
+          "errors shown to the user never carry the key itself")
     check("No reply from the key check" in js,
           "a missing native result cannot leave the panel stuck on CHECKING KEY")
 
