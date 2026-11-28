@@ -1,0 +1,65 @@
+{
+ "goal": "Provide a comprehensive research report on background listening and background search technologies in AI assistants and ambient intelligence systems, including technical architectures, state-of-the-art implementations, challenges, and privacy implications.",
+ "language": "English",
+ "complete": "A complete answer must explain how continuous background listening (VAD, streaming ASR, wake word detection) and background context search (proactive RAG, vector search, streaming web retrieval) work; analyze current real-world implementations and products; detail technical challenges like latency, power consumption, and context management; and address privacy, security, and ethical considerations.",
+ "subqs": [
+  {
+   "id": 1,
+   "q": "What are the core technical architectures and mechanisms enabling continuous background listening and streaming retrieval/search in AI systems?",
+   "queries": [
+    "continuous listening ambient AI speech recognition architecture",
+    "proactive retrieval augmented generation background search context",
+    "streaming audio processing wake word detection battery optimization AI"
+   ],
+   "status": "pending",
+   "rounds": 0,
+   "summary": "",
+   "confidence": "",
+   "nudged": false,
+   "gap": false
+  },
+  {
+   "id": 2,
+   "q": "What are the leading real-world implementations, devices, and agent frameworks utilizing background listening and proactive background search?",
+   "queries": [
+    "ambient proactive AI agent search examples",
+    "continuous context background search voice assistant",
+    "proactive context-aware background web search AI agent"
+   ],
+   "status": "pending",
+   "rounds": 0,
+   "summary": "",
+   "confidence": "",
+   "nudged": false,
+   "gap": false
+  },
+  {
+   "id": 3,
+   "q": "What are the main hardware, latency, computational efficiency, and context management challenges in background listening and searching?",
+   "queries": [
+    "ambient AI listening power consumption latency trade-offs",
+    "continuous context window management background search AI"
+   ],
+   "status": "pending",
+   "rounds": 0,
+   "summary": "",
+   "confidence": "",
+   "nudged": false,
+   "gap": false
+  },
+  {
+   "id": 4,
+   "q": "What are the privacy, security, user consent, and regulatory implications of continuous ambient listening and background searching AI agents?",
+   "queries": [
+    "privacy continuous ambient listening AI background search",
+    "always-on voice assistant privacy security user consent regulations"
+   ],
+   "status": "pending",
+   "rounds": 0,
+   "summary": "",
+   "confidence": "",
+   "nudged": false,
+   "gap": false
+  }
+ ]
+}

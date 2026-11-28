@@ -1,0 +1,37 @@
+{
+ "https://aiopsschool.com/blog/wake-word-detection": {
+  "n": 1,
+  "url": "https://aiopsschool.com/blog/wake-word-detection/",
+  "title": "What is wake word detection? Meaning, Architecture, Examples, Use Cases, and How to Measure It (2026 Guide) – AiOps School",
+  "read": true,
+  "page": "002cf6f9ea7de174.txt"
+ },
+ "https://arxiv.org/abs/2505.14668": {
+  "n": 2,
+  "url": "https://arxiv.org/abs/2505.14668",
+  "title": "[2505.14668] ContextAgent: Context-Aware Proactive LLM Agents with Open-World Sensory Perceptions",
+  "read": true,
+  "page": "0c6ee830130d50e1.txt"
+ },
+ "https://arxiv.org/abs/2609.07099": {
+  "n": 3,
+  "url": "https://arxiv.org/abs/2609.07099",
+  "title": "[2609.07099] Ambient @ EgoProactive 2026 : Proactive Egocentric Assistance with Visually Grounded Supervision",
+  "read": true,
+  "page": "0293480989c97ae3.txt"
+ },
+ "https://arxiv.org/html/2509.07051v1": {
+  "n": 4,
+  "url": "https://arxiv.org/html/2509.07051v1",
+  "title": "End-to-End Efficiency in Keyword Spotting: A System-Level Approach for Embedded Microcontrollers",
+  "read": true,
+  "page": "1683eb7a1dccf0e0.txt"
+ },
+ "https://alifsemi.com/technology-insights/kws-mcu-npu-fast-low-power-inference": {
+  "n": 5,
+  "url": "https://alifsemi.com/technology-insights/kws-mcu-npu-fast-low-power-inference/",
+  "title": "Keyword Spotting: Sub-10 Ms AI Inference At Low Power | Alif Semiconductor",
+  "read": true,
+  "page": "9fd65cfe6a95f935.txt"
+ }
+}

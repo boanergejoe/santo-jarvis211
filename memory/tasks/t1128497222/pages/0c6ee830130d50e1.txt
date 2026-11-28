@@ -1,0 +1,50 @@
+## Computer Science > Artificial Intelligence
+
+## Title: ContextAgent: Context-Aware Proactive LLM Agents with Open-World Sensory Perceptions
+Abstract: Recent advances in Large Language Models (LLMs) have propelled intelligent agents from reactive responses to proactive support. While promising, existing proactive agents either rely exclusively on observations from enclosed environments (e.g., desktop UIs) with direct LLM inference or employ rule-based proactive notifications, leading to suboptimal user intent understanding and limited functionality for proactive service. In this paper, we introduce ContextAgent, the first context-aware proactive agent that incorporates extensive sensory contexts surrounding humans to enhance the proactivity of LLM agents. ContextAgent first extracts multi-dimensional contexts from massive sensory perceptions on wearables (e.g., video and audio) to understand user intentions. ContextAgent then leverages the sensory contexts and personas from historical data to predict the necessity for proactive services. When proactive assistance is needed, ContextAgent further automatically calls the necessary tools to assist users unobtrusively. To evaluate this new task, we curate ContextAgentBench, the first benchmark for evaluating context-aware proactive LLM agents, covering 1,000 samples across nine daily scenarios and twenty tools. Experiments on ContextAgentBench show that ContextAgent outperforms baselines by achieving up to 8.5% and 6.0% higher accuracy in proactive predictions and tool calling, respectively. We hope our research can inspire the development of more advanced, human-centric, proactive AI assistants. The code and dataset are publicly available at this https URL .
+Comments:
+Accepted by NeurIPS 2025
+Subjects:
+Artificial Intelligence (cs.AI) ; Computation and Language (cs.CL); Human-Computer Interaction (cs.HC)
+Cite as:
+arXiv:2505.14668 [cs.AI]
+(or arXiv:2505.14668v2 [cs.AI] for this version)
+https://doi.org/10.48550/arXiv.2505.14668 arXiv-issued DOI via DataCite
+
+## Submission history
+
+## Access Paper:
+- View PDF
+- HTML (experimental)
+- TeX Source
+
+## Additional Features
+- Audio Summary
+
+## Current browse context:
+
+## References & Citations
+- SciX
+- Google Scholar
+- Semantic Scholar
+
+## BibTeX formatted citation
+
+## Bookmark
+
+## Bibliographic and Citation Tools
+
+## Code, Data and Media Associated with this Article
+
+## Demos
+
+## Recommenders and Search Tools
+- Author
+- Venue
+- Institution
+- Topic
+
+## arXivLabs: experimental projects with community collaborators
+arXivLabs is a framework that allows collaborators to develop and share new arXiv features directly on our website.
+Both individuals and organizations that work with arXivLabs have embraced and accepted our values of openness, community, excellence, and user data privacy. arXiv is committed to these values and only works with partners that adhere to them.
+Have an idea for a project that will add value for arXiv's community? Learn more about arXivLabs .
