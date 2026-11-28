@@ -141,6 +141,25 @@ jobs:
           sha256sum dist/*.zip dist/*.tar.gz >> dist/SHA256SUMS.txt
           ls -lh dist
 
+      # A green Gradle exit is not proof that the artifact is signed or that
+      # it carries the tag's version. Fail the release here, not after upload.
+      - name: Verify signed APK and checksums
+        shell: bash
+        env:
+          TAG: ${{ steps.release_tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          APK="dist/santo-remote-$TAG.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          "$APKSIGNER" verify --print-certs "$APK" | tee apksigner.txt
+          grep -q 'Signer #1 certificate DN:' apksigner.txt
+          "$AAPT" dump badging "$APK" | tee aapt.txt
+          grep -q "versionCode='$SANTO_VERSION_CODE' versionName='${TAG#v}'" aapt.txt
+          ( cd dist && sha256sum -c SHA256SUMS.txt )
+          test "$(grep -c . dist/SHA256SUMS.txt)" -eq 3
+          echo "Verified: signed, version ${TAG#v} ($SANTO_VERSION_CODE), 3 checksums"
+
       - name: Write release notes
         shell: bash
         env:
