@@ -32,7 +32,8 @@ cannot be installed; the Python-side checks still run.
 
 These results are a release gate for the automated and emulator layers only.
 An emulator is not a physical device; the checklist below remains the record for
-real Android and iOS sign-off.
+real Android and iOS sign-off. See [RELEASE.md](RELEASE.md) for the release
+decisions that depend on these limits.
 
 ### Real Android device / emulator automation
 

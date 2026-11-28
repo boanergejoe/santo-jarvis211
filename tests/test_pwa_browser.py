@@ -110,17 +110,40 @@ with sync_playwright() as p:
     context.grant_permissions(["microphone"], origin=BASE)
     page = context.new_page()
 
-    def stable_eval(expression):
-        # First-run service worker registration can reload the page once a new
-        # controller takes over. Retry only that benign navigation.
-        for attempt in range(8):
+    # First-run service worker registration can reload the page while an
+    # evaluation is in flight. Playwright reports that race either as a
+    # destroyed execution context or as a stale context id, depending on which
+    # side of the navigation loses the race. Retry only those two errors: a real
+    # JavaScript error must still fail the test.
+    NAV_RACE_MESSAGES = (
+        "Execution context was destroyed",
+        "Cannot find context with specified id",
+    )
+
+    def _is_navigation_race(exc):
+        return any(message in str(exc) for message in NAV_RACE_MESSAGES)
+
+    def stable_eval(expression, arg=None):
+        for attempt in range(12):
             try:
-                return page.evaluate(expression)
+                return page.evaluate(expression, arg)
             except Exception as exc:
-                if "Execution context was destroyed" not in str(exc) or attempt == 7:
+                if not _is_navigation_race(exc) or attempt == 11:
                     raise
                 page.wait_for_timeout(250)
         raise AssertionError("unreachable")
+
+    def stable_frames(count=2):
+        # An animation-frame promise can be destroyed mid-wait by the same
+        # navigation. Route it through stable_eval so the whole wait is retried.
+        stable_eval("""(n) => new Promise(resolve => {
+          let left = n;
+          const step = () => {
+            left -= 1;
+            if (left <= 0) resolve(); else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        })""", count)
 
     ws_urls = []
     page.on("websocket", lambda ws: ws_urls.append(ws.url))
@@ -132,9 +155,9 @@ with sync_playwright() as p:
     page.goto(BASE + "/login", wait_until="domcontentloaded")
     page.fill("#key", key)
     page.wait_for_url("**/", timeout=10000)
-    check(page.evaluate("!!localStorage.getItem('santo_device_token')"),
+    check(stable_eval("!!localStorage.getItem('santo_device_token')"),
           "manual pairing stores a device token")
-    check(page.evaluate("!!sessionStorage.getItem('santo_token')"),
+    check(stable_eval("!!sessionStorage.getItem('santo_token')"),
           "manual pairing stores a session token")
     page.wait_for_function(connected(), timeout=10000)
     check(True, "unified socket connected")
@@ -170,8 +193,7 @@ with sync_playwright() as p:
         # A viewport resize can be reported before ResizeObserver and the flex
         # layout have settled. Wait two painted frames, then retry the
         # measurement briefly instead of failing on a half-applied height.
-        page.evaluate(
-            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        stable_frames()
         metrics = None
         fits = False
         for _ in range(5):
@@ -187,13 +209,13 @@ with sync_playwright() as p:
         # Guard the exact reviewer regression: a stale --app-h from a mobile
         # browser must not be able to push the Send button below the fold.
         if label == "compact phone":
-            page.evaluate(
+            stable_eval(
                 "document.documentElement.style.setProperty('--app-h','1200px')")
             page.wait_for_timeout(60)
             stale = stable_eval(layout_probe)
             check(stale["send"] and stale["sendBottom"] <= h + 1,
                   f"compact shell ignores a stale JS viewport: {stale}")
-            page.evaluate(
+            stable_eval(
                 "document.documentElement.style.removeProperty('--app-h');"
                 "window.dispatchEvent(new Event('resize'))")
 
@@ -301,7 +323,7 @@ with sync_playwright() as p:
 
     # ── service worker shell only ──────────────────────────────────────────
     page.wait_for_function("!!navigator.serviceWorker.controller", timeout=10000)
-    caches = page.evaluate("caches.keys()")
+    caches = stable_eval("caches.keys()")
     check(any(k.startswith("santo-shell-") for k in caches),
           f"service worker shell cached {caches}")
 
@@ -316,7 +338,7 @@ with sync_playwright() as p:
     check(True, "offline startup has a clear status")
     # A fresh offline launch has no session token: core.js must land on the
     # cached pairing page, not on a browser error screen.
-    page.evaluate("sessionStorage.removeItem('santo_token')")
+    stable_eval("sessionStorage.removeItem('santo_token')")
     page.goto(BASE + "/", wait_until="domcontentloaded")
     page.wait_for_url("**/login", timeout=5000)
     check(page.locator("#key").is_visible(), "cached pairing shell loads offline")
@@ -337,46 +359,48 @@ with sync_playwright() as p:
 
     post("/test/drop")
     page.wait_for_function(connected(), timeout=10000)
-    check(page.locator("#mic-btn").evaluate("e => e.classList.contains('recording')"),
+    check(stable_eval("document.getElementById('mic-btn').classList.contains('recording')"),
           "mic survives a socket drop")
-    check(not page.evaluate(
+    check(not stable_eval(
         "Array.from(document.querySelectorAll('.msg-sys')).some("
         "e => e.textContent.includes('Voice stopped'))"),
         "socket drop does not stop voice")
 
-    page.evaluate("""() => {
+    stable_eval("""() => {
       Object.defineProperty(document, 'visibilityState',
         { get: () => 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
     }""")
     page.wait_for_timeout(300)
-    check(page.locator("#mic-btn").evaluate("e => e.classList.contains('recording')"),
+    check(stable_eval("document.getElementById('mic-btn').classList.contains('recording')"),
           "mic survives a hidden tab")
-    page.evaluate("""() => {
+    stable_eval("""() => {
       Object.defineProperty(document, 'visibilityState',
         { get: () => 'visible', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
     }""")
     page.wait_for_timeout(300)
-    check(page.locator("#mic-btn").evaluate("e => e.classList.contains('recording')"),
+    check(stable_eval("document.getElementById('mic-btn').classList.contains('recording')"),
           "mic resumes on return to the foreground")
 
     # Use a DOM click: continuous log updates can make the footer button's
     # bounding box jitter in headless Chromium, tripping Playwright stability.
-    page.evaluate("document.getElementById('mic-btn').click()")
-    check(not page.locator("#mic-btn").evaluate("e => e.classList.contains('recording')"),
+    stable_eval("document.getElementById('mic-btn').click()")
+    check(not stable_eval(
+        "document.getElementById('mic-btn').classList.contains('recording')"),
           "explicit stop releases the microphone")
 
     # ── permission denial cleans up and explains itself ────────────────────
-    page.evaluate("""() => {
+    stable_eval("""() => {
       navigator.mediaDevices.getUserMedia = () =>
         Promise.reject(Object.assign(new Error('denied'), {name:'NotAllowedError'}));
     }""")
-    page.evaluate("document.getElementById('mic-btn').click()")
+    stable_eval("document.getElementById('mic-btn').click()")
     page.wait_for_function(
         "Array.from(document.querySelectorAll('.msg-sys')).some(e => e.textContent.includes('Microphone denied'))",
         timeout=5000)
-    check(not page.locator("#mic-btn").evaluate("e => e.classList.contains('recording')"),
+    check(not stable_eval(
+        "document.getElementById('mic-btn').classList.contains('recording')"),
           "mic denial leaves no recording state")
     check(not errors, f"no uncaught page errors: {errors}")
 

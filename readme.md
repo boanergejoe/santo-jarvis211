@@ -868,7 +868,7 @@ python main.py
 The canonical repository is **https://github.com/boanergejoe/santo-jarvis211.git**.
 Downloads come from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases).
 
-- **First release is source-only.** Releases publish a source zip and tar.gz with checksums; no Windows installer, macOS app or Linux package is built yet. `setup.py` is the supported install path, and `python setup.py --check` is the quick integrity check used by CI.
+- **First release is source-only.** Releases publish a source zip and tar.gz with checksums; no Windows installer, macOS app or Linux package is built yet. `setup.py` is the supported install path, and `python setup.py --check` is the quick integrity check used by CI. The publication, licence and mobile-client decisions are recorded in [RELEASE.md](RELEASE.md).
 - **Desktop:** clone it, run `python setup.py`, then `python main.py`. Nothing secret is committed: `config/api_keys.json`, TLS keys in `config/certs/`, OAuth tokens and learned memories are all git-ignored and stay on the machine.
 - **Phone remote:** the installable PWA lives in `mobile/` and `dashboard/server.py` serves it on the same origin as the API. A real device needs HTTPS before it can be installed — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) for the tunnel and Add-to-Home-Screen steps.
 - **Before exposing it:** read [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). A paired phone can run desktop commands, and the microphone and text go to the AI provider you configure.
@@ -1084,7 +1084,7 @@ Your voice is streamed to Google's Gemini Live API while a session is open, and 
 Personal and non-commercial use only.
 Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
 
-The first release is source-only; no platform installers are published. CC BY-NC 4.0 does not permit commercial distribution or selling the app. Commercial use needs a separate licence from the maintainer.
+The first release is source-only; no platform installers are published. CC BY-NC 4.0 does not permit commercial distribution or selling the app. Commercial use needs a separate licence from the maintainer. See [RELEASE.md](RELEASE.md) for why that restriction was chosen for this release.
 
 ---
 
