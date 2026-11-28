@@ -90,7 +90,8 @@ jobs:
             echo
             echo "This is a source-only release. There are no Windows, macOS or Linux installers yet."
             echo "Install with \`python setup.py\`, or manually with \`pip install -r requirements.txt\`."
-            echo "The phone remote is a PWA installed from the desktop app's HTTPS address."
+            echo "There is no Android APK or AAB in this release."
+            echo "Android users install the PWA from the desktop app's HTTPS address with Chrome's Install app / Add to Home screen."
             echo
             echo "Automated gate: CI matrix on Windows, macOS and Linux ran \`tests/run_all.py\`,"
             echo "including the real Chromium PWA suite and the 320px Send-button regression check."

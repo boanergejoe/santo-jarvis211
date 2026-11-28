@@ -1,8 +1,8 @@
 # Release decisions
 
-A tag and GitHub Release are created only after the six-job CI matrix passes.
-No release has been published from this checkout; the first tag must wait for
-the full Windows/macOS/Linux matrix to be green.
+The first release is `v1.0.0`, source-only. A tag and GitHub Release are
+created only after the six-job CI matrix passes. There is no APK/AAB and no
+platform installer in this release.
 
 ## Where this project is published
 
@@ -19,6 +19,9 @@ the full Windows/macOS/Linux matrix to be green.
   [`.github/workflows/release.yml`](.github/workflows/release.yml).
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate
   non-goals for the first release.
+- No Android APK or AAB is built or published. Android users install the PWA
+  from the desktop app's HTTPS address; the release archives are not a native
+  app download.
 - Supported install path: clone or unpack the source, run `python setup.py`,
   then `python main.py`. `python setup.py --check` is the fast integrity check
   used by CI.
@@ -39,7 +42,8 @@ from the maintainer. Third-party components keep their own notices, listed in
 
 - The phone remote is an installable PWA: one set of files for Android,
   iPhone/iPad and desktop, installed from the desktop app's HTTPS address.
-- There is no native Android client in the first release.
+- There is no native Android client, APK or AAB in the first release. A GitHub
+  Release download cannot be installed as an Android app.
 - Browser background microphone access remains best-effort. A browser may
   suspend it. Guaranteeing native-style background capture would require a
   separate native client with an OS foreground service.

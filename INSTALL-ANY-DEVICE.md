@@ -12,6 +12,10 @@ like a normal app.
 The first public release is **source-only**: [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases)
 provide a source zip and tar.gz with checksums. Windows, macOS and Linux
 installers are not built yet; `python setup.py` is the supported install path.
+There is **no Android APK or AAB to download**: start S.A.N.T.O on the computer,
+open **Remote Control**, and install the PWA from its HTTPS address with Chrome's
+**Install app** / **Add to Home screen**. The remote depends on that desktop app;
+it is not a standalone assistant available as a download from GitHub.
 
 The source is at **https://github.com/boanergejoe/santo-jarvis211.git**:
 

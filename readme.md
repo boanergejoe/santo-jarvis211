@@ -158,6 +158,9 @@ The phone remote is a Progressive Web App: nothing to compile, no app store, one
 set of files for every platform. Scan the **Remote Control** QR code, then use
 **Install app** (Android/Chrome/Edge) or **Add to Home Screen** (iPhone/Safari).
 It opens full-screen like a native app and talks to S.A.N.T.O on your computer.
+There is **no Android APK/AAB to download** from GitHub Releases: those downloads
+are source archives only, and the PWA is installed from the desktop app's HTTPS
+address.
 
 It is a full voice endpoint, not just a text remote: the phone streams its
 microphone to Gemini Live and plays the assistant's reply back through its own
