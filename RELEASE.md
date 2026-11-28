@@ -20,10 +20,15 @@ no Google Play AAB in these GitHub releases; the APK is the direct-install file.
   `Verify signed APK and checksums`: the GitHub keystore produced signer digest
   `0b363b3a…79c7bc`, not the earlier local test key `70718063…fc16f4`. **No GitHub
   Release or assets were published under `v1.1.1`.**
-- A follow-up `v1.1.2` is being prepared after replacing that pin with the
-  official GitHub keystore digest. It adds the phone-rendered 3-D head, mirrored
-  content/review/quiz panels and a deterministic fix for the macOS upload-cancel
-  test. It will be tagged only after that commit's CI matrix passes.
+- `v1.1.2` was tagged at `f0f18c2` after the signer pin was updated to the
+  official GitHub keystore. The APK signed by the expected digest and carried the
+  right version, but the job failed because `SHA256SUMS.txt` records paths from
+  the repository root while the verification step ran from inside `dist/`.
+  **No GitHub Release or assets were published under `v1.1.2`.**
+- A follow-up `v1.1.3` is being prepared with that checksum-path fix. It adds the
+  phone-rendered 3-D head, mirrored content/review/quiz panels and a deterministic
+  fix for the macOS upload-cancel test. It will be tagged only after that commit's
+  CI matrix passes.
 - `v1.1.0` is tagged at `441611e` and its six-job Python/PWA CI matrix passed.
   **No release assets are published yet.** The Release run stopped at
   `Prepare Android signing keystore` because `SANTO_KEYSTORE_BASE64` was not

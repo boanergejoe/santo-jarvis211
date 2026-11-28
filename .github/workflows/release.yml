@@ -173,7 +173,9 @@ jobs:
           grep -qi "Signer #1 certificate SHA-256 digest: $EXPECTED_SIGNER_SHA256" apksigner.txt
           "$AAPT" dump badging "$APK" | tee aapt.txt
           grep -q "versionCode='$SANTO_VERSION_CODE' versionName='${TAG#v}'" aapt.txt
-          ( cd dist && sha256sum -c SHA256SUMS.txt )
+          # SHA256SUMS.txt records paths relative to the repository root
+          # (dist/...), so verify from there instead of changing directory.
+          sha256sum -c dist/SHA256SUMS.txt
           test "$(grep -c . dist/SHA256SUMS.txt)" -eq 3
           echo "Verified: signed, version ${TAG#v} ($SANTO_VERSION_CODE), 3 checksums"
 
