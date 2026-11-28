@@ -5,8 +5,23 @@ after the six-job CI matrix passes. From `v1.1.5` the APK offers two modes:
 a standalone phone-local assistant and the original desktop remote. There is no
 Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
-## Current status — 2026-11-28
+## Current status — 2026-11-29
 
+- `v1.1.6` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.6>. It was
+  tagged at `3c1a152`, whose CI matrix passed, and Release run
+  `46193537029` succeeded. It keeps the official signing identity and the
+  `santo-remote-vX.Y.Z.apk` filename. The signed APK hash is
+  `733a5fb95cab7f6075e4bff890c72a4407bde5cd57f787c4743ffac23a140dca`; it was
+  independently checked with `apksigner verify --print-certs` (signer digest
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`) and
+  `aapt dump badging` (`versionCode='10106'`, `versionName='1.1.6'`). It adds
+  on-screen confirmation for file deletion, app closing and message sending,
+  named per-device rename/revoke from the desktop, and hardened Android BYOK
+  storage. All four downloaded assets matched `SHA256SUMS.txt`.
+  Physical-device QA is **still pending**: an Infinix X669 was attached but its
+  ADB transport stayed unauthorized/offline and re-enumerated, so no install,
+  display, microphone or camera check could be run on it.
 - `v1.1.4` is published at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.4>, pointing
   at `4b8f723`. That APK is the original remote-only client.
