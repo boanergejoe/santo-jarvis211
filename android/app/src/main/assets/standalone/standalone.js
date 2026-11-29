@@ -88,7 +88,8 @@
     state.hasKey = true;
     setStatus('LOCAL', 'on');
     avatarState('active');
-    setKeyNote('Saved on this phone. You can close Settings and send a command.');
+    setKeyNote((saved.error || 'Key saved on this phone.')
+      + ' You can close Settings and send a command.');
     $('key').value = '';
     openSettings(false);
     toast('Key saved on this phone. S.A.N.T.O is ready.');

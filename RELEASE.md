@@ -7,6 +7,12 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+- `v1.1.10` is **pending release** with the fix for phones whose Android
+  Keystore has no RSA (`no such algorithm: RSA for provider AndroidKeyStore`).
+  Key storage now steps down through RSA-wrapped AES, a Keystore AES key and a
+  device-local AES key, so a pasted key is still saved and usable on those
+  phones. The plaintext key is never stored at any tier, and the app discloses
+  when the weaker device-local tier is in use.
 - `v1.1.9` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.9>. It was
   tagged at `b262244`, whose full CI matrix passed, and Release run
@@ -203,7 +209,8 @@ Kotlin WebView wrapper.
   discovered by the live check is also used for answers, not just stored.
   From `v1.1.9` a complete key is saved natively as soon as it is entered, and a
   failed check leaves the key visible with the provider's reason instead of
-  clearing the field.
+  clearing the field. From `v1.1.10` storage steps down through Keystore AES and
+  device-local AES when the phone's Keystore has no RSA, with on-screen disclosure.
 - From `v1.1.7`, screen text is available only through an Android accessibility
   service the user enables in system settings; it reads visible text on request,
   excludes password fields and S.A.N.T.O's own settings from `v1.1.8`, and is

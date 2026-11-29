@@ -64,7 +64,10 @@ Standalone mode on Android has no desktop and no pairing token:
   From `v1.1.9` a complete key is saved as soon as you paste it, without waiting
   for a network check. **SAVE KEY** still performs a live check and reports what
   Gemini said; if it fails or is inconclusive the key and the reason stay on
-  screen instead of the field being cleared.
+  screen instead of the field being cleared. From `v1.1.10`, phones whose
+  Keystore has no RSA use a Keystore AES key or, as a last resort, a device-local
+  AES key stored beside the ciphertext; the app says so on screen. The plaintext
+  key is never stored at any tier.
 - Chat text and history stay on the phone. Assistant replies come directly from
   Gemini; there is no S.A.N.T.O server in the path.
 - **Screen access** is off until you enable it in Android's Accessibility

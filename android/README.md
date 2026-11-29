@@ -7,7 +7,9 @@ The APK opens a chooser with two modes:
   key, model calls, phone tools, permissions, confirmations, voice and history.
   A complete key is saved natively as soon as it is entered; **SAVE KEY** still
   runs a live check and reports what Gemini said, and a failure keeps the key
-  and the reason on screen. Tools
+  and the reason on screen. Storage steps down from Keystore RSA to Keystore AES
+  to device-local AES on phones without RSA, with an on-screen disclosure.
+  Tools
   run only with the matching Android permission, and irreversible actions require
   an on-screen Allow/Deny that is refused while the app is in the background.
   Screen text is read only through a user-enabled accessibility service, and

@@ -186,9 +186,12 @@ background tasks described below are all in the published `v1.1.9` APK.
    inconclusive, the key stays in the field with the reason beside it instead of
    the field going empty; a real-looking key that Gemini rejects remains stored,
    so chat will show Gemini's own error and you can replace it. The key is
-   encrypted on the device with an Android Keystore key that cannot be exported.
-   It is not bundled in the APK, is never shown back to the page's JavaScript,
-   and is only used for direct HTTPS requests to Gemini.
+   encrypted before it is written to the device. Most phones use an Android
+   Keystore RSA key that cannot be exported; from `v1.1.10`, phones whose
+   Keystore has no RSA use a Keystore AES key or, as a last resort, a
+   device-local AES key, and the app says which tier it used. It is not bundled
+   in the APK, is never shown back to the page's JavaScript, and is only used for
+   direct HTTPS requests to Gemini.
 2. Pick a model, then type a message or tap the microphone. Ask it to *open an
    app*, *set the volume to 40*, *turn on the flashlight*, *copy this to the
    clipboard*, *show my battery*, *send a text*, *write a note* and so on. Replies

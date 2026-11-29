@@ -18,6 +18,9 @@ class StandaloneRepository(context: Context) {
 
     fun keyError(): String = secure.lastError()
 
+    /** Some phones have no RSA in AndroidKeyStore; disclose the weaker tier. */
+    fun usesSoftwareFallback(): Boolean = secure.usesSoftwareFallback()
+
     fun clearKey() = secure.clearSecret()
 
     fun model(): String {

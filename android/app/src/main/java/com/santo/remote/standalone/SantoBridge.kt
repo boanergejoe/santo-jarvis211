@@ -106,7 +106,10 @@ class SantoBridge(
                 .toString()
         }
         validatedKey = key
-        return json(true, "Key saved on this phone.").put("hasKey", true).toString()
+        val note = if (repository.usesSoftwareFallback())
+            " This phone's Keystore has no RSA, so the key is encrypted with a device-local key instead."
+        else ""
+        return json(true, "Key saved on this phone." + note).put("hasKey", true).toString()
     }
 
     @JavascriptInterface
@@ -139,9 +142,12 @@ class SantoBridge(
                     .put("verified", validation.verified)
                     .put("hasKey", true)
                     .put("model", repository.model())
-                if (validation.note.isNotBlank()) {
-                    payload.put("note", redact(validation.note, key))
-                }
+                val fallbackNote = if (repository.usesSoftwareFallback())
+                    "This phone's Keystore has no RSA, so the key is encrypted with a device-local key instead."
+                else ""
+                val note = listOf(validation.note, fallbackNote)
+                    .filter { it.isNotBlank() }.joinToString(" ")
+                if (note.isNotBlank()) payload.put("note", redact(note, key))
                 result(id, payload)
             } catch (e: Throwable) {
                 // Only an explicit 401/403 reaches here. A network failure is

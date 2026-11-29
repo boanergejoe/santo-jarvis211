@@ -53,7 +53,7 @@ def source_checks():
           "BYOK is wrapped by the Android Keystore")
     check("x-goog-api-key" in kotlin and "generativelanguage.googleapis.com" in kotlin,
           "model calls go direct over HTTPS from native code")
-    check("return key" not in kotlin.lower() and "getKey" not in kotlin,
+    check("return key" not in kotlin.lower() and "getKey" not in bridge,
           "native bridge never returns the stored key")
     check("copyStandaloneAssets" in gradle and "avatar-mesh.js" in gradle,
           "Gradle bundles the shared avatar assets into the APK")
@@ -96,10 +96,19 @@ def source_checks():
                           keystore, re.S)
     check(load_body is not None and "clearSecret()" not in load_body.group(1),
           "a temporarily unreadable key is not wiped from storage")
-    check(".commit()" in keystore and "previousWrapped" in keystore,
+    check(".commit()" in keystore and "val previous = Stored(" in keystore,
           "key writes are durable and a failed save keeps the old key")
-    check("aesKey.fill(0)" in keystore,
-          "the temporary AES key is wiped on both success and failure")
+    check("scratch.fill(0)" in keystore and "keyBytes.fill(0)" in keystore,
+          "temporary AES keys are wiped on both success and failure")
+    encrypt_body = re.search(
+        r"private fun encrypt\(secret: String, scratch: ByteArray\): Stored \{(.*?)\n    \}",
+        keystore, re.S)
+    check(encrypt_body is not None and all(
+        token in encrypt_body.group(1)
+        for token in ("rsaEntry()", "keystoreAesKey()", "SCHEME_SOFTWARE_AES", "doFinal(plain)")),
+        "key storage steps down through RSA, Keystore AES and device-local AES")
+    check("usesSoftwareFallback()" in bridge and "no RSA" in bridge,
+          "a phone needing the weaker storage tier is told about it")
     check("validatedKey.isNotEmpty() && key == validatedKey" in bridge,
           "setKey cannot bypass the live key check")
     clear_body = re.search(r"fun clearKey\(\): String \{(.*?)\n    \}", bridge, re.S)
@@ -323,7 +332,7 @@ def browser_check():
                   "auto-saved key makes the assistant ready at once")
             check(not page.locator("#settings").is_visible(),
                   "settings close after a key is auto-saved")
-            check("Saved on this phone" in page.locator("#key-note").inner_text(),
+            check("saved on this phone" in page.locator("#key-note").inner_text().lower(),
                   "auto-save explains that the key is on this phone")
             check(auto_key not in page.content(),
                   "the auto-saved key is not rendered into the DOM")
