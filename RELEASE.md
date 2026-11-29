@@ -7,12 +7,22 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
-- `v1.1.10` is **pending release** with the fix for phones whose Android
-  Keystore has no RSA (`no such algorithm: RSA for provider AndroidKeyStore`).
-  Key storage now steps down through RSA-wrapped AES, a Keystore AES key and a
-  device-local AES key, so a pasted key is still saved and usable on those
-  phones. The plaintext key is never stored at any tier, and the app discloses
-  when the weaker device-local tier is in use.
+- `v1.1.10` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.10>. It was
+  tagged at `c603876`, whose full CI matrix passed, and Release run
+  `46205895229` succeeded. It keeps the official signing identity and the
+  `santo-remote-vX.Y.Z.apk` filename. The signed APK hash is
+  `1f9fdbaf1babb9310ed08d52dce27c5af05a239bf3b409f016d1349de7088c5e`; it was
+  independently checked with `apksigner verify --print-certs` (signer digest
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`) and
+  `aapt dump badging` (`versionCode='10110'`, `versionName='1.1.10'`). It fixes
+  phones whose Android Keystore has no RSA
+  (`no such algorithm: RSA for provider AndroidKeyStore`): key storage now steps
+  down through RSA-wrapped AES, a Keystore AES key and a device-local AES key, so
+  a pasted key is still saved and usable. The plaintext key is never stored at
+  any tier, and the app discloses when the weaker device-local tier is in use.
+  All four downloaded assets matched `SHA256SUMS.txt`. Physical-device QA remains
+  pending because the attached phone stayed ADB unauthorized/offline.
 - `v1.1.9` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.9>. It was
   tagged at `b262244`, whose full CI matrix passed, and Release run
@@ -169,9 +179,9 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 - `v1.1.5`: same asset layout and filename pattern, with the standalone mode
   added to the APK. Direct APK:
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.5/santo-remote-v1.1.5.apk>.
-- `v1.1.6`–`v1.1.9`: same four assets and filename pattern. Direct APK for the
-  current `v1.1.9`:
-  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.9/santo-remote-v1.1.9.apk>.
+- `v1.1.6`–`v1.1.10`: same four assets and filename pattern. Direct APK for the
+  current `v1.1.10`:
+  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.10/santo-remote-v1.1.10.apk>.
   Keep using the latest GitHub Release link rather than a hardcoded version if
   you want the current build.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate

@@ -11,12 +11,13 @@ like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
 `v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
-`v1.1.9`, is **published and downloadable** from
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.9):
+`v1.1.10`, is **published and downloadable** from
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.10):
 it includes a signed Android APK with standalone and desktop-remote modes,
-source archives and `SHA256SUMS.txt`, and saves a pasted Gemini key on the phone
-immediately. Windows, macOS and Linux installers are not built;
-`python setup.py` is the supported desktop install path.
+source archives and `SHA256SUMS.txt`, saves a pasted Gemini key on the phone
+immediately, and also works on phones whose Keystore has no RSA. Windows, macOS
+and Linux installers are not built; `python setup.py` is the supported desktop
+install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
@@ -177,7 +178,7 @@ The phone is a real voice endpoint, not just a text dashboard:
 Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access and
-background tasks described below are all in the published `v1.1.9` APK.
+background tasks described below are all in the published `v1.1.10` APK.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
@@ -189,7 +190,8 @@ background tasks described below are all in the published `v1.1.9` APK.
    encrypted before it is written to the device. Most phones use an Android
    Keystore RSA key that cannot be exported; from `v1.1.10`, phones whose
    Keystore has no RSA use a Keystore AES key or, as a last resort, a
-   device-local AES key, and the app says which tier it used. It is not bundled
+   device-local AES key; the app says on screen when the device-local tier was
+   needed. It is not bundled
    in the APK, is never shown back to the page's JavaScript, and is only used for
    direct HTTPS requests to Gemini.
 2. Pick a model, then type a message or tap the microphone. Ask it to *open an
