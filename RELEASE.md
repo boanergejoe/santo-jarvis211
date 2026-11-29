@@ -7,11 +7,13 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
-### Unreleased on `main` — reference hologram and phone settings parity
+### `v1.1.14` release candidate — reference hologram and phone settings parity
 
-The work below is on `main` but **has not been tagged or released**. `v1.1.13`
-stays the published release; its tag and assets are not rewritten. The full CI
-matrix passed in run `46245590302` at commit `da4ad99` (all seven jobs green).
+The work below is staged for `v1.1.14`; the tag is created only after this
+commit's own CI matrix passes. `v1.1.13` stays the previously published release;
+its tag and assets are not rewritten. The full CI matrix passed in run
+`46245590302` at `da4ad99` and run `46246548607` at `c04f8f1` (all seven jobs
+green each time).
 The earlier `da29399` run `46243447443` failed only on Ubuntu because the saved
 HUD-style aliases imported Qt, which needs `libEGL.so.1` there; those aliases now
 live in Qt-free `core/hologram_style.py`, so settings checks run headlessly.
@@ -44,8 +46,8 @@ transport race once so it cannot fail a release gate.
 - Coverage: `test_hologram_portrait.py`, `test_shell_routes.py`,
   `test_pwa_browser.py` and `test_standalone_ui.py` exercise both renderers, the
   authenticated settings route and all three style controls. CI was green at
-  `da4ad99`; every commit that gets tagged must still have its own green run.
-  No tag has been cut. Android debug QA on `emulator-5554`
+  `da4ad99` and `c04f8f1`; the `v1.1.14` tag is created only after this commit's
+  own green run. Android debug QA on `emulator-5554`
   exercised the launcher, standalone mode and the remote WebView: no
   `com.santo.remote` fatal exception was observed, and suit/arc/hub selections
   persisted in the standalone WebView. Physical-device QA remains pending: the

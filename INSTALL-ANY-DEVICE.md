@@ -10,28 +10,24 @@ it with **Add to Home Screen** / **Install app**, after which it opens full-scre
 like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
-`v1.0.0` was source-only: a zip and tar.gz with checksums. The latest published
-release is `v1.1.13` at
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.13).
+`v1.0.0` was source-only: a zip and tar.gz with checksums. The latest release is
+`v1.1.14` at
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.14).
 Each release includes a signed Android APK with standalone and
-desktop-remote modes, source archives and `SHA256SUMS.txt`. `v1.1.13` replaces
-the wireframe head with a lit human hologram on both desktop and phone, keeps
-the `v1.1.12` portable reference capabilities and honest coverage matrix, and
-bumps the PWA shell cache to `santo-shell-v9` so installed clients receive it.
-Native Android tools are unchanged: a pasted Gemini key saves immediately,
-phones without RSA in Keystore use the fallback tiers, named YouTube songs and
-videos are searched then played, opt-in Android shared-storage access is
-available, and the refined cyan icon ships. Windows, macOS and Linux installers
-are not built; `python setup.py` is the supported desktop install path.
-
-**Unreleased on `main`:** the hologram is now the reference Iron Man suit / Arc
-Reactor design described in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md),
-drawn by the same QPainter and Canvas2D renderers on desktop and phone. The
-phone also has a gear button opening a settings drawer that mirrors the desktop
-categories; values the desktop owns are shown read-only as "Desktop-managed",
-and only the hologram style is stored on the phone. These changes are on `main`
-but are **not** in a published release: keep using `v1.1.13` until a new tag is
-cut. Installed PWAs pick up the change under the `santo-shell-v10` cache name.
+desktop-remote modes, source archives and `SHA256SUMS.txt`. `v1.1.14` replaces
+the `v1.1.13` human portrait with the MIT-licensed reference Iron Man suit, Arc
+Reactor sphere and Stark hub described in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), drawn by the same QPainter
+and Canvas2D renderers on desktop and phone. The phone also has a gear button
+opening a settings drawer that mirrors the desktop categories; values the
+desktop owns are shown read-only as "Desktop-managed", and only the hologram
+style is stored on the phone. Installed PWAs pick up the change under the
+`santo-shell-v10` cache name. Native Android tools are unchanged: a pasted
+Gemini key saves immediately, phones without RSA in Keystore use the fallback
+tiers, named YouTube songs and videos are searched then played, opt-in Android
+shared-storage access is available, and the refined cyan icon ships. Windows,
+macOS and Linux installers are not built; `python setup.py` is the supported
+desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
@@ -193,15 +189,14 @@ Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access,
 background tasks, YouTube playback, opt-in shared-storage tools and the refined
-cyan icon described below are all in the published `v1.1.13` APK. These phone
+cyan icon described below are all in the `v1.1.14` APK. These phone
 features were introduced in `v1.1.11` and carried forward unchanged; the
-`v1.1.12` capability ports are desktop/source-side only. `v1.1.13` bundles the
-lit human hologram as a renderer-only change: no native tool, permission or
-key-storage behavior changes. The unreleased work on `main` replaces it with the
-reference Iron Man suit / Arc Reactor design and adds a `HOLOGRAM` style row to
-this Settings dialog (suit, arc and the combined hub). It is still a renderer-
-only, offline-asset change: no native tool, permission or key-storage behavior
-changes, and no desktop address or fetch is involved.
+`v1.1.12` capability ports are desktop/source-side only. `v1.1.14` replaces the
+`v1.1.13` lit human hologram with the reference Iron Man suit / Arc Reactor
+design and adds a `HOLOGRAM` style row to this Settings dialog (suit, arc and
+the combined hub). It is still a renderer-only, offline-asset change: no native
+tool, permission or key-storage behavior changes, and no desktop address or
+fetch is involved.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
@@ -275,8 +270,8 @@ the remote client for iPhone/iPad and desktop browsers.
 The interface version is cached under `santo-shell-v10` in `mobile/sw.js`; the
 bump replaces the old cached shell so the reference hologram, its five offline
 PNG layers and the new settings drawer reach installed PWAs after the usual
-“Apply update” notice. `santo-shell-v9` is the cache name in the published
-`v1.1.13`; `v10` is the unreleased change on `main`.
+“Apply update” notice. `santo-shell-v9` was the cache name in `v1.1.13`; `v10`
+ships in `v1.1.14`.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.
