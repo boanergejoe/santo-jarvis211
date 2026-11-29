@@ -352,6 +352,11 @@ are Python functions unless an HTTP path is named. Error outputs use
 |---|---|---|
 | `core/llm_client.py` | Early native Ollama client, now superseded by the OpenAI-compatible provider | Removes a dead `DEVNULL` subprocess path; no live caller. Document before deleting. |
 | `core/stt.py`, `core/tts.py` | Legacy hearing/speaking implementations | No live caller; keep as reference until provider parity is signed off. |
-| `gui/reactor.py` `_paint_core()` | Experimental 3-D reactor, stepped but not painted | Removing it stops wasted per-frame stepping and drops an unrendered renderer. |
+| `gui/hud.py` `_paint_core()` | Defined but never called; `_paint_core_classic()` is the live flat-core fallback | Removing the unused method changes no rendered frame. `gui/reactor.py` `Reactor3D` is **not** dormant: `hud.py` constructs it, steps it and paints it; keep it. |
 | `core/avatar.py` | Old measured-head renderer | `core/avatar_mesh.py` and `core/face_model.obj` must stay: they generate the PWA/APK mesh. |
-| `plugins/telegram_bridge.py` | Second, config-stored Telegram surface | Use `gateway/` as the supported text-only bridge; removing it leaves one auth model. |
+| `plugins/telegram_bridge.py` | Second, config-stored Telegram surface, auto-enabled like every plugin; has its own allow-list tests | Use `gateway/` as the supported text-only bridge; removing it leaves one auth model but would also remove its tested safety path. |
+
+**Decision recorded (Phase 10):** keep every item above. No file was deleted.
+This is an explicit choice to preserve reference implementations and the
+existing plugin/test surface; the two Telegram surfaces remain documented as
+duplicates with `gateway/` as the supported path.

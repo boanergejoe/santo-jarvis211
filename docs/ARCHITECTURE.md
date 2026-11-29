@@ -93,11 +93,13 @@ The user's original shape maps as follows:
 | 11 | Security & Permissions Engine | working | `access_policy` allow/confirm/deny with specificity rules, trusted source context, fresh keys; `confirm` ignores model `confirmed`. Phone view is read-only: live rules plus names-only credentials, no values or audit paths. |
 | 12 | Workflow Automation Engine | working | Event bus with bounded redacted history, dead letters and retry, `Path.stat()` polling for changed/removed files, event routines, background task engine with budgets/checkpoints, and cooperative pause/resume/finish/cancel controls on desktop, voice and the text-only gateway. |
 
-Duplicate/dead surfaces found in the audit, kept until an explicit decision:
-`core/llm_client.py` (native Ollama, no callers), `core/stt.py`, `core/tts.py`,
-dormant `Reactor3D._paint_core()`, legacy `core/avatar.py`, and
-`plugins/telegram_bridge.py` beside `gateway/`. Their purpose and removal
-consequences are recorded in `docs/MODULES.md`.
+Duplicate/dead surfaces found in the audit, kept after the explicit Phase 10
+decision to remove nothing: `core/llm_client.py` (native Ollama, no callers),
+`core/stt.py`, `core/tts.py`, the never-called `gui/hud.py` `_paint_core()`
+method, legacy `core/avatar.py`, and `plugins/telegram_bridge.py` beside
+`gateway/`. `gui/reactor.py` `Reactor3D` is live — `hud.py` constructs, steps
+and paints it — so it is not on this list. Purpose and removal consequences are
+recorded in `docs/MODULES.md`.
 
 ## 4. Main data flows
 

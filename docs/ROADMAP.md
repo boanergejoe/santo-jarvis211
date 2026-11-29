@@ -203,16 +203,25 @@ thread-safe signals.
   end-to-end latency on physical hardware. Synthetic tests cannot certify a
   webcam, lighting, or a particular MediaPipe model file.
 
-## Phase 10 — Cleanup and hardening
+## Phase 10 — Cleanup and hardening (documentation only)
 
 **Depends on:** explicit user approval for removals.
 
-- Decide on dead/duplicate surfaces: `core/llm_client.py`, `core/stt.py`,
-  `core/tts.py`, dormant `Reactor3D`, legacy `core/avatar.py`,
-  `plugins/telegram_bridge.py`.
+- **Decision:** keep all duplicate/dead surfaces; delete nothing. The stale
+  note about a dormant `Reactor3D._paint_core()` was corrected:
+  `gui/reactor.py` `Reactor3D` is live in `gui/hud.py`, while the unused method
+  is `gui/hud.py` `_paint_core()`. `core/llm_client.py`, `core/stt.py`,
+  `core/tts.py`, `core/avatar.py` and `plugins/telegram_bridge.py` stay as
+  documented reference/tested surfaces; `gateway/` remains the supported
+  Telegram path.
 - Resolve central `confirm` asymmetry without losing async tool results.
+  **Open:** central `confirm` is still not enforced on the voice tool path;
+  sensitive tools keep their own gates. Changing this needs async-result design
+  work and is deliberately deferred, not claimed as fixed.
 - Consider a single pending confirmation per source instead of globally.
+  **Open:** one global pending key remains by design.
 - Fill user-owned placeholders (bot username, country, spending cap).
+  **Open:** these are user-supplied values and must never be invented.
 
 ## Phase 11 — Production testing, device QA and deployment
 
