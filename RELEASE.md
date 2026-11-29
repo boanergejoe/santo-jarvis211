@@ -7,15 +7,31 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
-- `v1.1.13` is being prepared from this source tree. It replaces the wireframe
+- `v1.1.13` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.13>. It was
+  tagged at `826ec28`; the full CI matrix passed in run `46238348740` (all seven
+  jobs green) and Release run `46238550457` succeeded. It replaces the wireframe
   head with a lit human hologram on desktop and phone: warm accent-tinted skin,
   a cranium-following hairline, sclera/iris/catchlight eyes, a nose highlight and
   articulated lips over a quieter projection lattice. The measured MediaPipe
   geometry, real-audio lip-sync, `v1.1.12` capability ports and all `v1.1.11`
   phone tools are unchanged; the PWA shell cache moves to `santo-shell-v9` so
   installed clients receive the new renderer. No fake telemetry or stock imagery
-  is introduced. Publication details are added here after the tag, CI and asset
-  checks complete.
+  is introduced. The four published assets are exactly
+  `santo-remote-v1.1.13.apk`, `santo-jarvis-v1.1.13-source.zip`,
+  `santo-jarvis-v1.1.13-source.tar.gz` and `SHA256SUMS.txt`. The checksum file has
+  exactly three `dist/...` lines and all three downloaded assets matched it: APK
+  `e9aa196605b5ef7ea870012a28ea2b14b6cb60133796a6d8f6ce6dbec8e98014`, source zip
+  `e7e49d68435b6b2781e453cf52e3c608364bf9b996f9f9462f5dbf1dfaab3329`, source
+  tar.gz `df12b983de842112b4cbceff96740d34623f374237353e8ea6ce1e061565863c`;
+  `SHA256SUMS.txt` itself hashes to
+  `7d15405ad9f8c0638d121d2c1d5e9a1f3c02a43149f19ad06d25c7308183521a`.
+  `aapt dump badging` reported `versionCode='10113'`,
+  `versionName='1.1.13'`; the APK Signature Block signer certificate SHA-256 is
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`. The
+  source archives and the APK's bundled `avatar.js` were checked for the
+  hologram renderer, and the release notes contain the `v1.1.13` hologram text
+  with no stale `v1.1.12` paragraph. Physical-device QA remains pending.
 - `v1.1.12` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12>. It was
   tagged at `d1bf6f9`, whose full CI matrix passed in run

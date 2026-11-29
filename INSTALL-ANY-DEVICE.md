@@ -11,10 +11,9 @@ like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
 `v1.0.0` was source-only: a zip and tar.gz with checksums. The latest published
-release is `v1.1.12` at
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12);
-`v1.1.13` is the next hologram-portrait release being prepared from this source
-tree. Each release includes a signed Android APK with standalone and
+release is `v1.1.13` at
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.13).
+Each release includes a signed Android APK with standalone and
 desktop-remote modes, source archives and `SHA256SUMS.txt`. `v1.1.13` replaces
 the wireframe head with a lit human hologram on both desktop and phone, keeps
 the `v1.1.12` portable reference capabilities and honest coverage matrix, and
@@ -185,11 +184,11 @@ Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access,
 background tasks, YouTube playback, opt-in shared-storage tools and the refined
-cyan icon described below are all in the published `v1.1.12` APK. These phone
+cyan icon described below are all in the published `v1.1.13` APK. These phone
 features were introduced in `v1.1.11` and carried forward unchanged; the
-`v1.1.12` capability ports are desktop/source-side only. `v1.1.13` adds the lit
-human hologram to the bundled shell as a renderer-only change: no native tool,
-permission or key-storage behavior changes.
+`v1.1.12` capability ports are desktop/source-side only. `v1.1.13` bundles the
+lit human hologram as a renderer-only change: no native tool, permission or
+key-storage behavior changes.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
