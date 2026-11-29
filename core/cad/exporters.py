@@ -129,6 +129,8 @@ def export_svg(parts: Iterable[Mesh], path: Path, *, view: str = "top",
                     f'stroke-width="0.55" stroke-opacity="0.62"/>')
     title = escape("S.A.N.T.O. Project Lab — technical projection", quote=True)
     size = escape(f"{hi[0]-lo[0]:.1f} × {hi[1]-lo[1]:.1f} × {hi[2]-lo[2]:.1f} mm", quote=True)
+    # Joined here rather than inside an f-string expression for Python 3.11.
+    body = "\n".join(lines)
     document = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}">\n'
@@ -136,7 +138,7 @@ def export_svg(parts: Iterable[Mesh], path: Path, *, view: str = "top",
         f'<text x="20" y="30" fill="#22D3EE" font-family="monospace" font-size="16">{title}</text>\n'
         f'<text x="20" y="{height-14}" fill="#94A3B8" font-family="monospace" '
         f'font-size="12">view={escape(view, quote=True)} bounds={size}</text>\n'
-        f'{"\n".join(lines)}\n</svg>\n')
+        f'{body}\n</svg>\n')
     path.write_text(document, encoding="utf-8")
     return path
 

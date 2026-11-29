@@ -179,10 +179,13 @@ class PanelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="santo-explorer-test-") as tmp:
             panel = FileExplorerPanel(tmp)
             snap = panel.snapshot()
-            self.assertEqual(Path(snap["root"]), Path(tmp))
+            # Compare resolved paths: Windows can report the same folder with
+            # an 8.3 short name (RUNNER~1) or its full spelling.
+            self.assertEqual(Path(snap["root"]).resolve(), Path(tmp).resolve())
             self.assertIsInstance(snap["selected"], str)
             panel.set_root(str(Path.home()))
-            self.assertEqual(Path(panel.snapshot()["root"]), Path.home())
+            self.assertEqual(Path(panel.snapshot()["root"]).resolve(),
+                             Path.home().resolve())
             panel.close()
 
     def test_config_helpers_round_trip_in_an_isolated_config(self):
