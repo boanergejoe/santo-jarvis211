@@ -2619,14 +2619,14 @@ class MainWindow(QMainWindow):
         # Three looks, one button: tap cycles face → core → dual → face. None
         # of them is "off", so it always reads as an active choice.
         label = {
-            "face": "🧑  HUD: ANIMATED FACE",
+            "face": "🧑  HUD: HOLOGRAM PORTRAIT",
             "core": "◉  HUD: REACTOR CORE",
             "dual": "⚛  HUD: STARK HUB",
-        }.get(style, "🧑  HUD: ANIMATED FACE")
+        }.get(style, "🧑  HUD: HOLOGRAM PORTRAIT")
         tip = {
-            "face": "An animated head that speaks your words. Tap for the reactor core.",
+            "face": "A lit human hologram that speaks your words. Tap for the reactor core.",
             "core": "A 3-D reactor core driven by your voice. Tap for the Stark hub.",
-            "dual": "Head and Arc Reactor together in one projection. Tap for the face.",
+            "dual": "Human hologram and Arc Reactor together. Tap for the portrait.",
         }.get(style, "Tap to cycle the HUD centrepiece.")
         self._hud_btn.setText(label)
         self._hud_btn.setStyleSheet(btn_css("choice"))
@@ -2647,9 +2647,9 @@ class MainWindow(QMainWindow):
             pass
         self._refresh_hud_btn()
         labels = {
-            "face": "the animated face",
+            "face": "the hologram portrait",
             "core": "the reactor core",
-            "dual": "the Stark hub (head + Arc Reactor)",
+            "dual": "the Stark hub (portrait + Arc Reactor)",
         }
         self._log.append_log(f"SYS: HUD switched to {labels.get(want, want)}.")
 

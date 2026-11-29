@@ -1,6 +1,6 @@
 """
-Holographic AI head for the HUD centre — the thing that used to be a ring stack
-with the assistant's name in the middle.
+Holographic human portrait for the HUD centre — the thing that used to be a ring
+stack with the assistant's name in the middle.
 
 Design notes
 ------------
@@ -8,6 +8,10 @@ Design notes
   MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
   are measured anatomy rather than fitted curves. This renderer's whole job is
   to light it, pose it and animate it.
+* **It reads as a person, not a wire toy.** Measured skin lighting, a hairline
+  that follows the cranium, sclera/iris/catchlight eyes and tinted lips sit over
+  a much quieter structural lattice. The accent still drives the colours, so a
+  theme change repaints the hologram without a stock image.
 * **Software rendered, on purpose.** Everything is QPainter, so there is no
   OpenGL context, no shader compile, no GPU driver to disagree with us and no
   new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
@@ -37,6 +41,21 @@ from core.avatar_mesh import JAW_MAX, JAW_PIVOT, get_head_mesh
 # Perspective camera distance in head-half-heights. Large enough that the nose
 # does not balloon, small enough to keep a sense of depth.
 _CAM_D = 4.6
+
+# Portrait look. The old avatar was a cyan wire egg with dots for eyes. This one
+# keeps the measured geometry but lights it like a person: a warm skin base that
+# still picks up the active accent, a dark hair shell over the cranium, and real
+# sclera/iris/catchlight detail. Everything is pre-mixed onto the HUD background
+# so QPainter stays on its opaque fast path.
+_SKIN_WARM = (255, 214, 190)
+_HAIR_WARM = (40, 34, 48)
+_LIP_WARM = (224, 118, 126)
+# How much of the active accent enters the skin. Large values make a cyan theme
+# paint a blue face and undo the human read; a light tint keeps the warmth while
+# still retinting the portrait when the theme changes.
+_SKIN_TINT = 0.18
+_LIP_TINT = 0.25
+_SPEC_POWER = 26.0
 
 # Wireframe opacity buckets, so the whole lattice draws in a handful of batched
 # drawLines() calls instead of one call per line.
@@ -111,6 +130,14 @@ def _blend(bg: QColor, col: QColor, a: float) -> QColor:
                   int(bg.blue() + (col.blue() - bg.blue()) * f))
 
 
+def _mix_colour(a: QColor, b: QColor, t: float) -> QColor:
+    """Straight RGB mix of two colours; `t=0` is `a`, `t=1` is `b`."""
+    f = max(0.0, min(1.0, float(t)))
+    return QColor(int(a.red() + (b.red() - a.red()) * f),
+                  int(a.green() + (b.green() - a.green()) * f),
+                  int(a.blue() + (b.blue() - a.blue()) * f))
+
+
 class HoloAvatar:
     """Animated holographic head. One instance per HUD canvas.
 
@@ -120,13 +147,15 @@ class HoloAvatar:
         av.paint(painter, cx, cy, r, primary, accent, bg)  # once per frame
     """
 
-    # Look: True paints a lit, solid head with a wireframe over it; False is a
-    # see-through glass wireframe. Flip here, or per instance.
+    # Look: True paints the lit portrait (skin, hair, eyes, lips) with a fine
+    # structural wireframe over it; False is the older see-through glass lattice.
+    # Flip here, or per instance.
     shaded = True
 
     def __init__(self) -> None:
         mesh = get_head_mesh()
         self._v0 = mesh["verts"]
+        self._n_head = mesh["n_head"]
         self._n0 = mesh["normals"]
         self._jaw = mesh["jaw"]
         self._brow_w = mesh["brow"]
@@ -139,6 +168,10 @@ class HoloAvatar:
         self._e0 = mesh["edges"][:, 0]
         self._e1 = mesh["edges"][:, 1]
         self._lm = mesh["landmarks"]
+        # Hair follows the real cranium. The hairline sits high on the face and
+        # low at the back, which is why a front view shows a forehead while a
+        # turned head still has hair over its skull.
+        self._hair = self._hair_weight(self._v0)
         # The inner-lip ring runs lower-lip left→right, then upper-lip back.
         # Splitting it lets the upper arc anchor a strip of teeth, which is what
         # keeps an open mouth from reading as a hole punched in the face.
@@ -150,6 +183,7 @@ class HoloAvatar:
         self.SPAN = mesh["span"][0] - mesh["span"][1]
 
         self._lut_cache: list = []
+        self._hair_lut_cache: list = []
         self._lut_key = None
 
         n = self._v0.shape[0]
@@ -468,14 +502,32 @@ class HoloAvatar:
 
     # ── rendering ───────────────────────────────────────────────────────────
 
+    def _hair_weight(self, v) -> np.ndarray:
+        """Per-vertex hair coverage on the cranium, zero on face and neck."""
+        x, y, z = v[:, 0], v[:, 1], v[:, 2]
+        front = np.clip((z - 0.05) / 0.55, 0.0, 1.0)
+        # A real hairline is a curve, not a horizontal cut: it sits highest on
+        # the forehead, drops at the temples and keeps going at the occiput.
+        hairline = (0.36 + 0.28 * front + 0.10 * np.abs(x)
+                    - 0.16 * np.clip(-z, 0.0, 1.0))
+        w = np.clip((y - hairline) / 0.20, 0.0, 1.0)
+        # Keep the front plane clear so the eyes, brows and nose stay readable.
+        w *= np.clip((0.85 - z) / 0.55, 0.0, 1.0)
+        w[self._n_head:] = 0.0
+        return np.ascontiguousarray(w, dtype=np.float32)
+
     def _lut(self, bg: QColor, primary: QColor):
-        """Cached ramp of opaque surface brushes from `bg` to `primary`."""
+        """Cached ramps: opaque skin and hair brushes from `bg` to the look."""
         key = (bg.rgb(), primary.rgb())
         if self._lut_key != key:
-            self._lut_cache = [QBrush(_blend(bg, primary, 255.0 * (i + 0.5) / _LUT_N))
+            skin = _mix_colour(QColor(*_SKIN_WARM), primary, _SKIN_TINT)
+            hair = _mix_colour(QColor(*_HAIR_WARM), primary, 0.26)
+            self._lut_cache = [QBrush(_blend(bg, skin, 255.0 * (i + 0.5) / _LUT_N))
                                for i in range(_LUT_N)]
+            self._hair_lut_cache = [QBrush(_blend(bg, hair, 255.0 * (i + 0.5) / _LUT_N))
+                                    for i in range(_LUT_N)]
             self._lut_key = key
-        return self._lut_cache
+        return self._lut_cache, self._hair_lut_cache
 
     def paint(self, p: QPainter, cx: float, cy: float, r: float,
               primary: QColor, accent: QColor, bg: QColor | None = None) -> None:
@@ -508,27 +560,28 @@ class HoloAvatar:
 
         if self.shaded:
             self._paint_surface(p, xs, ys, norms, verts, primary, bg, amp)
+            self._paint_hair(p, xs, ys, norms, verts, primary, bg, amp)
+            self._paint_hair_strands(p, xs, ys, primary, bg, amp)
         self._paint_wire(p, xs, ys, norms, verts, primary, bg, amp)
         self._paint_features(p, xs, ys, norms, r, primary, accent, bg, amp)
 
-    def _paint_surface(self, p: QPainter, xs, ys, norms, verts,
-                       primary: QColor, bg: QColor, amp: float) -> None:
-        """Fill the camera-facing triangles so the head reads as a lit volume."""
+    def _facet_normals(self, verts, norms):
+        """Camera-facing flat normals for every triangle, signed outwards."""
         a, b, c = self._fa, self._fb, self._fc
-
-        # Flat normals, taken from each triangle's own posed geometry — NOT the
-        # averaged vertex normals. Averaging smears the nose, lips and brow
-        # relief into their neighbours and renders the face as a blank egg;
-        # per-facet normals are exactly what makes the anatomy visible.
         fn = np.cross(verts[b] - verts[a], verts[c] - verts[a])
         fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-9)
-
-        # Point them outwards by agreeing with the vertex normals, which were
-        # oriented at build time. Flipping on the sign of n_z instead would
-        # negate x and y as well and scramble the lighting into moiré.
+        # Averaged normals smear the nose and lips into an egg; per-facet ones
+        # let the measured anatomy catch the light. The sign comes from the
+        # build-time vertex normals, never from n_z alone.
         ref = norms[a] + norms[b] + norms[c]
         fn *= np.sign((fn * ref).sum(1))[:, None]
+        return fn
 
+    def _paint_surface(self, p: QPainter, xs, ys, norms, verts,
+                       primary: QColor, bg: QColor, amp: float) -> None:
+        """Fill the face with lit skin: two lights, a rim and a soft specular."""
+        a, b, c = self._fa, self._fb, self._fc
+        fn = self._facet_normals(verts, norms)
         nz = fn[:, 2]
         area = np.abs((xs[b] - xs[a]) * (ys[c] - ys[a])
                       - (xs[c] - xs[a]) * (ys[b] - ys[a]))
@@ -542,38 +595,96 @@ class HoloAvatar:
         bx, by = xs[b][vis], ys[b][vis]
         cxx, cyy = xs[c][vis], ys[c][vis]
 
-        # A rim term for the glass edge plus a key light high on the left. The
-        # light leans off-axis on purpose: weight it towards the camera and
-        # every front-facing facet returns the same value, which is a flat mask.
-        fres = np.clip(1.0 - nz, 0.0, 2.0) ** 1.7
-        lam = np.clip(fn[:, 0] * -0.55 + fn[:, 1] * 0.50 + nz * 0.52, 0.0, 1.0)
-        bright = 0.26 + 0.20 * fres + 0.66 * lam ** 1.05
+        # A cool key from high left, a weaker warm fill from the right and a
+        # thin rim at the silhouette. Pointing the key straight at the camera
+        # lights every facet equally and undoes the anatomy, so it stays off-axis.
+        key = np.array([-0.46, 0.52, 0.72], dtype=np.float32)
+        fill = np.array([0.58, -0.12, 0.62], dtype=np.float32)
+        half = np.array([-0.30, 0.34, 0.89], dtype=np.float32)
+        lam = (0.62 * np.clip(fn @ key, 0.0, 1.0)
+               + 0.22 * np.clip(fn @ fill, 0.0, 1.0)
+               + 0.18 * np.clip(nz, 0.0, 1.0))
+        fres = np.clip(1.0 - nz, 0.0, 2.0) ** 1.6
+        spec = np.clip(fn @ half, 0.0, 1.0) ** _SPEC_POWER
+        # The existing sweep is a wire highlight. Letting it graze the skin too
+        # makes the head read as a projection instead of a painted mask.
+        band = 0.5 + 0.5 * np.sin((verts[a, 1][vis] - self._scan) * 13.0)
+        bright = 0.16 + 0.52 * lam ** 1.05 + 0.20 * fres + 0.30 * spec
+        bright *= 0.94 + 0.10 * band
         bright *= (self._fade[a][vis] + self._fade[b][vis] + self._fade[c][vis]) / 3.0
-        bright *= 0.88 + 0.24 * amp
+        bright *= 0.92 + 0.16 * amp
+        np.clip(bright, 0.0, 1.0, out=bright)
 
         idx = np.clip((bright * _LUT_N).astype(np.int32), 0, _LUT_N - 1)
 
-        # Far facets first: the neck passes behind the jaw and the head is not
-        # convex around the chin.
-        # Sort far-to-near, but group first: neck facets all draw before head
-        # facets, because the two meshes interpenetrate and a pure depth sort
-        # interleaves them into a torn seam.
+        # Neck facets draw before head facets: the two meshes interpenetrate and
+        # a pure depth sort interleaves them into a torn seam at the jaw.
         fz = (verts[a, 2][vis] + verts[b, 2][vis] + verts[c, 2][vis]) * (1.0 / 3.0)
         order = np.argsort(self._fgroup[vis] * 1000.0 + fz, kind="stable")
         tris = np.stack([ax, ay, bx, by, cxx, cyy], axis=1)[order].tolist()
         shade = idx[order].tolist()
-        lut = self._lut(bg, primary)
+        skin_lut, _ = self._lut(bg, primary)
 
         # Aliased fills: adjacent antialiased polygons leave hairline seams, and
-        # the interior of a tiled surface has no silhouette worth smoothing —
-        # the antialiased wireframe drawn afterwards covers the outline.
+        # the wireframe drawn afterwards covers the silhouette.
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         p.setPen(Qt.PenStyle.NoPen)
         for q, sh in zip(tris, shade):
-            p.setBrush(lut[sh])
+            p.setBrush(skin_lut[sh])
             p.drawPolygon(QPolygonF([QPointF(q[0], q[1]), QPointF(q[2], q[3]),
                                      QPointF(q[4], q[5])]))
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+    def _paint_hair(self, p: QPainter, xs, ys, norms, verts,
+                    primary: QColor, bg: QColor, amp: float) -> None:
+        """Lay a dark, lit hair shell over the upper cranium."""
+        a, b, c = self._fa, self._fb, self._fc
+        hw = (self._hair[a] + self._hair[b] + self._hair[c]) / 3.0
+        fn = self._facet_normals(verts, norms)
+        nz = fn[:, 2]
+        area = np.abs((xs[b] - xs[a]) * (ys[c] - ys[a])
+                      - (xs[c] - xs[a]) * (ys[b] - ys[a]))
+        vis = np.flatnonzero((hw > 0.18) & (nz > 0.02) & (area > 3.0))
+        if vis.size == 0:
+            return
+        fn = fn[vis]
+        nz = nz[vis]
+        lam = np.clip(fn[:, 0] * -0.40 + fn[:, 1] * 0.55 + nz * 0.60, 0.0, 1.0)
+        fres = np.clip(1.0 - nz, 0.0, 2.0) ** 1.5
+        bright = (0.16 + 0.48 * lam + 0.26 * fres) * hw[vis]
+        bright *= 0.90 + 0.18 * amp
+        np.clip(bright, 0.0, 1.0, out=bright)
+        idx = np.clip((bright * _LUT_N).astype(np.int32), 0, _LUT_N - 1)
+
+        fz = (verts[a, 2][vis] + verts[b, 2][vis] + verts[c, 2][vis]) * (1.0 / 3.0)
+        order = np.argsort(fz, kind="stable")
+        tris = np.stack([xs[a][vis], ys[a][vis], xs[b][vis], ys[b][vis],
+                         xs[c][vis], ys[c][vis]], axis=1)[order].tolist()
+        shade = idx[order].tolist()
+        _, hair_lut = self._lut(bg, primary)
+
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        p.setPen(Qt.PenStyle.NoPen)
+        for q, sh in zip(tris, shade):
+            p.setBrush(hair_lut[sh])
+            p.drawPolygon(QPolygonF([QPointF(q[0], q[1]), QPointF(q[2], q[3]),
+                                     QPointF(q[4], q[5])]))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+    def _paint_hair_strands(self, p: QPainter, xs, ys,
+                            primary: QColor, bg: QColor, amp: float) -> None:
+        """A few directional strands stop the hair shell reading as a helmet."""
+        ha, hb = self._hair[self._e0], self._hair[self._e1]
+        keep = np.flatnonzero((ha > 0.42) & (hb > 0.42))
+        if keep.size == 0:
+            return
+        e0, e1 = self._e0[keep], self._e1[keep]
+        quad = np.stack([xs[e0], ys[e0], xs[e1], ys[e1]], axis=1).tolist()
+        lines = [QLineF(q[0], q[1], q[2], q[3]) for q in quad]
+        strand = _mix_colour(QColor(*_HAIR_WARM), primary, 0.55)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(_blend(bg, strand, 95 + 45 * amp), 0.8))
+        p.drawLines(lines)
 
     def _paint_wire(self, p: QPainter, xs, ys, norms, verts,
                     primary: QColor, bg: QColor, amp: float) -> None:
@@ -608,7 +719,8 @@ class HoloAvatar:
         quad = np.stack([xs[e0], ys[e0], xs[e1], ys[e1]], axis=1).tolist()
         lines = [QLineF(q[0], q[1], q[2], q[3]) for q in quad]
 
-        skin = _blend(bg, primary, 132) if self.shaded else bg
+        skin_base = _mix_colour(QColor(*_SKIN_WARM), primary, _SKIN_TINT)
+        skin = _blend(bg, skin_base, 132) if self.shaded else bg
         p.setBrush(Qt.BrushStyle.NoBrush)
         for b in range(_BUCKETS):
             lo, hi = int(bounds[b]), int(bounds[b + 1])
@@ -634,11 +746,13 @@ class HoloAvatar:
     def _paint_features(self, p: QPainter, xs, ys, norms, r: float,
                         primary: QColor, accent: QColor, bg: QColor,
                         amp: float) -> None:
-        """Eyes, brows and the mouth cavity, drawn from the real landmark rings.
+        """Eyes, brows, nose and lips, drawn from the real landmark rings.
 
         The canonical model's eyes and lips are closed skin — the geometry gives
         the *shape* of the lids and mouth but no opening, so the openings are
-        painted here, exactly on the landmarks that bound them.
+        painted here, exactly on the landmarks that bound them. Skin colour is
+        still theme-derived: a warm base tinted by the active accent, never a
+        fixed stock photograph.
         """
         face = max(0.0, math.cos(self._yaw) * math.cos(self._pitch)) ** 2
         if face < 0.02:
@@ -646,6 +760,8 @@ class HoloAvatar:
 
         lm = self._lm
         vis = 1.0 - self._blink
+        warm = QColor(*_SKIN_WARM)
+        hair = _mix_colour(QColor(*_HAIR_WARM), primary, 0.35)
 
         # ── eyes ────────────────────────────────────────────────────────────
         for key in ("eye_l", "eye_r"):
@@ -655,42 +771,76 @@ class HoloAvatar:
             if vis < 0.999:
                 ey = mid_y + (ey - mid_y) * max(0.04, vis)
             poly = QPolygonF([QPointF(float(a), float(b)) for a, b in zip(ex, ey)])
+            br = poly.boundingRect()
 
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(_blend(bg, primary, 22)))       # socket shadow
+            p.setBrush(QBrush(_blend(bg, hair, 150 * face)))   # socket shadow
             p.drawPolygon(poly)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(_c(primary, 210 * face), 1.3))      # lid line
-            p.drawPolygon(poly)
+            if vis > 0.05:
+                # Sclera, then a graded iris with a limbal ring, pupil and a
+                # catchlight. Those four marks are what make a face look at you.
+                p.setBrush(QBrush(_blend(bg, warm, 210 * face * vis)))
+                p.drawPolygon(poly)
 
-            if vis > 0.35:
-                br = poly.boundingRect()
                 gx = br.center().x() + self._gaze[0] * br.width() * 0.16
                 gy = br.center().y() + self._gaze[1] * br.height() * 0.20
                 cpt = QPointF(gx, gy)
-                rad = min(br.height() * 0.62, br.width() * 0.20)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(_c(accent, (70 + 60 * amp) * face * vis)))
-                p.drawEllipse(cpt, rad, rad * vis)            # iris
-                p.setBrush(QBrush(_c(accent, 245 * face * vis)))
-                p.drawEllipse(cpt, rad * 0.42, rad * 0.42 * vis)   # pupil
+                rad = min(br.height() * 0.60, br.width() * 0.19)
+                iris = QRadialGradient(cpt, rad)
+                iris.setColorAt(0.00, _c(accent, (235 + 20 * amp) * face * vis))
+                iris.setColorAt(0.62, _c(accent, (125 + 40 * amp) * face * vis))
+                iris.setColorAt(1.00, _c(bg, 220 * face * vis))
+                p.setBrush(QBrush(iris))
+                p.drawEllipse(cpt, rad, rad * vis)
+
+                p.setBrush(QBrush(_blend(bg, QColor(3, 5, 10), 235 * face * vis)))
+                p.drawEllipse(cpt, rad * 0.38, rad * 0.38 * vis)
+                light = QPointF(gx - rad * 0.32, gy - rad * 0.34 * vis)
+                p.setBrush(QBrush(_c(QColor(255, 255, 255), 225 * face * vis)))
+                p.drawEllipse(light, max(1.0, rad * 0.16),
+                              max(1.0, rad * 0.13 * vis))
+
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(_blend(bg, hair, 90 * face), 2.4))   # soft lash bed
+            p.drawPolygon(poly)
+            p.setPen(QPen(_c(primary, 235 * face), 1.2))      # crisp lid
+            p.drawPolygon(poly)
 
         # ── brows ───────────────────────────────────────────────────────────
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(_c(primary, 150 * face), 1.7))
         for key in ("brow_l", "brow_r"):
-            idx = lm[key]
-            p.drawPolyline(self._ring(xs, ys, idx))
+            ring = self._ring(xs, ys, lm[key])
+            p.setPen(QPen(_blend(bg, hair, 120 * face), 3.2))
+            p.drawPolyline(ring)
+            p.setPen(QPen(_c(primary, 190 * face), 1.6))
+            p.drawPolyline(ring)
+
+        # ── nose ────────────────────────────────────────────────────────────
+        # MediaPipe nose landmarks: bridge (168), tip (1, 4), wings (98, 327).
+        tip = QPointF(float((xs[1] + xs[4]) * 0.5),
+                      float((ys[1] + ys[4]) * 0.5))
+        bridge = QPointF(float(xs[168]), float(ys[168]))
+        p.setPen(QPen(_c(warm, 55 * face), max(1.0, r * 0.012)))
+        p.drawLine(bridge, tip)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(_blend(bg, QColor(24, 20, 26), 120 * face)))
+        for i in (98, 327):
+            p.drawEllipse(QPointF(float(xs[i]), float(ys[i])),
+                          max(1.0, r * 0.018), max(1.0, r * 0.010))
 
         # ── mouth ───────────────────────────────────────────────────────────
+        outer = self._ring(xs, ys, lm["lips_out"])
         inner = self._ring(xs, ys, lm["lips_in"])
         open_h = inner.boundingRect().height()
 
         p.setPen(Qt.PenStyle.NoPen)
+        lip = _mix_colour(QColor(*_LIP_WARM), primary, _LIP_TINT)
+        p.setBrush(QBrush(_blend(bg, lip, 70 * face)))
+        p.drawPolygon(outer)
+
         if self._mouth > 0.02:
-            # The cavity is dark but never pure black — a black oval on a glowing
-            # head reads as a hole, not a mouth. Tinting it with the theme keeps
-            # it part of the hologram.
+            # The cavity is dark but never pure black — a black oval on a
+            # glowing head reads as a hole, not a mouth.
             p.setBrush(QBrush(_blend(bg, primary, 16 + 26 * self._mouth)))
             p.drawPolygon(inner)
 
@@ -701,10 +851,9 @@ class HoloAvatar:
             pts = [QPointF(float(x), float(y)) for x, y in zip(ux, uy)]
             pts += [QPointF(float(x), float(y) + th)
                     for x, y in zip(ux[::-1], uy[::-1])]
-            p.setBrush(QBrush(_blend(bg, primary, 150 + 60 * self._mouth)))
+            p.setBrush(QBrush(_blend(bg, warm, (150 + 60 * self._mouth) * face)))
             p.drawPolygon(QPolygonF(pts))
 
-            # A warm pool at the back of the throat, strongest when wide open.
             p.setBrush(QBrush(_c(accent, 40 * self._mouth * face)))
             p.drawPolygon(inner)
 
@@ -712,4 +861,6 @@ class HoloAvatar:
         p.setPen(QPen(_c(primary, (150 + 70 * self._mouth) * face), 1.3))
         p.drawPolygon(inner)                       # lip edge
         p.setPen(QPen(_c(primary, 110 * face), 1.1))
-        p.drawPolygon(self._ring(xs, ys, lm["lips_out"]))
+        p.drawPolygon(outer)
+        p.setPen(QPen(_c(warm, 60 * face), 1.0))   # lower-lip highlight
+        p.drawPolyline(self._ring(xs, ys, lm["lips_out"][:10]))

@@ -235,6 +235,10 @@ with sync_playwright() as p:
         "window.SantoAvatar && window.SantoAvatar.ready "
         "? window.SantoAvatar._painted() : 0")
     check(painted > 5, f"3D avatar canvas paints pixels ({painted})")
+    warm = stable_eval(
+        "window.SantoAvatar && window.SantoAvatar.ready "
+        "? window.SantoAvatar._warmPixels() : 0")
+    check(warm > 5, f"avatar face keeps warm skin under the theme ({warm})")
 
     # ── rich assistant panels mirror the desktop board ─────────────────────
     post("/test/panel", {"type": "content",

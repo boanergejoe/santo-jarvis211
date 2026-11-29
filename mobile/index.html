@@ -115,6 +115,13 @@
       overflow: hidden;
     }
     #avatar { display: block; width: 100%; height: 100%; }
+    /* Faint projection scan over the lit portrait, never over the controls. */
+    #avatar-stage::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: repeating-linear-gradient(to bottom,
+        rgba(255,255,255,0.016) 0 1px, transparent 1px 4px);
+      opacity: 0.55; mix-blend-mode: screen;
+    }
     #avatar-cap {
       position: absolute; right: calc(12px + env(safe-area-inset-right));
       bottom: 6px; font-size: 0.5rem; font-weight: 700; letter-spacing: 2px;

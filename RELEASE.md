@@ -7,6 +7,15 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+- `v1.1.13` is being prepared from this source tree. It replaces the wireframe
+  head with a lit human hologram on desktop and phone: warm accent-tinted skin,
+  a cranium-following hairline, sclera/iris/catchlight eyes, a nose highlight and
+  articulated lips over a quieter projection lattice. The measured MediaPipe
+  geometry, real-audio lip-sync, `v1.1.12` capability ports and all `v1.1.11`
+  phone tools are unchanged; the PWA shell cache moves to `santo-shell-v9` so
+  installed clients receive the new renderer. No fake telemetry or stock imagery
+  is introduced. Publication details are added here after the tag, CI and asset
+  checks complete.
 - `v1.1.12` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12>. It was
   tagged at `d1bf6f9`, whose full CI matrix passed in run

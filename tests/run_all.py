@@ -70,6 +70,7 @@ except Exception as exc:
 node = shutil.which("node")
 if node:
     for js in (ROOT / "mobile" / "core.js", ROOT / "mobile" / "sw.js",
+               ROOT / "mobile" / "avatar.js",
                ROOT / "android" / "app" / "src" / "main" / "assets" /
                "standalone" / "standalone.js"):
         result = subprocess.run([node, "--check", str(js)], cwd=str(ROOT))
@@ -82,7 +83,7 @@ for script in ("test_confirm_gate.py", "test_shell_routes.py",
                "test_phone_ws.py", "test_device_persistence.py",
                "test_device_management.py", "test_dashboard_public_url.py",
                "test_hud_audio_triage.py", "test_stark_plugins.py",
-               "test_reference_gaps.py"):
+               "test_reference_gaps.py", "test_hologram_portrait.py"):
     run(script, [sys.executable, str(TESTS / script)])
 
 if os.environ.get("SANTO_SKIP_BROWSER") == "1":

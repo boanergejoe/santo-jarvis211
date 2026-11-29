@@ -10,15 +10,16 @@ it with **Add to Home Screen** / **Install app**, after which it opens full-scre
 like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
-`v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
-`v1.1.12`, is **published and downloadable** from
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12):
-it includes a signed Android APK with standalone and desktop-remote modes,
-source archives and `SHA256SUMS.txt`. The desktop source adds the remaining
-portable reference capabilities — 19 auto-discovered plugins, real task
-pause/resume/clear-transcript controls and an honest coverage matrix — without
-inventing telemetry or changing native Android tools. The phone behavior from
-`v1.1.11` is carried forward unchanged: a pasted Gemini key saves immediately,
+`v1.0.0` was source-only: a zip and tar.gz with checksums. The latest published
+release is `v1.1.12` at
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12);
+`v1.1.13` is the next hologram-portrait release being prepared from this source
+tree. Each release includes a signed Android APK with standalone and
+desktop-remote modes, source archives and `SHA256SUMS.txt`. `v1.1.13` replaces
+the wireframe head with a lit human hologram on both desktop and phone, keeps
+the `v1.1.12` portable reference capabilities and honest coverage matrix, and
+bumps the PWA shell cache to `santo-shell-v9` so installed clients receive it.
+Native Android tools are unchanged: a pasted Gemini key saves immediately,
 phones without RSA in Keystore use the fallback tiers, named YouTube songs and
 videos are searched then played, opt-in Android shared-storage access is
 available, and the refined cyan icon ships. Windows, macOS and Linux installers
@@ -186,7 +187,9 @@ is bundled inside the APK. The live key check, phone tools, screen access,
 background tasks, YouTube playback, opt-in shared-storage tools and the refined
 cyan icon described below are all in the published `v1.1.12` APK. These phone
 features were introduced in `v1.1.11` and carried forward unchanged; the
-`v1.1.12` capability ports are desktop/source-side only.
+`v1.1.12` capability ports are desktop/source-side only. `v1.1.13` adds the lit
+human hologram to the bundled shell as a renderer-only change: no native tool,
+permission or key-storage behavior changes.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
@@ -257,7 +260,9 @@ the remote client for iPhone/iPad and desktop browsers.
 
 ## 4. Updating
 
-The interface version is cached under `santo-shell-v7` in `mobile/sw.js`.
+The interface version is cached under `santo-shell-v9` in `mobile/sw.js`; the
+bump replaces the old cached shell so the hologram portrait reaches installed
+PWAs after the usual “Apply update” notice.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.
