@@ -97,7 +97,9 @@ embedding provider or vector DB. Re-indexing is local and atomic.
 - `core.automation`: routines host, player/log hooks, `FileWatcher` signatures.
 - `core.access_policy._current_source`: `ContextVar`, default `voice`.
 - `core.confirm._pending`: at most one unforgeable confirmation at a time.
-- `core.tasks`: checkpoints and worker state under the task folder.
+- `core.tasks`: checkpoints and worker state under the task folder, including
+  per-task `cancel`/`finish`/`halt` flags while a worker is live. Paused work
+  remains on disk and is included in `STOPPABLE`, not in `ACTIVE`.
 - `core.mcp`: config-owned server definitions, cached `tools/list` and stdio
   processes; per-tool enablement is config-owned under
   `plugin_config["mcp_tools"]["tool_policy"]`, not runtime-only state.

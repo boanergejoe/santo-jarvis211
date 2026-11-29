@@ -315,6 +315,26 @@ class TaskTranscriptControlTests(unittest.TestCase):
             self.assertIsNotNone(eng.get(tid))
             eng.shutdown()
 
+    def test_cancel_and_finish_also_accept_a_paused_task(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            eng = TaskEngine(root / "tasks", root / "reports", [root / "agents"],
+                             autostart=False, log=lambda *_a: None)
+            tid = eng.start("Stop this held task")["id"]
+            self.assertTrue(eng.pause(tid))
+            self.assertTrue(eng.cancel(tid))
+            self.assertEqual(eng.get(tid)["status"], "cancelled")
+
+            wid = eng.start("Write up this held task")["id"]
+            eng.store.save_turns(wid, [{"role": "user", "text": "hello"}])
+            self.assertTrue(eng.pause(wid))
+            self.assertTrue(eng.cancel(wid, finish=True))
+            held = eng.get(wid)
+            self.assertEqual(held["status"], "queued")
+            self.assertTrue(held["wrap_up"])
+            self.assertEqual(len(eng.store.load_turns(wid)), 1)
+            eng.shutdown()
+
 
 class FallbackSmokeTests(unittest.TestCase):
     def test_no_player_never_raises(self):

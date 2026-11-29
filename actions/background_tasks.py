@@ -41,7 +41,7 @@ def _row(t: dict) -> str:
 
 def background_tasks(parameters: dict, player=None) -> str:
     from core import outcome
-    from core.tasks import ACTIVE
+    from core.tasks import ACTIVE, STOPPABLE
     from core.tasks import desktop
 
     eng = desktop.ensure(player)
@@ -85,7 +85,8 @@ def background_tasks(parameters: dict, player=None) -> str:
     else:
         # No id: the task this most plausibly means — the latest still running,
         # or for a result, the latest at all.
-        actionable = set(ACTIVE) | {"paused"} if action in ("pause", "resume", "clear_transcript") else set(ACTIVE)
+        controllable = {"pause", "resume", "finish", "cancel", "clear_transcript"}
+        actionable = set(STOPPABLE) if action in controllable else set(ACTIVE)
         pool = tasks if action == "result" else [t for t in tasks if t["status"] in actionable]
         task = pool[0] if pool else None
     if task is None:
@@ -148,7 +149,8 @@ TOOL = {
         "work from. After start, say in one short sentence that it is under way — the result is "
         "announced by itself when done. "
         "list = the tasks and their state; status = how one is going; result = a finished task's "
-        "result; finish = stop now and write up what was found; cancel = stop without a result; "
+        "result; finish = stop now and write up what was found; cancel = stop without a result "
+        "(both also work on a paused task); "
         "steer = add an instruction to a running task (note); pause = hold a task without losing "
         "its transcript; resume = continue a paused task from its checkpoint; clear_transcript = "
         "discard saved rounds while keeping the task; agents = the available agents. "

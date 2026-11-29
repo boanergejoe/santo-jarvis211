@@ -47,6 +47,9 @@ from core.tasks.brain import NoModel
 from core.tasks.store import TaskStore, new_id
 
 ACTIVE = ("queued", "scheduled", "running", "waiting_quota")
+# A paused task still owns a transcript and a worker slot on resume, so it must
+# remain stoppable. `/stop`, the voice tool and the console all use this set.
+STOPPABLE = ACTIVE + ("paused",)
 MAX_ATTEMPTS = 3
 QUOTA_WAIT = 300                 # seconds a task sleeps when no model answered
 _RESULT_CAP = 40_000
@@ -236,7 +239,7 @@ class TaskEngine:
 
     def cancel(self, tid: str, finish: bool = False) -> bool:
         t = self.store.get(tid)
-        if not t or t["status"] not in ACTIVE:
+        if not t or t["status"] not in STOPPABLE:
             return False
         with self._lock:
             flags = self._flags.get(tid)

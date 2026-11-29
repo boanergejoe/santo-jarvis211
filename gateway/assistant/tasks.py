@@ -3,14 +3,15 @@
 Uses the project's existing TaskEngine with a private store under the user's
 home directory, so it never touches the desktop app's tasks or Qt player.
 Cancellation is cooperative: the running task stops at its next model/tool
-boundary and queued tasks are finished immediately. No process is force-killed.
+boundary and queued or paused tasks are finished immediately. No process is
+force-killed.
 """
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-from core.tasks.engine import ACTIVE, TaskEngine
+from core.tasks.engine import ACTIVE, STOPPABLE, TaskEngine
 
 _AGENTS_DIR = Path(__file__).resolve().parents[2] / "agents"
 _LONG_RE = re.compile(
@@ -54,8 +55,13 @@ class GatewayTasks:
     def active_count(self) -> int:
         return len(self.active())
 
+    def cancellable(self) -> list[dict]:
+        """Everything `/stop` can end: active work plus held/paused work."""
+        return [t for t in self.engine.list(limit=100)
+                if t.get("status") in STOPPABLE]
+
     def stop_all(self) -> list[dict]:
-        stopped = self.active()
+        stopped = self.cancellable()
         for task in stopped:
             self.engine.cancel(task["id"])
         return stopped

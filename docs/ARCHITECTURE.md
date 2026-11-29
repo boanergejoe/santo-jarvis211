@@ -91,7 +91,7 @@ The user's original shape maps as follows:
 | 9 | MCP Integration Gateway | working | Config-owned stdio servers, strict tool names, drained stderr; structured discovery with per-tool switches, a bounded policy identity and a fresh confirm gate for every call. |
 | 10 | Memory Management Engine | working | JSON long-term memory, session summaries, bounded prompt injection, plus inspect/correct/delete/export workflows; every mutation is on-screen confirm-gated. |
 | 11 | Security & Permissions Engine | working | `access_policy` allow/confirm/deny with specificity rules, trusted source context, fresh keys; `confirm` ignores model `confirmed`. Phone view is read-only: live rules plus names-only credentials, no values or audit paths. |
-| 12 | Workflow Automation Engine | working | Event bus with bounded redacted history, dead letters and retry, `Path.stat()` polling for changed/removed files, event routines, background task engine with budgets/checkpoints. |
+| 12 | Workflow Automation Engine | working | Event bus with bounded redacted history, dead letters and retry, `Path.stat()` polling for changed/removed files, event routines, background task engine with budgets/checkpoints, and cooperative pause/resume/finish/cancel controls on desktop, voice and the text-only gateway. |
 
 Duplicate/dead surfaces found in the audit, kept until an explicit decision:
 `core/llm_client.py` (native Ollama, no callers), `core/stt.py`, `core/tts.py`,
@@ -143,6 +143,23 @@ consequences are recorded in `docs/MODULES.md`.
    context, refuses a disabled tool before starting any process, then calls
    `confirm.request` with a new key. A model-supplied `confirmed` field is
    ignored, and stderr is always drained — never `DEVNULL`.
+
+### Background task control
+
+1. A task is queued with a time/round budget and a checkpoint transcript; a
+   worker runs one round at a time and saves after each round.
+2. `pause()` sets `paused` and signals a running worker's `halt` flag; `resume()`
+   re-queues it. `cancel(finish=False)` stops without a report;
+   `cancel(finish=True)` runs one tool-less round to write up saved work.
+   `STOPPABLE` includes paused tasks so a held draft is never unstoppable.
+3. The Stark Console job row calls the same engine methods from direct human
+   clicks. The buttons accept Qt's `clicked(bool)` signal argument before their
+   captured task, and the row rebuild is deferred so a clicked button is not
+   deleted inside its own handler.
+4. The `background_tasks` voice tool exposes the same actions; the Telegram
+   gateway's `/stop` cancels active and paused tasks and denies waiting
+   approvals. All stops are cooperative — no process is force-killed and no
+   in-flight click is claimed to be undone.
 
 ### Security view
 

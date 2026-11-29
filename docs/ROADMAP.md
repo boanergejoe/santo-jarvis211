@@ -154,12 +154,25 @@ thread-safe signals.
 - Tests: 18 offline policy/security tests, the authenticated shell-route check
   and browser assertions for the new phone settings fields.
 
-## Phase 8 — Agent autonomy controls
+## Phase 8 — Agent autonomy controls (done in this branch)
 
 **Depends on:** Phase 5 task engine.
 
-- Pause/stop controls for long-running agents and background drafts; `/stop`
-  remains the text-only gateway's cancellation path.
+- `core.tasks` now exports `STOPPABLE = ACTIVE + ("paused",)`. `cancel()` and
+  `cancel(finish=True)` accept paused tasks, so a held draft can be stopped or
+  written up. The engine still stops cooperatively at the next model/tool
+  boundary and never force-kills a process.
+- The `background_tasks` tool includes paused work when no id is given for
+  `finish`/`cancel`, and its description says both actions work on paused tasks.
+- The Stark Console job rows now expose PAUSE/RESUME, FINISH and CANCEL beside
+  OPEN. The click handlers accept Qt's `clicked(bool)` argument before their
+  captured task — fixing a latent crash across the console's row buttons — and
+  defer the row rebuild to the next event-loop turn.
+- The text-only gateway keeps `/stop` as its cancellation path; it now covers
+  paused drafts as well as running/queued work and waiting approvals.
+- Tests: paused cancel/finish in `test_reference_gaps.py`, real offscreen button
+  clicks in `test_desktop_console.py`, and `/stop` coverage in
+  `test_gateway_phase2.py`.
 
 ## Phase 9 — Gesture completeness
 

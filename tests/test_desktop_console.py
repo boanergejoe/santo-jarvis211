@@ -153,6 +153,64 @@ class DesktopConsoleTests(unittest.TestCase):
         panel.close()
         self.app.processEvents()
 
+    def test_job_rows_expose_human_pause_resume_and_stop_controls(self):
+        from PyQt6.QtWidgets import QPushButton
+        from unittest.mock import patch
+        from core.tasks import desktop
+
+        class FakeEngine:
+            def __init__(self):
+                self.calls = []
+
+            def list(self, limit=20):
+                return [
+                    {"id": "run-1", "title": "Running job", "status": "running",
+                     "used": {"seconds": 90}},
+                    {"id": "hold-1", "title": "Paused job", "status": "paused",
+                     "used": {"seconds": 30}},
+                ]
+
+            def pause(self, tid):
+                self.calls.append(("pause", tid))
+                return True
+
+            def resume(self, tid):
+                self.calls.append(("resume", tid))
+                return True
+
+            def cancel(self, tid, finish=False):
+                self.calls.append(("finish" if finish else "cancel", tid))
+                return True
+
+        def row_buttons(index):
+            widgets = [self.panel._job_list.itemAt(i).widget()
+                       for i in range(self.panel._job_list.count())]
+            row = widgets[index]
+            self.assertIsNotNone(row)
+            return {b.text(): b for b in row.findChildren(QPushButton)}
+
+        fake = FakeEngine()
+        with patch.object(desktop, "engine", return_value=fake):
+            self.panel._refresh_jobs()
+            self.app.processEvents()
+            self.assertEqual(set(row_buttons(0)),
+                             {"PAUSE", "FINISH", "CANCEL", "OPEN"})
+            self.assertEqual(set(row_buttons(1)),
+                             {"RESUME", "FINISH", "CANCEL", "OPEN"})
+
+            row_buttons(0)["PAUSE"].click()
+            self.app.processEvents()          # deferred row rebuild
+            self.assertEqual(fake.calls[-1], ("pause", "run-1"))
+            row_buttons(1)["RESUME"].click()
+            self.app.processEvents()
+            self.assertEqual(fake.calls[-1], ("resume", "hold-1"))
+            row_buttons(1)["FINISH"].click()
+            self.app.processEvents()
+            self.assertEqual(fake.calls[-1], ("finish", "hold-1"))
+            row_buttons(1)["CANCEL"].click()
+            self.app.processEvents()
+            self.assertEqual(fake.calls[-1], ("cancel", "hold-1"))
+
     def test_console_button_is_in_the_window_header(self):
         labels = [b.text() for b in self.win.findChildren(__import__(
             "PyQt6.QtWidgets", fromlist=["QPushButton"]).QPushButton)]

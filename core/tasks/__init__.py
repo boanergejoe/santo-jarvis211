@@ -14,4 +14,4 @@ and ends in a report.
     engine.py   the scheduler, the worker loop, budgets, cancel, steer, resume
     desktop.py  the desktop's glue: where files live, how results are announced
 """
-from core.tasks.engine import ACTIVE, TaskEngine  # noqa: F401
+from core.tasks.engine import ACTIVE, STOPPABLE, TaskEngine  # noqa: F401

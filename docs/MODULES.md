@@ -300,13 +300,16 @@ are Python functions unless an HTTP path is named. Error outputs use
 
 - **Files:** `core/event_bus.py`, `core/automation.py`,
   `core/routines/engine.py`, `core/tasks/engine.py`, `plugins/event_file.py`,
-  `actions/routines.py`, `actions/background_tasks.py`.
+  `actions/routines.py`, `actions/background_tasks.py`, `gui/console.py`,
+  `gateway/assistant/tasks.py`, `gateway/telegram/bot.py`.
 - **Responsibilities:** publish/subscribe with dedupe/rate limits, `Path.stat()`
   file polling, event/time/startup/idle routines, long-running tasks with
   budgets and checkpoints, and observable delivery results.
 - **APIs:** `event_bus.publish()`, `history()`, `dead_letters()`,
   `redeliver(dead_id)`, `clear_dead()`; `automation.event_log()`,
-  `automation.status()`.
+  `automation.status()`; `TaskEngine.pause()`, `resume()`, `cancel(finish=)`,
+  `steer()`, `clear_transcript()`. `core.tasks.STOPPABLE` is
+  `ACTIVE + ("paused",)` so held drafts can be stopped too.
 - **I/O:** `Event(type, source, data)` → routine trigger → action/task →
   bounded result line in the log. The file watcher publishes `file.changed`
   for writes/additions and `file.removed` for deletions, coalesced after a
@@ -315,13 +318,26 @@ are Python functions unless an HTTP path is named. Error outputs use
   memory: 200 redacted accepted events, 100 redacted dead letters, 50
   event-result lines. Nothing is persisted with private file names or secrets.
 - **Auth:** callbacks are Qt-free; `automation.attach()` preserves the routines
-  host when a plugin only starts the watcher.
+  host when a plugin only starts the watcher. Task controls are human actions:
+  console PAUSE/RESUME/FINISH/CANCEL are direct clicks on the Qt thread, the
+  `background_tasks` voice tool uses the engine surface, and the text-only
+  gateway `/stop` cancels active and paused work plus waiting approvals. None
+  of these force-kills a process or claims to undo an in-flight tool call.
+- **Controls:** the Stark Console job rows offer PAUSE/RESUME, FINISH (write up
+  saved rounds) and CANCEL (stop without a report). Row buttons accept Qt's
+  `clicked(bool)` argument before their captured item, so the button cannot
+  receive `False` in place of the task; the row is rebuilt on the next event
+  loop turn rather than deleted inside its own click handler.
 - **Errors/recovery:** one bad subscriber cannot break the publisher. A failed
   delivery is stored with a redacted error and its original redacted event;
   `redeliver()` retries that one subscriber and keeps the dead letter if it
   fails again. Event data and callback errors are redacted for tokens/secrets.
 - **Tests:** `tests/test_event_automation.py` (18 offline tests covering
-  retries, redaction, removals and result logging).
+  retries, redaction, removals and result logging), `tests/test_reference_gaps.py`
+  (pause/resume/clear plus cancel and finish on a paused task),
+  `tests/test_desktop_console.py` (offscreen Qt click-through of the job
+  controls) and `tests/test_gateway_phase2.py` (`/stop` coverage for paused
+  drafts and pending approvals).
 
 ## Duplicate / dormant surfaces — purpose and consequence
 

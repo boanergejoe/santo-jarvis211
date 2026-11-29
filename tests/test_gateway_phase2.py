@@ -197,6 +197,23 @@ with tempfile.TemporaryDirectory() as folder:
     check("callback handler registered", "CallbackQueryHandler" in names)
     check("approvaltest command registered", "CommandHandler" in names and len(names) >= 4)
 
+# ── /stop ends held gateway drafts as well as running work ───────────────────
+from gateway.assistant.tasks import GatewayTasks  # noqa: E402
+
+with tempfile.TemporaryDirectory(prefix="santo-gateway-stop-") as folder:
+    tasks = GatewayTasks(root=Path(folder), log=lambda *_a: None)
+    tasks.engine.shutdown(wait=0.5)       # no scheduler/model in this offline check
+    running = tasks.engine.start("Draft a report")
+    held = tasks.engine.start("Hold this draft")
+    tasks.engine.pause(held["id"])
+    check("paused draft is not counted active", tasks.active_count() == 1)
+    stopped = {t["id"] for t in tasks.stop_all()}
+    check("stop covers running gateway draft", running["id"] in stopped)
+    check("stop covers paused gateway draft", held["id"] in stopped)
+    check("stopped gateway drafts are cancelled", all(
+        tasks.engine.get(tid)["status"] == "cancelled" for tid in stopped))
+    tasks.shutdown()
+
 # Leave the module gate unbound so this test cannot affect another in-process test.
 confirm.bind(None, None, None)
 print(f"GATEWAY_PHASE2_OK {len(ok)} checks")

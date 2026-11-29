@@ -249,7 +249,7 @@ class ConsolePanel(QWidget):
         row = QHBoxLayout(box)
         for style, text in (("face", "IRON MAN SUIT"), ("core", "ARC REACTOR"),
                             ("dual", "STARK HUB")):
-            row.addWidget(self._button(text, lambda s=style: self._set_hud_style(s)))
+            row.addWidget(self._button(text, lambda _checked=False, s=style: self._set_hud_style(s)))
         lay.addWidget(box)
         self._ov_tasks = self._label("")
         lay.addWidget(self._ov_tasks)
@@ -394,6 +394,8 @@ class ConsolePanel(QWidget):
         box_content = QVBoxLayout(box)
         self._job_head = QHBoxLayout()
         self._job_head.addWidget(self._button("REFRESH", self._refresh_jobs))
+        self._job_head.addWidget(self._label(
+            "Pause keeps the checkpoint; Finish writes up; Cancel stops without a report."))
         box_content.addLayout(self._job_head)
         self._job_list = QVBoxLayout()
         self._job_list.setSpacing(4)
@@ -585,7 +587,7 @@ class ConsolePanel(QWidget):
         row = QHBoxLayout(box)
         for style, text in (("face", "JARVIS SUIT"), ("core", "ARC REACTOR"),
                             ("dual", "STARK HUB")):
-            row.addWidget(self._button(text, lambda s=style: self._set_hud_style(s)))
+            row.addWidget(self._button(text, lambda _checked=False, s=style: self._set_hud_style(s)))
         row.addWidget(self._button("COLOUR", self._open_customize))
         lay.addWidget(box)
         lay.addStretch()
@@ -831,11 +833,11 @@ class ConsolePanel(QWidget):
                 f"{task.get('minutes', 10)} min · {'ON' if task.get('enabled') else 'OFF'}",
             )
             if not task.get("enabled"):
-                row.addWidget(self._button("ON", lambda t=task: self._toggle_task(t)))
+                row.addWidget(self._button("ON", lambda _checked=False, t=task: self._toggle_task(t)))
             else:
-                row.addWidget(self._button("OFF", lambda t=task: self._toggle_task(t)))
-            row.addWidget(self._button("RUN", lambda t=task: self._run_task(t)))
-            row.addWidget(self._button("✕", lambda t=task: self._delete_task(t)))
+                row.addWidget(self._button("OFF", lambda _checked=False, t=task: self._toggle_task(t)))
+            row.addWidget(self._button("RUN", lambda _checked=False, t=task: self._run_task(t)))
+            row.addWidget(self._button("✕", lambda _checked=False, t=task: self._delete_task(t)))
             lay.addWidget(frame)
 
     def _toggle_task(self, task: dict) -> None:
@@ -874,7 +876,7 @@ class ConsolePanel(QWidget):
             cb.setChecked(bool(item.get("done")))
             cb.stateChanged.connect(lambda _s, i=item: self._toggle_todo(i))
             row.addWidget(cb)
-            row.addWidget(self._button("✕", lambda i=item: self._delete_todo(i)))
+            row.addWidget(self._button("✕", lambda _checked=False, i=item: self._delete_todo(i)))
             lay.addWidget(frame)
 
     def _toggle_todo(self, item: dict) -> None:
@@ -904,7 +906,7 @@ class ConsolePanel(QWidget):
             frame, row = self._row(rem.get("text", ""),
                                    f"{rem.get('time', '--:--')} daily · "
                                    f"{'ON' if rem.get('enabled') else 'OFF'}")
-            row.addWidget(self._button("✕", lambda r=rem: self._delete_reminder(r)))
+            row.addWidget(self._button("✕", lambda _checked=False, r=rem: self._delete_reminder(r)))
             lay.addWidget(frame)
 
     def _delete_reminder(self, rem: dict) -> None:
@@ -928,8 +930,8 @@ class ConsolePanel(QWidget):
             frame, row = self._row(note.get("title", "Untitled"),
                                    " ".join(str(note.get("text", "")).split())[:100]
                                    + (f"  [{tags}]" if tags else ""))
-            row.addWidget(self._button("OPEN", lambda n=note: self._open_note(n)))
-            row.addWidget(self._button("✕", lambda n=note: self._delete_note(n)))
+            row.addWidget(self._button("OPEN", lambda _checked=False, n=note: self._open_note(n)))
+            row.addWidget(self._button("✕", lambda _checked=False, n=note: self._delete_note(n)))
             lay.addWidget(frame)
 
     def _open_note(self, note: dict) -> None:
@@ -976,6 +978,7 @@ class ConsolePanel(QWidget):
             return
         self._clear_layout(lay)
         try:
+            from core.tasks import ACTIVE, STOPPABLE
             from core.tasks import desktop
             engine = desktop.engine()
             jobs = engine.list(12) if engine else []
@@ -988,8 +991,55 @@ class ConsolePanel(QWidget):
             frame, row = self._row(job.get("title", "Task"),
                                    f"{job.get('status', '')} · "
                                    f"{int(job.get('used', {}).get('seconds', 0)) // 60} min")
-            row.addWidget(self._button("OPEN", lambda j=job: self._open_job(j)))
+            status = str(job.get("status") or "")
+            if status in ACTIVE:
+                row.addWidget(self._button(
+                    "PAUSE", lambda _checked=False, j=job: self._control_job(j, "pause")))
+            if status == "paused":
+                row.addWidget(self._button(
+                    "RESUME", lambda _checked=False, j=job: self._control_job(j, "resume")))
+            if status in STOPPABLE:
+                row.addWidget(self._button(
+                    "FINISH", lambda _checked=False, j=job: self._control_job(j, "finish")))
+                row.addWidget(self._button(
+                    "CANCEL", lambda _checked=False, j=job: self._control_job(j, "cancel")))
+            row.addWidget(self._button("OPEN", lambda _checked=False, j=job: self._open_job(j)))
             lay.addWidget(frame)
+
+    def _control_job(self, job: dict, action: str) -> None:
+        """A direct human click holds, releases or stops one background task.
+
+        The engine's stop is cooperative: a running task ends at the next
+        model/tool boundary. This slot runs on the Qt thread and only calls
+        plain task-engine methods — no model, process kill or new widget.
+        """
+        def note(text: str) -> None:
+            try:
+                self._win._log.append_log(text)
+            except Exception:
+                pass
+
+        tid = str(job.get("id") or "")
+        ok = False
+        try:
+            from core.tasks import desktop
+            engine = desktop.engine()
+            if engine is not None and tid:
+                if action == "pause":
+                    ok = engine.pause(tid)
+                elif action == "resume":
+                    ok = engine.resume(tid)
+                elif action == "finish":
+                    ok = engine.cancel(tid, finish=True)
+                elif action == "cancel":
+                    ok = engine.cancel(tid)
+            if ok:
+                note(f"SYS: Background task {action} — {tid[:8]}")
+        except Exception as e:
+            note(f"SYS: Could not {action} background task: {e}")
+        # Defer the rebuild: deleting the clicked button inside its own slot
+        # can crash Qt. The next event-loop turn is soon enough on this thread.
+        QTimer.singleShot(0, self._refresh_jobs)
 
     def _open_job(self, job: dict) -> None:
         try:
@@ -1010,8 +1060,8 @@ class ConsolePanel(QWidget):
             path = str(art.get("path") or "")
             frame, row = self._row(art.get("title", "Research result"),
                                    f"{art.get('kind', '')} · {path[:120]}")
-            row.addWidget(self._button("OPEN", lambda p=path: QDesktopServices.openUrl(QUrl.fromLocalFile(p))))
-            row.addWidget(self._button("✕", lambda a=art: self._delete_artifact(a)))
+            row.addWidget(self._button("OPEN", lambda _checked=False, p=path: QDesktopServices.openUrl(QUrl.fromLocalFile(p))))
+            row.addWidget(self._button("✕", lambda _checked=False, a=art: self._delete_artifact(a)))
             lay.addWidget(frame)
 
     def _delete_artifact(self, art: dict) -> None:
@@ -1044,7 +1094,7 @@ class ConsolePanel(QWidget):
                 detail += " · " + " ".join(str(item["result"]).split())[:160]
             frame, row = self._row(
                 f"{item.get('title', 'Task')} · {item.get('status', 'done')}", detail)
-            row.addWidget(self._button("OPEN", lambda i=item: self._open_work(i)))
+            row.addWidget(self._button("OPEN", lambda _checked=False, i=item: self._open_work(i)))
             lay.addWidget(frame)
 
     def _open_work(self, item: dict) -> None:
@@ -1079,7 +1129,7 @@ class ConsolePanel(QWidget):
         for session in items:
             frame, row = self._row(session.get("title", "Conversation"),
                                    session.get("preview", "")[:160])
-            row.addWidget(self._button("✕", lambda s=session: self._delete_chat(s)))
+            row.addWidget(self._button("✕", lambda _checked=False, s=session: self._delete_chat(s)))
             lay.addWidget(frame)
 
     def _delete_chat(self, session: dict) -> None:
