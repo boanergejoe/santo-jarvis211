@@ -91,6 +91,29 @@ Digital Twin (`project_lab` extension), Finance (paper trading first, no real or
 (declared adapters only), Spatial computing (WebXR routes/optional), Creative Studio, Device
 ecosystem dashboard, Extension marketplace (signed, restricted), Adaptive model selection.
 
+| Step | Module | Contract | State |
+|---|---|---|---|
+| 3.1 | `core/digital_twin.py` | Bounded parameter trace over saved `project_lab` models; observed values only, `production_ready=False` | done |
+| 3.2 | `core/finance.py` | Paper-only ledger; no broker/transport, checked prices, confirm-gated orders | done |
+| 3.3 | `core/robotics.py` | Declared adapters; unavailable until a code-level transport is injected, every actuation gated | done |
+| 3.4 | `core/spatial.py` | Declared WebXR routes; support only from a real probe, never claims an active session | done |
+| 3.5 | `core/creative_studio.py` | Bounded briefs; only text drafting available, other media declared unavailable | done |
+| 3.6 | `core/devices.py` | Redacted view over real pairing state; Level 1 default, human-only trust | done |
+| 3.7 | `core/extensions.py` | HMAC-signed manifests, per-file digests, staging only — no auto-load | done |
+| 3.8 | `core/adaptive_models.py` | Explicit-feedback ranking over existing router; applies nothing | done |
+| 3.9 | Plugins + console wiring | Eight voice tools; redacted `devices` in shared console snapshot | done |
+| 3.10 | Tests + security assessment + docs + local commit | `tests/run_all.py` printed `ALL_OK` before the local commit | done |
+
+Contracts and security assessment: `docs/EXPANSION_INCREMENT3.md`.
+
+Increment 3 boundary, stated plainly: the digital twin records observations and never simulates
+physics or rebuilds geometry. Finance is paper-only with no broker, exchange or live mode — every
+order is a simulation behind a fresh yes/no. Robotics, spatial and extensions fail closed without
+user-owned transports, probes or keys; none claims verified hardware, an active XR session or an
+auto-loaded plugin. Device views omit every credential, and a device cannot raise its own
+autonomy. Adaptive feedback only reorders router-capable candidates; the existing router still
+makes every decision.
+
 ## Quality gates
 
 For every increment: audit existing code, identify reusable components, define interfaces,

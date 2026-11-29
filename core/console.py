@@ -702,8 +702,22 @@ def snapshot() -> dict:
         "work_log": work_log(),
         "gestures": gesture_status(),
         "gesture_scene": gesture_scene(),
+        "devices": _devices_snapshot(),
         "server_time": time.time(),
     }
+
+
+def _devices_snapshot() -> dict:
+    """Redacted paired-device view for the desktop console and the phone.
+
+    A failure in the device view must never break the rest of the console, so
+    this is deliberately best-effort and never exposes credential material.
+    """
+    try:
+        from core import devices
+        return devices.summary()
+    except Exception:
+        return {"devices": 0, "credentials": "omitted", "note": "device view unavailable"}
 
 
 # ── gesture runtime state (in-memory, owned by the active surface) ───────────
