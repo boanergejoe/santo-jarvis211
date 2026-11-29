@@ -21,6 +21,8 @@ checks = [
     ("/manifest.webmanifest", 200, "application/manifest+json"),
     ("/sw.js", 200, "application/javascript"),
     ("/icon-192.png", 200, "image/png"),
+    ("/icon-180.png", 200, "image/png"),
+    ("/santo.svg", 200, "image/svg+xml"),
     ("/icon-maskable-512.png", 200, "image/png"),
     ("/hologram/jarvis_core_cyan.png", 200, "image/png"),
     ("/api/desktop-settings", 401, "application/json"),

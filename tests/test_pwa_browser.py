@@ -685,6 +685,8 @@ with sync_playwright() as p:
     }""")
     check("/avatar.js" in shell_assets and "/avatar-mesh.js" in shell_assets,
           f"avatar assets are cached offline: {shell_assets}")
+    check({"/icon-180.png", "/santo.svg"} <= set(shell_assets),
+          f"brand assets are cached offline: {shell_assets}")
 
     # ── installed shell is usable with no internet ─────────────────────────
     context.set_offline(True)

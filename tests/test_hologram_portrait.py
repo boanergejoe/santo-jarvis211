@@ -6,6 +6,7 @@ design from AbuZar-Ansarii/Jarvis. Source checks run everywhere; the render
 check uses QImage directly (no QWidget, no event loop) and skips cleanly if Qt
 cannot be imported.
 """
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -68,7 +69,10 @@ class ReferenceHologramSourceTests(unittest.TestCase):
         self.assertIn("pointer-events: none", html)
         self.assertIn("repeating-linear-gradient", html)
         sw = _read("mobile/sw.js")
-        self.assertIn("const CACHE = 'santo-shell-v11';", sw)
+        # The shell version is bumped whenever cached assets change (branding,
+        # avatar, holograms). Pin the naming rule here, not the current number.
+        self.assertTrue(re.search(r"const CACHE = 'santo-shell-v\d+';", sw),
+                        "service worker must use a versioned shell cache")
         for name in ART:
             self.assertIn(f"'/hologram/{name}'", sw)
 

@@ -278,10 +278,18 @@ pushed, tagged or released without explicit approval.
    `show_engineering(snapshot)` and Project Lab emits plain mesh data. Tests:
    nine offscreen state/panel/bridge tests plus browser assertions for every new
    state and WAKE visibility.
-4. **Branding and responsive assets** — SVG master plus platform-specific PNG,
-   ICO, ICNS and Android assets generated with Pillow/Qt already in the stack;
-   serve correctly on desktop, PWA and APK; update manifests, cache lists and
-   install checks.
+4. **Branding and responsive assets (done in this branch)** —
+   `assets/branding/santo.svg` is the single identity master;
+   `core/brand_assets.py` mirrors its geometry with Pillow (already declared)
+   and deterministically regenerates 21 shipped targets: 1024/512 PNG masters,
+   PWA 192/512/180 icons, maskable icons, the SVG itself, desktop ICO/ICNS/PNG,
+   and Android mipmap densities including round launcher art. The PWA manifest,
+   iOS touch icon, service-worker shell (`santo-shell-v12`), dashboard routes,
+   desktop shortcut and Gradle copy task all use that one set. `setup.py
+   --check` reports missing assets and `setup.py --generate-assets` rebuilds
+   them offline; no new dependency, Qt or network call. Five offline tests
+   prove determinism, byte equality with the shipped icons and cross-shell
+   agreement.
 5. **Acceptance package** — end-to-end offline acceptance test for
    spoken/requested engineering workflow → project → brief/plan → model →
    modify → validate → export; docs and installation notes updated; final full

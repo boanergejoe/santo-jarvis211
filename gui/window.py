@@ -1084,10 +1084,14 @@ class MainWindow(QMainWindow):
         python  = Path(sys.executable)
         desktop = self._get_desktop_dir()
 
-        # Arc-reactor icon (.ico — also exported as .png for Linux/macOS)
-        ico_path = Path(__file__).resolve().parent.parent / "config" / "santo.ico"
+        # Arc-reactor icon, generated from assets/branding/santo.svg by
+        # core.brand_assets. The old in-window renderer is only a fallback for
+        # an incomplete clone, so every shortcut uses the same shipped mark.
+        root = Path(__file__).resolve().parent.parent
+        ico_path = root / "config" / "santo.ico"
         if not ico_path.exists():
             self._build_santo_icon(ico_path)
+        icns_source = root / "config" / "santo.icns"
 
         try:
             _os = platform.system()
@@ -1135,11 +1139,13 @@ class MainWindow(QMainWindow):
                     '</dict></plist>\n'
                 )
 
-                # Optional: copy icon as .icns (skip silently if Pillow is missing)
+                # Optional: copy the shipped .icns (or fall back to the .ico)
+                # into the .app bundle; skip silently if Pillow is missing.
                 try:
                     import PIL.Image
                     icns = res_dir / "AppIcon.icns"
-                    PIL.Image.open(ico_path).save(icns, format="ICNS")
+                    source = icns_source if icns_source.exists() else ico_path
+                    PIL.Image.open(source).save(icns, format="ICNS")
                     # Inject icon reference into plist
                     plist = app / "Contents" / "Info.plist"
                     txt = plist.read_text()
@@ -1155,8 +1161,9 @@ class MainWindow(QMainWindow):
 
             # ── Linux — .desktop file (Terminal=false, no console) ────────────
             else:
-                # Export .ico → .png for better desktop integration
-                png_path = ico_path.with_suffix(".png")
+                # Use the shipped .png, exporting from the .ico only if an
+                # incomplete clone left it out.
+                png_path = root / "config" / "santo.png"
                 if not png_path.exists() and ico_path.exists():
                     try:
                         import PIL.Image

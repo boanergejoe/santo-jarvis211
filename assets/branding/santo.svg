@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- S.A.N.T.O identity master. The bolt, arcs and palette here are the source
+     of truth; core/brand_assets.py mirrors the same geometry with Pillow for
+     raster targets (Pillow does not render SVG). Keep both in step. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="S.A.N.T.O arc reactor and bolt">
+  <title>S.A.N.T.O</title>
+  <circle cx="256" cy="256" r="246" fill="#07090f"/>
+  <circle cx="256" cy="256" r="246" fill="none" stroke="#22d3ee" stroke-opacity="0.86" stroke-width="9"/>
+  <path d="M128 185 C157 138 204 114 261 114 C314 114 361 138 389 181"
+        fill="none" stroke="#0e7490" stroke-opacity="0.72" stroke-width="9" stroke-linecap="round"/>
+  <path d="M385 333 C356 380 304 409 247 404 C195 400 147 375 124 333"
+        fill="none" stroke="#67e8f9" stroke-opacity="0.70" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#0e7490" stroke-opacity="0.48" stroke-width="4"/>
+  <!-- shadow body, then cyan body, then highlight: three flat vector layers -->
+  <polygon points="308,142 185,318 256,318 232,394 361,199 285,199" fill="#075985"/>
+  <polygon points="294,128 171,304 242,304 219,380 347,185 271,185" fill="#22d3ee"/>
+  <polygon points="280,162 199,290 256,290 237,342 318,209 261,209" fill="#a5f3fc"/>
+</svg>

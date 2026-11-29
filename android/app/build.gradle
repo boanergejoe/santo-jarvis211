@@ -22,6 +22,7 @@ tasks.register('copyStandaloneAssets', Copy) {
         include 'avatar.js'
         include 'icon-192.png'
         include 'icon-512.png'
+        include 'icon-180.png'
     }
     into file("$generatedStandaloneAssets/standalone/shared")
 }

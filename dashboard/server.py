@@ -1252,7 +1252,7 @@ class DashboardServer:
                                 headers={"Service-Worker-Allowed": "/",
                                          "Cache-Control": "no-cache"})
 
-        for _icon in ("icon-192.png", "icon-512.png",
+        for _icon in ("icon-192.png", "icon-512.png", "icon-180.png",
                       "icon-maskable-192.png", "icon-maskable-512.png"):
             def _icon_route(name: str = _icon):
                 async def _serve():
@@ -1260,6 +1260,12 @@ class DashboardServer:
                 return _serve
             app.add_api_route(f"/{_icon}", _icon_route(),
                               methods=["GET"], include_in_schema=False)
+
+        @app.get("/santo.svg", include_in_schema=False)
+        async def pwa_master_icon():
+            # The same identity master the raster sizes are generated from.
+            return FileResponse(STATIC_DIR / "santo.svg",
+                                media_type="image/svg+xml")
 
         _HOLOGRAM_ALLOWED = {
             "jarvis_core_cyan.png",

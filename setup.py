@@ -68,7 +68,7 @@ def _check_python() -> None:
 
 
 def _check_assets() -> None:
-    """The avatar's face is a shipped file; a truncated clone should say so."""
+    """Shipped files: the avatar face and the one shared brand asset set."""
     face = HERE / "core" / "face_model.obj"
     if not face.exists() or face.stat().st_size < 4096:
         print(
@@ -76,6 +76,14 @@ def _check_assets() -> None:
             "fall back to the plain glowing core.\n"
             "    Re-clone the repository, or fetch that one file again."
         )
+    try:
+        from core import brand_assets
+        absent = brand_assets.missing(HERE)
+    except Exception as exc:                      # pragma: no cover - broken clone
+        absent = [f"brand generator unavailable: {exc}"]
+    if absent:
+        print("\n⚠️  Brand assets are missing or truncated: " + ", ".join(absent[:6]))
+        print("    Regenerate them locally with: python -m core.brand_assets")
 
 
 def main() -> None:
@@ -83,6 +91,14 @@ def main() -> None:
     print(f"⚙  MARK LIV setup — detected OS: {OS or 'unknown'}, "
           f"Python {sys.version_info[0]}.{sys.version_info[1]}")
     _check_python()
+
+    if "--generate-assets" in sys.argv:
+        # Deterministic, offline and idempotent: never contacts a CDN.
+        from core import brand_assets
+        written = brand_assets.generate_all(HERE)
+        print(f"\n✅ Regenerated {len(written)} brand assets from "
+              f"{brand_assets.MASTER_SVG.name}.")
+        return
 
     if "--check" in sys.argv:
         _check_assets()
