@@ -7,13 +7,13 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
-### `v1.1.14` release candidate — reference hologram and phone settings parity
+### Published — `v1.1.14` reference hologram and phone settings parity
 
-The work below is staged for `v1.1.14`; the tag is created only after this
-commit's own CI matrix passes. `v1.1.13` stays the previously published release;
-its tag and assets are not rewritten. The full CI matrix passed in run
-`46245590302` at `da4ad99` and run `46246548607` at `c04f8f1` (all seven jobs
-green each time).
+`v1.1.14` is tagged at `e5ae723` and published at
+<https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.14>.
+`v1.1.13` remains the previous release; its tag and assets were not rewritten.
+The full CI matrix passed in run `46247501736` at `e5ae723` (all seven jobs
+green).
 The earlier `da29399` run `46243447443` failed only on Ubuntu because the saved
 HUD-style aliases imported Qt, which needs `libEGL.so.1` there; those aliases now
 live in Qt-free `core/hologram_style.py`, so settings checks run headlessly.
@@ -45,9 +45,9 @@ transport race once so it cannot fail a release gate.
   uploads, downloads and settings snapshots are still never cached.
 - Coverage: `test_hologram_portrait.py`, `test_shell_routes.py`,
   `test_pwa_browser.py` and `test_standalone_ui.py` exercise both renderers, the
-  authenticated settings route and all three style controls. CI was green at
-  `da4ad99` and `c04f8f1`; the `v1.1.14` tag is created only after this commit's
-  own green run. Android debug QA on `emulator-5554`
+  authenticated settings route and all three style controls. The tag was created
+  only after run `46247501736` was green at `e5ae723`. Android debug QA on
+  `emulator-5554`
   exercised the launcher, standalone mode and the remote WebView: no
   `com.santo.remote` fatal exception was observed, and suit/arc/hub selections
   persisted in the standalone WebView. Physical-device QA remains pending: the
@@ -55,6 +55,26 @@ transport race once so it cannot fail a release gate.
 
 ### Published releases
 
+- `v1.1.14` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.14>. It was
+  tagged at `e5ae723`; the full CI matrix passed in run `46247501736` (all seven
+  jobs green) and Release run `46247674699` succeeded. The four published assets
+  are exactly `santo-remote-v1.1.14.apk`,
+  `santo-jarvis-v1.1.14-source.zip`, `santo-jarvis-v1.1.14-source.tar.gz` and
+  `SHA256SUMS.txt`. All three downloaded assets matched the checksum file: APK
+  `bbdc0e9b1b739ed40d9544f14b00febb48227b182de448951067a39635a71ace`, source zip
+  `c2b6ac2c5abeccfc4ce7b86eb57bf0979b0fd38c3be6483db7a261f40408a995`, source
+  tar.gz `9129b9bc7d95248dc2a0abf13674d7dea6ce59eb0633ea0859e4b07214fc4d3a`;
+  `SHA256SUMS.txt` itself hashes to
+  `f7c1d0f5e64d8dc987170e221239b8b8a68cde9a684c39c8340f4c03988e77df`.
+  `aapt dump badging` reported `versionCode='10114'` and
+  `versionName='1.1.14'`; the APK Signature Block signer certificate SHA-256 is
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`. The APK
+  bundles `assets/standalone/shared/avatar.js` and all five hologram PNGs, the
+  source archives contain the QPainter/Canvas2D renderers and `santo-shell-v10`,
+  and the release notes have no stale `v1.1.13` portrait paragraph. Emulator
+  checks found no app crash in launcher, standalone or remote flows; physical
+  device QA remains pending.
 - `v1.1.13` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.13>. It was
   tagged at `826ec28`; the full CI matrix passed in run `46238348740` (all seven
