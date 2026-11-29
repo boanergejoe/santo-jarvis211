@@ -8,8 +8,8 @@
 | `core.router` | `plan()`, `recommend()`, `config_for()`, `ollama_default()`, `status()` | Task → capability → model. Unknown hard capability is never yes. |
 | `core.confirm` | `bind()`, `request()`, `resolve()` | One pending action, fresh key, ignores model arguments. |
 | `core.access_policy` | `decide()`, `guard()`, `current_source()`, `set_source()`, `source_context()`, `status()` | Trusted source is a `ContextVar`. |
-| `core.event_bus` | `publish_simple()`, `subscribe()`, `load_config()`, `status()` | Subscribers run on publisher thread. |
-| `core.automation` | `attach()`, `publish()`, `subscribe()`, `watcher()`, `stop()` | Reattach never clears an existing routines host. |
+| `core.event_bus` | `publish()`, `publish_simple()`, `subscribe()`, `unsubscribe()`, `load_config()`, `history()`, `dead_letters()`, `redeliver()`, `clear_dead()`, `status()` | Subscribers run on publisher thread. Bounded, redacted history (200) and dead letters (100); a failed callback is retried by id without dedupe/rate filtering. |
+| `core.automation` | `attach()`, `publish()`, `subscribe()`, `watcher()`, `stop()`, `event_log()`, `status()` | Reattach never clears an existing routines host. File watcher emits `file.changed` and `file.removed`; event → routine results are logged without event data. |
 | `core.mcp` | config-owned server client | Strict names; stderr drained; no `DEVNULL`. |
 | `core.google_calendar` | OAuth helper + `_gate()` writes | Writes confirm-gated every time. |
 | `core.voice_studio` | `configure()`, `config()`, `status()`, `probe()`, `available()`, `voices()`, `synthesize()`, `transcribe()`, `clone()` | External adapter at `127.0.0.1:3900`; OpenAI speech/STT and ElevenLabs-compatible TTS/clone; secret is an env-var name; clone is confirm-gated. |
@@ -18,6 +18,7 @@
 | `memory.config_manager` | locked getters/setters for config, providers, plugins, devices | Atomic writes. |
 | `memory.memory_manager` | `remember()`, `forget()`, `search_memory()`, `save_session_summary()`, `inspect_memory()`, `correct_memory()`, `delete_memory()`, `export_memory()`, `all_entries_for_ui()` | JSON persistence. Export refuses to overwrite; mutations are confirm-gated at the plugin surface. |
 | `core.second_brain` | `configure()`, `index_folder()`, `search(query, limit, mode)`, `answer()`, `ask()`, `documents()`, `update_document()`, `remove_document()`, `graph()`, `status()` | Hybrid/keyword/semantic search over local files; cited answers; Ollama-or-hash vectors. `answer()` returns `{"answer", "citations", "sources", "confident", "mode", "question"}`. |
+| `plugins._screen_agent_core` | `run_goal()`, `start_goal()`, `stop_goal()`, `goal_status()`, `new_goal()`, `finish_goal()` | Cooperative stop Event checked before each screen read and action; goal history is bounded to 20 and contains no widget or Event object. |
 | `gui.neural` | `NeuralLayer.set_graph()`, `step()`, `paint()`, `hit_test()`, `info()` | Qt-thread view; module map or Second Brain graph. |
 | `gui.panels` | `PanelManager.open()`, `toggle()`, `close()`, `close_all()`, `minimize_all()`, `restore_all()`, `organize()` | Floating widgets; Qt thread only. |
 | `JarvisUI` | `show_panel(key, title="")` | Thread-safe: `launcher` or `explorer` panel key; widget built in a Qt-thread slot. |

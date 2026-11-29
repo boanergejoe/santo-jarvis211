@@ -194,13 +194,24 @@ are Python functions unless an HTTP path is named. Error outputs use
   `core/screenview.py`, `core/screenact.py`, `actions/computer_control.py`.
 - **Responsibilities:** accessibility-first click/type/press/scroll and bounded
   goal loops. Element ids come from the tree, never from a model's pixel guess.
+- **APIs:** `perform()`, `inspect()`, `run_goal()` (synchronous), `start_goal()`
+  (worker thread), `stop_goal(gid="")`, `goal_status(gid="")`; plugin actions
+  `status | inspect | click | type | press | scroll | run_goal | goal_status | stop`.
 - **I/O:** action + element name/id → `Act` result → `outcome` line.
 - **Auth:** central policy uses `access_policy.current_source()`, set by the
   orchestrator; sensitive actions use a fresh confirmation. Private messaging
   apps are deny-listed; personal WhatsApp has no blind typing path.
+- **Agent controls:** `start_goal()` returns `status=started` with an id at
+  once. `stop_goal()` sets a thread-safe Event checked before the next screen
+  read and the next action; it reports "before the next action", never a claim
+  that an in-flight click was undone. `goal_status()` returns bounded, read-only
+  state (running/stopping/stopped/finished, steps, short result) for the voice
+  and panel surfaces. No Qt is created or touched on the worker thread. A
+  confirmation already on screen is not silently retracted by `stop`.
 - **Errors:** protected fields, missing elements and app mismatches return
   `ask`/`failed` without acting.
-- **Tests:** `tests/test_screen_agent.py`.
+- **Tests:** `tests/test_screen_agent.py` (19 offline tests including stop,
+  status and immediate-start behaviour).
 
 ## 9. MCP Integration Gateway
 
@@ -255,14 +266,25 @@ are Python functions unless an HTTP path is named. Error outputs use
   `actions/routines.py`, `actions/background_tasks.py`.
 - **Responsibilities:** publish/subscribe with dedupe/rate limits, `Path.stat()`
   file polling, event/time/startup/idle routines, long-running tasks with
-  budgets and checkpoints.
-- **I/O:** `Event(type, source, data)` → routine trigger → action/task.
-- **State:** `plugin_config["event_triggers"]`, routine and task folders.
+  budgets and checkpoints, and observable delivery results.
+- **APIs:** `event_bus.publish()`, `history()`, `dead_letters()`,
+  `redeliver(dead_id)`, `clear_dead()`; `automation.event_log()`,
+  `automation.status()`.
+- **I/O:** `Event(type, source, data)` → routine trigger → action/task →
+  bounded result line in the log. The file watcher publishes `file.changed`
+  for writes/additions and `file.removed` for deletions, coalesced after a
+  quiet poll. A folder that disappears is not reported as a mass deletion.
+- **State:** `plugin_config["event_triggers"]`, routine and task folders. In
+  memory: 200 redacted accepted events, 100 redacted dead letters, 50
+  event-result lines. Nothing is persisted with private file names or secrets.
 - **Auth:** callbacks are Qt-free; `automation.attach()` preserves the routines
   host when a plugin only starts the watcher.
-- **Errors:** one bad subscriber cannot break the publisher; file contents are
-  never logged or sent anywhere.
-- **Tests:** `tests/test_event_automation.py`.
+- **Errors/recovery:** one bad subscriber cannot break the publisher. A failed
+  delivery is stored with a redacted error and its original redacted event;
+  `redeliver()` retries that one subscriber and keeps the dead letter if it
+  fails again. Event data and callback errors are redacted for tokens/secrets.
+- **Tests:** `tests/test_event_automation.py` (18 offline tests covering
+  retries, redaction, removals and result logging).
 
 ## Duplicate / dormant surfaces — purpose and consequence
 

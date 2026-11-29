@@ -8,8 +8,6 @@ methods; this module imports no Qt.
 """
 from __future__ import annotations
 
-import threading
-
 from core import outcome
 
 PLUGIN = {
@@ -18,7 +16,8 @@ PLUGIN = {
         "Operate the desktop through the accessibility tree, naming controls instead "
         "of guessing pixel coordinates. Use for multi-step screen tasks such as 'find "
         "the report in Downloads and open it', 'click the Send button', or 'fill this "
-        "form and save it'; also 'inspect the screen' to list named controls. Prefer "
+        "form and save it'; also 'inspect the screen' to list named controls, "
+        "'goal_status' to check running/recent goals and 'stop' to halt one. Prefer "
         "this over coordinate clicks. Do not use it to read passwords or secrets, or "
         "to automate WhatsApp, Telegram or Messenger. Irreversible steps ask for "
         "confirmation on screen."
@@ -28,9 +27,12 @@ PLUGIN = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "status | inspect | click | type | press | scroll | run_goal",
+                "description": ("status | inspect | click | type | press | scroll | "
+                                "run_goal | goal_status | stop"),
             },
             "goal": {"type": "STRING", "description": "What to accomplish, for run_goal."},
+            "goal_id": {"type": "STRING",
+                        "description": "Goal id from run_goal, for goal_status or stop."},
             "name": {"type": "STRING", "description": "Name of the control on screen."},
             "role": {"type": "STRING", "description": "Optional accessibility role of the control."},
             "text": {"type": "STRING", "description": "Text to type."},
@@ -55,34 +57,29 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             cfg["dry_run"] = bool(a["dry_run"])
 
         if action == "status":
+            running = sum(1 for g in core_agent.goal_status()
+                          if g["state"] in ("running", "stopping"))
             return outcome.done(
                 "screen_agent", enabled=cfg["enabled"], dry_run=cfg["dry_run"],
                 max_steps=cfg["max_steps"], allow_apps=len(cfg["allow_apps"]),
-                deny_apps=len(cfg["deny_apps"]))
+                deny_apps=len(cfg["deny_apps"]), goals_running=running)
         if action == "inspect":
             return core_agent.inspect(player=player, cfg=cfg)
         if action in ("click", "type", "press", "scroll"):
             return core_agent.perform(action, a, player=player, cfg=cfg)
         if action == "run_goal":
-            goal = str(a.get("goal") or "").strip()
-            if not goal:
-                return outcome.failed("screen_agent_goal", "no goal was given")
-            def _worker():
-                try:
-                    result = core_agent.run_goal(goal, player, cfg)
-                    core_agent._log(player, result)
-                    if player is not None:
-                        try:
-                            player.show_content("Screen agent", result[:600])
-                        except Exception:
-                            pass
-                except Exception as e:
-                    core_agent._log(player, f"screen agent crashed: {e}")
-
-            threading.Thread(target=_worker, daemon=True,
-                             name="screen-agent-goal").start()
-            return outcome.started("screen_agent_goal", steps=cfg["max_steps"],
-                                   dry_run=cfg["dry_run"])
+            return core_agent.start_goal(str(a.get("goal") or "").strip(),
+                                         player, cfg)
+        if action in ("goal_status", "status_goal"):
+            goals = core_agent.goal_status(str(a.get("goal_id") or ""))
+            if not goals:
+                return outcome.failed("screen_agent_goal_status", "no such goal")
+            return outcome.done(
+                "screen_agent_goal_status", count=len(goals),
+                goals="; ".join(f"{g['id']}:{g['state']}:{g['steps']} steps"
+                                for g in goals[-5:]))
+        if action in ("stop", "cancel", "stop_goal"):
+            return core_agent.stop_goal(str(a.get("goal_id") or ""))
         return outcome.failed("screen_agent", f"unknown action '{action}'")
     except Exception as e:
         return outcome.failed("screen_agent", f"screen agent failed: {e}")

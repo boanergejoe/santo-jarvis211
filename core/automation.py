@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable
 
@@ -25,6 +27,18 @@ _routines: Any = None
 _player: Any = None
 _log_fn: Callable[[str], None] | None = None
 _attached = False
+_event_log: deque[dict] = deque(maxlen=50)
+_event_log_seq = 0
+
+
+def _write(text: str) -> None:
+    """Log through the host without letting a broken logger break automation."""
+    if _log_fn is None:
+        return
+    try:
+        _log_fn(text)
+    except Exception:
+        pass
 
 
 class FileWatcher:
@@ -91,11 +105,13 @@ class FileWatcher:
         extensions = [str(e).lower() for e in (watch.get("extensions") or [])]
         max_kb = max(1, int(watch.get("max_file_kb") or 2048))
         found: dict[str, tuple] = {}
+        scanned: set[str] = set()
         for folder in watch.get("folders") or []:
             try:
                 root = Path(str(folder)).expanduser()
                 if not root.is_dir():
                     continue
+                scanned.add(self._path_key(root))
                 for path in root.iterdir():
                     if not path.is_file():
                         continue
@@ -119,8 +135,16 @@ class FileWatcher:
                 {"path": key, "old": None, "new": sig}
                 for key, sig in found.items() if key not in self._sigs
             ]
+            # Only call it a removal when the folder itself was readable. A
+            # transient permission error must not look like a deleted library.
+            removed = [] if first else [
+                {"path": key, "old": sig, "new": None}
+                for key, sig in self._sigs.items()
+                if key not in found
+                and self._path_key(Path(key).parent) in scanned
+            ]
             self._sigs = found
-            self._pending.extend(changed + added)
+            self._pending.extend(changed + added + removed)
             # Only the last two transitions are named; a directory full of new
             # files becomes a count, not a transcript of somebody's private names.
             if len(self._pending) > 20:
@@ -146,11 +170,20 @@ class FileWatcher:
                 return
             self._pending = []
             self._quiet_polls = 0
-        names = [Path(item["path"]).name for item in pending]
-        digest = hashlib.sha256("\n".join(sorted(names)).encode("utf-8")).hexdigest()[:16]
-        publish("file.changed", "files",
-                {"count": len(pending), "names": names[:5]},
-                dedupe_key=f"files:{digest}")
+        changed = [item for item in pending if item["new"] is not None]
+        removed = [item for item in pending if item["new"] is None]
+        if not changed and not removed:
+            return
+        for kind, group in (("changed", changed), ("removed", removed)):
+            if not group:
+                continue
+            names = [Path(item["path"]).name for item in group]
+            digest = hashlib.sha256("\n".join(sorted(names)).encode("utf-8")).hexdigest()[:16]
+            publish(f"file.{kind}", "files",
+                    {"count": len(group), "names": names[:5]},
+                    dedupe_key=f"files:{kind}:{digest}")
+        self._write(f"SYS: file watcher observed {len(changed)} changed, "
+                    f"{len(removed)} removed")
 
     def _loop(self) -> None:
         self._write("SYS: Automation file watcher started")
@@ -214,13 +247,38 @@ def watcher() -> FileWatcher | None:
     return _watcher
 
 
+def event_log(limit: int = 50) -> list[dict]:
+    """Recent event → routine results. Names in event data are never logged."""
+    with event_bus._lock:
+        items = list(reversed(list(_event_log)))[:max(1, int(limit or 50))]
+        return [dict(item) for item in items]
+
+
+def _record_event(event: event_bus.Event, outcome: str, detail: str = "") -> None:
+    global _event_log_seq
+    with event_bus._lock:
+        _event_log_seq += 1
+        _event_log.append({
+            "id": f"ev{_event_log_seq}", "type": str(event.type)[:80],
+            "source": str(event.source)[:40], "outcome": outcome[:40],
+            "detail": event_bus._clean(detail, 200), "ts": time.time(),
+        })
+
+
 def _on_event(event: event_bus.Event) -> None:
     if _routines is None or not hasattr(_routines, "fire_event"):
         return
     try:
-        _routines.fire_event(event)
+        results = _routines.fire_event(event) or []
+        summary = ",".join(str(r) for r in list(results)[:6]) or "no routine ran"
+        detail = f"{event.source}: {summary}"
+        _write(f"SYS: event {event.type} -> {detail}")
+        _record_event(event, "delivered", detail)
     except Exception as e:
-        print(f"[Automation] event routine failed: {e}")
+        detail = event_bus._clean(e, 200)
+        message = f"ERR: event routine failed for {event.type}: {detail}"
+        _write(message)
+        _record_event(event, "failed", detail)
 
 
 def status() -> dict:
@@ -243,5 +301,6 @@ def status() -> dict:
         "routines": routines_count,
         "tasks": tasks,
         "file_watcher": bool(_watcher is not None and _watcher.running()),
+        "event_log": len(_event_log),
         "namespace": _namespace,
     }

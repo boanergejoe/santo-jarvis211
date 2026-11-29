@@ -77,6 +77,9 @@ class EventBusTests(unittest.TestCase):
             event_bus._dropped_duplicates = 0
             event_bus._dropped_rate = 0
             event_bus._dropped_callbacks = 0
+            event_bus._history.clear()
+            event_bus._dead.clear()
+            event_bus._redelivered = 0
 
     def test_publish_calls_matching_subscribers(self):
         got = []
@@ -115,6 +118,46 @@ class EventBusTests(unittest.TestCase):
         self.assertTrue(event_bus.publish_simple("x"))
         self.assertEqual(len(got), 1)
         self.assertEqual(event_bus.status()["dropped_callbacks"], 1)
+
+    def test_history_and_dead_letters_are_bounded_and_redacted(self):
+        def bad(e):
+            raise RuntimeError("token=hunter2 rejected")
+
+        event_bus.subscribe("x", bad)
+        event_bus.publish_simple("x", data={"token": "hunter2",
+                                            "names": ["private-file.txt"]})
+        record = event_bus.history()[0]
+        self.assertEqual(record["type"], "x")
+        self.assertEqual(record["failed"], 1)
+        self.assertNotIn("hunter2", str(record))
+        self.assertEqual(record["data"]["token"], "[redacted]")
+        dead = event_bus.dead_letters()
+        self.assertEqual(len(dead), 1)
+        self.assertNotIn("hunter2", str(dead))
+        self.assertNotIn("event", dead[0])  # no second copy of the payload
+
+    def test_redeliver_retries_only_the_failed_subscriber(self):
+        calls = []
+        state = {"fail": True}
+
+        def flaky(e):
+            calls.append(e.type)
+            if state["fail"]:
+                raise RuntimeError("temporarily down")
+
+        event_bus.subscribe("x", flaky)
+        event_bus.subscribe("x", lambda e: calls.append("good"))
+        event_bus.publish_simple("x")
+        self.assertEqual(calls, ["x", "good"])
+        dead_id = event_bus.dead_letters()[0]["id"]
+        self.assertFalse(event_bus.redeliver("unknown"))
+        self.assertFalse(event_bus.redeliver(dead_id))
+        self.assertEqual(event_bus.dead_letters()[0]["attempts"], 2)
+        state["fail"] = False
+        self.assertTrue(event_bus.redeliver(dead_id))
+        self.assertEqual(calls[-2:], ["x", "x"])
+        self.assertEqual(event_bus.dead_letters(), [])
+        self.assertEqual(event_bus.status()["redelivered"], 1)
 
 
 class EventRoutineTests(unittest.TestCase):
@@ -206,6 +249,26 @@ class AutomationAttachTests(unittest.TestCase):
              automation._attached) = old
 
 
+    def test_event_results_are_logged_without_event_data(self):
+        old = (automation._routines, automation._log_fn)
+        lines = []
+        try:
+            automation._routines = type("Host", (), {
+                "fire_event": lambda self, event: ["ran"]})()
+            automation._log_fn = lines.append
+            automation._event_log.clear()
+            event = event_bus.Event("file.changed", "files",
+                                    {"names": ["private.txt"]})
+            automation._on_event(event)
+            self.assertTrue(any("event file.changed" in line for line in lines))
+            self.assertNotIn("private.txt", " ".join(lines))
+            entry = automation.event_log()[0]
+            self.assertEqual(entry["outcome"], "delivered")
+            self.assertNotIn("private.txt", str(entry))
+        finally:
+            automation._routines, automation._log_fn = old
+
+
 class FileWatcherTests(unittest.TestCase):
     def test_burst_of_writes_becomes_one_event(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -230,6 +293,49 @@ class FileWatcherTests(unittest.TestCase):
             self.assertEqual(len(published), 1)
             self.assertEqual(published[0][0][0], "file.changed")
             self.assertEqual(published[0][0][2]["count"], 2)
+            watcher.stop()
+
+    def test_deleted_file_emits_a_removed_event(self):
+        with tempfile.TemporaryDirectory() as folder:
+            gone = Path(folder) / "gone.txt"
+            gone.write_text("local", encoding="utf-8")
+            cfg = {"enabled": True, "poll_seconds": 1,
+                   "max_events_per_minute": 100, "dedupe_window_seconds": 0,
+                   "file_watch": {"enabled": True, "folders": [folder],
+                                  "extensions": [".txt"], "max_file_kb": 64}}
+            watcher = automation.FileWatcher()
+            watcher.scan_once(cfg)
+            gone.unlink()
+            published = []
+            with patch.object(event_bus, "load_config", return_value=cfg), \
+                 patch.object(automation, "publish",
+                              side_effect=lambda *args, **kw: published.append((args, kw))):
+                watcher.loop_once()
+                watcher.loop_once()
+            self.assertEqual(len(published), 1)
+            self.assertEqual(published[0][0][0], "file.removed")
+            self.assertEqual(published[0][0][2]["names"], ["gone.txt"])
+            watcher.stop()
+
+    def test_missing_folder_is_not_reported_as_mass_deletion(self):
+        with tempfile.TemporaryDirectory() as folder:
+            a = Path(folder) / "a.txt"
+            a.write_text("local", encoding="utf-8")
+            cfg = {"enabled": True, "poll_seconds": 1,
+                   "max_events_per_minute": 100, "dedupe_window_seconds": 0,
+                   "file_watch": {"enabled": True, "folders": [folder],
+                                  "extensions": [".txt"], "max_file_kb": 64}}
+            watcher = automation.FileWatcher()
+            watcher.scan_once(cfg)
+            a.unlink()
+            Path(folder).rmdir()  # the whole watched folder vanished
+            published = []
+            with patch.object(event_bus, "load_config", return_value=cfg), \
+                 patch.object(automation, "publish",
+                              side_effect=lambda *args, **kw: published.append((args, kw))):
+                watcher.loop_once()
+                watcher.loop_once()
+            self.assertEqual(published, [])
             watcher.stop()
 
     def test_automation_status_has_no_secrets(self):

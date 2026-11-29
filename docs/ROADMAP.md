@@ -91,13 +91,26 @@ thread-safe signals.
   local file. 26 offline tests patch HTTP/CLI. Local barge-in in `main.py`
   remains disabled until real-hardware echo QA — reported as pending, not done.
 
-## Phase 5 — Automation observe-plan-act-verify
+## Phase 5 — Automation observe-plan-act-verify (done in this branch)
 
 **Depends on:** Phase 0 event bus and task engine.
 
-- Add explicit observe → plan → act → verify steps, structured run logging and
-  bounded recovery for failed routines. Preserve the event/routine contract:
-  `tick()` does not poll event triggers.
+- The research task engine already enforces PLAN → INVESTIGATE → REVIEW →
+  WRITE → VERIFY; the screen goal loop observes, plans one element action, acts
+  through `screenact` and checks the next screen. `tick()` still does not poll
+  event triggers.
+- `core.event_bus` keeps a bounded (200) redacted history and a bounded (100)
+  dead-letter queue. A failed callback is recorded with its original redacted
+  event; `redeliver(dead_id)` retries only that subscriber and keeps the letter
+  on failure. Secrets in data/errors are redacted before either is stored.
+- The file watcher now emits `file.removed` as well as `file.changed`, and a
+  vanished folder is not misreported as a mass deletion. Event → routine
+  results go through `automation.event_log()` (50 lines, no event data).
+- Screen goals gained `start_goal()` / `stop_goal()` / `goal_status()`: a
+  thread-safe stop Event is checked before each screen read and action; the
+  plugin returns a goal id immediately and reports bounded progress. Stopping
+  never claims to undo an in-flight click or retract a shown confirmation.
+- Tests: 18 event/automation tests and 19 screen-agent tests, all offline.
 
 ## Phase 6 — MCP discovery and dashboard
 

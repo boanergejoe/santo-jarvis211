@@ -8,6 +8,8 @@ Run: python tests/test_screen_agent.py
 from __future__ import annotations
 
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -190,6 +192,50 @@ class GoalTests(unittest.TestCase):
         with patch.object(config_manager, "get_plugin_config", return_value=CONFIG):
             result = screen_agent.run({"action": "status"})
         self.assertIn("status=done", result)
+
+    def test_stop_before_first_action_changes_nothing(self):
+        stop = threading.Event()
+        stop.set()
+        with patch.object(screenview, "look") as look, \
+             patch.object(gemini, "as_json") as plan:
+            result = agent_core._run_goal_inner("open the report", None,
+                                               dict(CONFIG), stop)
+        self.assertIn("stopped by the user", result)
+        look.assert_not_called()
+        plan.assert_not_called()
+
+    def test_stop_goal_signals_the_running_goal(self):
+        gid, stop = agent_core.new_goal("open the report")
+        try:
+            with patch.object(config_manager, "get_plugin_config", return_value=CONFIG):
+                result = screen_agent.run({"action": "stop", "goal_id": gid})
+            self.assertIn("status=done", result)
+            self.assertTrue(stop.is_set())
+            self.assertEqual(agent_core.goal_status(gid)[0]["state"], "stopping")
+            self.assertIn("goal_status", screen_agent.run({"action": "goal_status",
+                                                           "goal_id": gid}))
+            self.assertIn("no such goal", screen_agent.run({"action": "goal_status",
+                                                            "goal_id": "missing"}))
+        finally:
+            agent_core.finish_goal(gid, "test finished", stopped=True)
+
+    def test_start_goal_returns_immediately_and_reports_progress(self):
+        cfg = dict(CONFIG)
+        with patch.object(screenview, "look", return_value=view_with()), \
+             patch.object(gemini, "as_json", return_value={"action": "done"}), \
+             patch.object(config_manager, "get_plugin_config", return_value=cfg):
+            result = screen_agent.run({"action": "run_goal", "goal": "check the screen"})
+            self.assertIn("status=started", result)
+            self.assertIn("id=", result)
+            gid = result.split("id=")[1].split()[0].strip('"')
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                state = agent_core.goal_status(gid)[0]["state"]
+                if state == "finished":
+                    break
+                time.sleep(0.01)
+            self.assertEqual(agent_core.goal_status(gid)[0]["state"], "finished")
+            self.assertIn("status=done", agent_core.goal_status(gid)[0]["result"])
 
 
 class NoQtTests(unittest.TestCase):

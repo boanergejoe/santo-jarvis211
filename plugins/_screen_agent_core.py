@@ -10,6 +10,7 @@ thread-safe methods on ``player``.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from typing import Any
 
@@ -42,6 +43,84 @@ DESTRUCTIVE = re.compile(
 )
 DESTRUCTIVE_KEYS = re.compile(r"\b(delete|del|esc|alt\+f4|ctrl\+w|ctrl\+q|shutdown|power)\b", re.I)
 ACTS = ("click", "type", "press", "scroll")
+
+# Multi-step goals run on worker threads, so the user needs a way to stop one
+# without closing the app. A goal is never a widget: this is plain thread-safe
+# state that `plugins/screen_agent.py` reports through the voice/panel surface.
+MAX_GOALS = 20
+_goals_lock = threading.RLock()
+_goals: dict[str, dict] = {}
+_goal_seq = 0
+
+
+def new_goal(text: str) -> tuple[str, threading.Event]:
+    """Register a running goal and return its id plus a stop Event."""
+    global _goal_seq
+    with _goals_lock:
+        _goal_seq += 1
+        gid = f"g{_goal_seq}"
+        stop = threading.Event()
+        _goals[gid] = {"id": gid, "goal": " ".join(str(text or "").split())[:200],
+                       "state": "running", "steps": 0, "started": time.time(),
+                       "stopped": False, "result": "", "stop": stop}
+        if len(_goals) > MAX_GOALS:
+            old = next((key for key, rec in _goals.items()
+                        if rec["state"] != "running"), None)
+            if old is None:
+                old = next(iter(_goals))
+                _goals[old]["stop"].set()
+            _goals.pop(old, None)
+        return gid, stop
+
+
+def _goal_view(rec: dict) -> dict:
+    return {key: value for key, value in rec.items() if key != "stop"}
+
+
+def finish_goal(gid: str, result: str, stopped: bool = False) -> None:
+    with _goals_lock:
+        rec = _goals.get(str(gid or ""))
+        if rec is None:
+            return
+        rec["state"] = "stopped" if stopped else "finished"
+        rec["stopped"] = bool(stopped)
+        rec["result"] = str(result or "").split(" -- ")[0].strip()[:240]
+
+
+def goal_status(gid: str = "") -> list[dict]:
+    """Read-only snapshot of current and recent goals, newest last."""
+    with _goals_lock:
+        if gid:
+            rec = _goals.get(str(gid or ""))
+            return [_goal_view(rec)] if rec is not None else []
+        return [_goal_view(rec) for rec in _goals.values()]
+
+
+def stop_goal(gid: str = "") -> str:
+    """Signal a goal to stop before its next screen read or action.
+
+    With no id, the most recently started running goal is stopped. Stopping is
+    cooperative: a click already in flight cannot be un-clicked, and this never
+    claims that it can cancel a confirmation the user has already been shown.
+    """
+    with _goals_lock:
+        if gid:
+            rec = _goals.get(str(gid or ""))
+            if rec is None:
+                return outcome.failed("screen_agent_stop",
+                                      f"unknown goal id '{str(gid)[:20]}'")
+        else:
+            rec = next((r for r in reversed(list(_goals.values()))
+                        if r["state"] in ("running", "stopping")), None)
+            if rec is None:
+                return outcome.failed("screen_agent_stop", "no goal is running")
+        rec["stop"].set()
+        if rec["state"] == "running":
+            rec["state"] = "stopping"
+        rec["stopped"] = True
+        return outcome.done("screen_agent_stop", id=rec["id"],
+                            goal=worklog.excerpt(rec["goal"], 80),
+                            timing="before the next action")
 
 
 def load_config() -> dict:
@@ -269,8 +348,9 @@ Use `name` as well as `element_id` when clicking or typing. Never choose a
 protected control. Say `done` only when the screen shows the goal is met."""
 
 
-def run_goal(goal: str, player=None, cfg: dict | None = None) -> str:
-    """A bounded plan/act loop. Called on a worker thread by the plugin."""
+def _run_goal_inner(goal: str, player=None, cfg: dict | None = None,
+                    stop_event: threading.Event | None = None) -> str:
+    """A bounded observe/plan/act loop with cooperative stop checks."""
     settings = cfg or load_config()
     text = " ".join(str(goal or "").split())[:600]
     if not text:
@@ -281,6 +361,10 @@ def run_goal(goal: str, player=None, cfg: dict | None = None) -> str:
     steps: list[str] = []
     try:
         for step in range(int(settings["max_steps"])):
+            if stop_event is not None and stop_event.is_set():
+                return outcome.failed("screen_agent_goal",
+                                      "stopped by the user; nothing further was changed",
+                                      step=step + 1, steps=len(steps))
             view = look(settings)
             snap = snapshot(view, settings)
             prompt = _PLAN_PROMPT.format(
@@ -339,6 +423,10 @@ def run_goal(goal: str, player=None, cfg: dict | None = None) -> str:
                     run=lambda a=action, c=dict(choice), v=view: _execute(a, c, v, settings),
                 )
 
+            if stop_event is not None and stop_event.is_set():
+                return outcome.failed("screen_agent_goal",
+                                      "stopped before the next action; nothing further was changed",
+                                      step=step + 1, steps=len(steps))
             act = _execute(action, {**choice, "name": name}, view, settings)
             steps.append(f"{step + 1}. {action}: {worklog.excerpt(act, 140)}")
             _log(player, f"Screen agent step {step + 1}: {worklog.excerpt(act, 120)}")
@@ -356,3 +444,45 @@ def run_goal(goal: str, player=None, cfg: dict | None = None) -> str:
                               steps=len(steps))
     except Exception as e:
         return outcome.failed("screen_agent_goal", f"screen agent failed: {e}", steps=len(steps))
+
+
+def run_goal(goal: str, player=None, cfg: dict | None = None) -> str:
+    """Synchronous goal for callers/tests that want the final result here."""
+    settings = cfg or load_config()
+    gid, stop = new_goal(goal)
+    try:
+        result = _run_goal_inner(goal, player, settings, stop)
+    except Exception as e:
+        result = outcome.failed("screen_agent_goal", f"screen agent failed: {e}")
+    finish_goal(gid, result, stopped=stop.is_set())
+    return result
+
+
+def start_goal(goal: str, player=None, cfg: dict | None = None) -> str:
+    """Start a bounded goal on a worker thread and return immediately."""
+    settings = cfg or load_config()
+    text = " ".join(str(goal or "").split())[:600]
+    if not text:
+        return outcome.failed("screen_agent_goal", "no goal was given")
+    if not settings.get("enabled", True):
+        return outcome.failed("screen_agent_goal", "the screen agent is switched off")
+    gid, stop = new_goal(text)
+
+    def _worker():
+        try:
+            result = _run_goal_inner(text, player, settings, stop)
+        except Exception as e:
+            result = outcome.failed("screen_agent_goal", f"screen agent failed: {e}")
+        finish_goal(gid, result, stopped=stop.is_set())
+        _log(player, result)
+        if player is not None:
+            try:
+                player.show_content("Screen agent", result[:600])
+            except Exception:
+                pass
+
+    threading.Thread(target=_worker, daemon=True,
+                     name=f"screen-agent-{gid}").start()
+    return outcome.started("screen_agent_goal", id=gid,
+                           steps=int(settings["max_steps"]),
+                           dry_run=bool(settings["dry_run"]))

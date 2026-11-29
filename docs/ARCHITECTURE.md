@@ -67,7 +67,9 @@ The user's original shape maps as follows:
 - `actions/`, `plugins/` and `core/tasks/` run on worker threads and never import
   or create Qt widgets. They reach the window through `JarvisUI`'s thread-safe
   methods (`write_log`, `show_content`, `show_quiz`, `show_review`, `show_video`).
-- `core.event_bus` calls subscribers on the publisher's thread. Callbacks must
+- `core.event_bus` calls subscribers on the publisher's thread and keeps a
+  bounded, redacted history plus dead letters for failed deliveries
+  (`redeliver()` retries one). Callbacks must
   be Qt-free.
 - `core.confirm.request` parks irreversible work; `resolve()` runs the stored
   callable on its own worker thread.
