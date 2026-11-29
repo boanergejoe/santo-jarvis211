@@ -1,10 +1,12 @@
 # Final acceptance report
 
-Status at the end of Phase 11: **implementation and offline verification complete;
+Status at the end of Phase 12: **implementation and offline verification complete;
 external setup and physical-device QA still pending.** This report describes the
-tree that exists here. It is not a claim that a real camera, phone or external
-service was tested. The full suite (`.\.venv\Scripts\python.exe tests\run_all.py`)
-ended with `ALL_OK` and exit `0` before the final local commit.
+tree that exists here. It is not a claim that a real camera, phone, physical
+microphone or external service was tested. The final full suite
+(`.\.venv\Scripts\python.exe tests\run_all.py`) ended with `ALL_OK` and exit `0`
+before the final local documentation commit. All Phase 12 commits are local; no
+push, tag or release was made.
 
 ## 1. Completed features
 
@@ -21,6 +23,22 @@ ended with `ALL_OK` and exit `0` before the final local commit.
 | Phase 8 | `45a24b1` | Cooperative `pause`/`resume`/`finish`/`cancel` for long tasks. Paused work is stoppable too; desktop console buttons, the voice tool and text-only `/stop` share the engine surface. Qt row-button signal wiring was fixed (a latent native crash). |
 | Phase 9 | `b273dad` | Synthetic-frame verification of pinch, drag, double-pinch, flick, two-hand zoom and rotation, peace, tidy grid, palm-to-fist, pointing and prop twist/explode; explicit confidence gates, false-activation and cooldown tests, clock-based latency, sensitivity clamping; desktop camera indicator and disable controls asserted offscreen. |
 | Phase 10 | `3f32633` | Keep-all decision recorded for duplicate/dead surfaces; stale reactor note corrected. No file was deleted. |
+| Phase 11 | `713c10a` | Final Phase 11 acceptance report, local commit gate and release boundary recorded. |
+| Phase 12 stage 1 | `aaaac57` | Project Lab foundation and local CAD core: versioned project JSON under `memory/project_lab/`, deterministic parametric meshes, validation/BOM, STL/3MF/SVG/STEP exporters, natural-language brief/plan fallback and auto-discovered action. |
+| Phase 12 stage 2 | `34591ad` | Shared holographic state vocabulary, HUD/reactor/chip/overlay and phone mappings, interactive desktop engineering panel, Project Lab preview snapshots and background-task states. |
+| Phase 12 stage 3 | `242b127` | One identity master plus deterministic offline generation of 21 desktop/PWA/APK assets, shared manifests/routes/cache (`santo-shell-v12`) and setup checks. |
+| Phase 12 acceptance | this final local docs commit | Phase 12 architecture/module/API/deployment/dependency/install documentation and this end-to-end report. The exact hash is the commit that contains this file; it cannot be embedded in itself. |
+
+### Phase 12 end-to-end chain
+
+| Step | Offline evidence | Boundary |
+|---|---|---|
+| Request → understanding | `tests/test_project_lab.py` patches `core.gemini.as_json` to fail and confirms the deterministic brief/plan/spec fallback; a real provider may replace it with a bounded JSON brief. | Request text is wrapped as untrusted data; no part number, rating or physical result is invented. |
+| Project → technical plan | The action creates a versioned document with overview, brief, five-phase plan, parts list, notes and history. | Stored under `memory/project_lab/` with the existing atomic JSON helpers. |
+| 3D model → interactive display | `cad.build()` makes faceted parts; `_preview_snapshot()` sends plain mesh data to `JarvisUI.show_engineering()`; offscreen Qt tests exercise orbit, zoom, pan, reset, exploded view and version comparison. | Desktop Qt panel only. The phone receives a short summary, not a mesh or a second 3-D framework. |
+| Modify → validate | `modify` rebuilds from explicit millimetre changes and adds a version; `validate` checks manifold edges, winding, enclosed volume, thin features and coarse AABB collisions. | `production_ready=false` is always reported; validation is not manufacturability sign-off. |
+| Export | `export` refuses existing targets, opens a fresh on-screen Yes/No and writes STL, STEP, 3MF and SVG to `memory/project_lab/exports/<project_id>/` only after that Yes. | STEP is a faceted AP203-style writer, not CAD-kernel parity. |
+| States and branding | State/bridge tests cover all eight new states, held tool states, phone `status` names and WAKE visibility; brand tests cover 21 deterministic assets and the shared `santo-shell-v12` routes. | Browser checks are Chromium only; no physical device or real camera is claimed. |
 
 ## 2. Incomplete features (honest gaps)
 
@@ -39,8 +57,15 @@ ended with `ALL_OK` and exit `0` before the final local commit.
 - **One global pending confirmation remains** by design, not one per source.
 - **OCR limits:** image OCR needs a real `tesseract` binary; scanned-PDF OCR is
   unavailable with the declared libraries.
-- **Mobile gaps:** Canvas2D twin is partial and live model-load telemetry is
-  still a gap.
+- **Mobile gaps:** the Canvas2D avatar twin is partial and live model-load
+  telemetry is still a gap. The new engineering preview is desktop-first: the
+  phone mirrors holographic states and receives a short preview summary, not an
+  interactive 3-D canvas.
+- **CAD parity is intentionally bounded:** no Build123D, OpenCascade/OCP or
+  Three.js kernel is bundled. Meshes are faceted, STEP is AP203-style but not a
+  NURBS/CSG exchange file, and `validate_assembly()` always reports
+  `production_ready=false`. No slicer, tolerance stack-up or physical test is
+  claimed.
 - **Duplicate/dead surfaces kept by decision:** `core/llm_client.py`,
   `core/stt.py`, `core/tts.py`, unused `gui/hud.py` `_paint_core()`, legacy
   `core/avatar.py`, and `plugins/telegram_bridge.py`. `gateway/` is the supported
@@ -62,8 +87,12 @@ ended with `ALL_OK` and exit `0` before the final local commit.
   fallback produces no numeric confidence score and none is fabricated.
 - Stop controls are cooperative: a running task ends at its next model/tool
   boundary. No process is force-killed and no in-flight click is claimed undone.
+- Project Lab validation cannot certify fit, strength, material choice or print
+  settings. A model may only be called locally valid from the checks it ran;
+  exact part numbers, ratings and load cases remain open questions.
 - The full suite is offline-first; it cannot certify a physical camera, a real
-  Ollama deployment, a paired phone or a cloud service.
+  Ollama deployment, a paired phone, a real spoken turn on hardware or a cloud
+  service.
 
 ## 4. Security considerations
 
@@ -87,9 +116,15 @@ ended with `ALL_OK` and exit `0` before the final local commit.
   webcam footage leaves the machine; no model weights are bundled.
 - **MCP:** config-owned stdio servers, strict names, drained stderr; disabled
   tools are refused before process start and every call is confirm-gated.
+- **Engineering write boundary:** project documents and models are local JSON;
+  export and report writes require a fresh on-screen Yes, refuse existing export
+  targets and ignore a model-written `confirmed`. No mesh or project file is
+  sent to a model or phone by the preview path.
 - **Task/gesture safety:** paused drafts are stoppable; no force-kill. Gestures
   need earned frames and cooldowns, pointing has no action mapping, and
   destructive computer actions are never gesture-only.
+- **Brand assets:** generated entirely offline by Pillow from a local SVG
+  master; no CDN, Qt widget or new dependency enters asset generation.
 - **Duplicate Telegram surfaces** remain documented; use `gateway/` (env-token,
   allow-list, read-only tools, `/stop`). No personal WhatsApp/Telegram/Messenger
   automation is performed.
@@ -99,6 +134,9 @@ ended with `ALL_OK` and exit `0` before the final local commit.
 1. Python 3.11+ on Windows/macOS/Linux.
 2. `python setup.py` installs OS-filtered dependencies from `requirements.txt`
    and optional browsers; `python setup.py --check` validates without install.
+   `python setup.py --generate-assets` (or `python -m core.brand_assets`)
+   regenerates the 21 shared brand targets offline from
+   `assets/branding/santo.svg`.
 3. Keep keys/settings only in `config/api_keys.json` through the app's settings
    UI or `memory/config_manager.py`; that file is git-ignored.
 4. Start with `python main.py`. `ui.py` creates the single `QApplication`; the
@@ -119,8 +157,9 @@ ended with `ALL_OK` and exit `0` before the final local commit.
 - Start/receive the phone dashboard from the app (HTTP 8000, HTTPS 8001 when
   configured). Pair with the one-time 8-character key; enable HTTPS before real
   use so browser microphone and encrypted commands work. Revoke unknown devices.
-- PWA caches only the shell; the standalone APK bundles no model. Model replies
-  need the desktop or a configured local server.
+- PWA caches only the shell (`santo-shell-v12`); the standalone APK bundles no
+  model. Model replies need the desktop or a configured local server. The iOS
+  touch icon and SVG icon are served from the same shared brand set.
 - Run `.\.venv\Scripts\python.exe tests\run_all.py` and require `ALL_OK` before
   every local commit. Browser suites may be skipped with `SANTO_SKIP_BROWSER=1`
   only when explicitly stated; they are not physical-device QA.

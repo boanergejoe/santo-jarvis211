@@ -237,7 +237,7 @@ thread-safe signals.
 - Local commit only; push/tag/release need explicit approval. No new tag was
   created and `v1.1.13`–`v1.1.16` were not touched.
 
-## Phase 12 — Engineering and holographic expansion (in progress)
+## Phase 12 — Engineering and holographic expansion (done locally)
 
 **Depends on:** Phases 1–11, explicit user decisions for this expansion.
 
@@ -257,7 +257,7 @@ The equivalent local implementation is:
 Stages, in dependency order. Each green stage gets one local commit; nothing is
 pushed, tagged or released without explicit approval.
 
-1. **Project Lab foundation and CAD core (done in this branch)** — persistent
+1. **Project Lab foundation and CAD core (done, commit `aaaac57`)** — persistent
    project documents with brief, plan, parts, files, ideas, models, code, notes,
    tests and version history; deterministic parametric primitives; validation;
    BOM; STL/3MF/SVG/STEP exporters; seven offline tests. No new memory store or
@@ -269,7 +269,7 @@ pushed, tagged or released without explicit approval.
    `core.gemini` with a deterministic local fallback, keeps report/export writes
    behind a fresh on-screen Yes, ignores model-written `confirmed`, and returns
    short spoken results.
-3. **Holographic state machine and engineering surface (done in this branch)** —
+3. **Holographic state machine and engineering surface (done, commit `34591ad`)** —
    `core/states.py` is the shared Qt-free vocabulary; the Qt HUD, reactor, state
    chip and system overlay plus the phone Canvas2D twin all read its profiles.
    Tool states get a short on-screen hold, and desktop state changes mirror to
@@ -278,7 +278,7 @@ pushed, tagged or released without explicit approval.
    `show_engineering(snapshot)` and Project Lab emits plain mesh data. Tests:
    nine offscreen state/panel/bridge tests plus browser assertions for every new
    state and WAKE visibility.
-4. **Branding and responsive assets (done in this branch)** —
+4. **Branding and responsive assets (done, commit `242b127`)** —
    `assets/branding/santo.svg` is the single identity master;
    `core/brand_assets.py` mirrors its geometry with Pillow (already declared)
    and deterministically regenerates 21 shipped targets: 1024/512 PNG masters,
@@ -290,10 +290,14 @@ pushed, tagged or released without explicit approval.
    them offline; no new dependency, Qt or network call. Five offline tests
    prove determinism, byte equality with the shipped icons and cross-shell
    agreement.
-5. **Acceptance package** — end-to-end offline acceptance test for
-   spoken/requested engineering workflow → project → brief/plan → model →
-   modify → validate → export; docs and installation notes updated; final full
-   suite green before the final local commit.
+5. **Acceptance package (done in this local commit)** — the offline action
+   test exercises request → project → brief/plan → model → preview snapshot →
+   modify → validate → export; the Qt test exercises the preview and state
+   bridge; `docs/ACCEPTANCE.md` records the chain, commit hashes and gaps; the
+   architecture, module, API, deployment, dependency and install documents were
+   updated. Final full suite: `ALL_OK`, exit `0`.
 
-Physical-device sign-off, real webcam latency, external service credentials and
-full kernel-grade CAD parity remain honest gaps, not claimed by offline tests.
+All implementation is local-only. Physical-device sign-off, real spoken-input
+QA on those devices, real webcam latency, external service credentials and full
+kernel-grade CAD parity remain honest gaps, not claimed by offline tests. No
+push, tag or release was made; `v1.1.13`–`v1.1.16` were not touched.

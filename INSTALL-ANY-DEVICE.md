@@ -61,6 +61,12 @@ python setup.py
 python main.py
 ```
 
+`python setup.py --check` validates the clone without installing anything. All
+phone, desktop and APK artwork comes from one offline-generated set: the master
+is `assets/branding/santo.svg`, and `python setup.py --generate-assets` rebuilds
+all 21 targets with the Pillow already in `requirements.txt`. Missing artwork
+can be repaired on the same machine without a CDN or a Qt display.
+
 Before sharing a tunnel URL, read [SECURITY.md](SECURITY.md) and
 [PRIVACY.md](PRIVACY.md): a paired phone can control the desktop, and voice and
 text are sent to whichever AI provider you configure.
@@ -295,7 +301,10 @@ The interface version is cached in `mobile/sw.js`; a bump replaces the old
 cached shell so installed PWAs receive the new interface after the usual
 “Apply update” notice. `santo-shell-v9` shipped in `v1.1.13`, `v10` in `v1.1.14`, and the `v1.1.15`
 console drawer raised it to `v11`; `v1.1.16` keeps `v11` and adds its work log
-through a live API rather than changing the cached shell.
+through a live API rather than changing the cached shell. The Phase 12 shared
+identity raises the shell to `santo-shell-v12` and adds the iOS touch icon plus
+SVG mark to the cached assets. `v1.1.17` remains the latest known release; this
+work is local and unreleased.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.
@@ -311,10 +320,20 @@ in the desktop dashboard:
 - `mobile/login.html` — pairing screen, also installable.
 - `mobile/manifest.webmanifest` — install metadata, app shortcuts and share target.
 - `mobile/sw.js` — offline shell cache; deliberately excludes `/api/`.
-- `mobile/icon-*.png` — standard and maskable icons for Android/iOS.
+- `mobile/icon-192.png`, `mobile/icon-512.png` — standard PWA/Android icons.
+- `mobile/icon-180.png` — iOS touch icon.
+- `mobile/icon-maskable-192.png`, `mobile/icon-maskable-512.png` — maskable
+  launcher icons.
+- `mobile/santo.svg` — SVG mark served for scalable install icons.
 - `dashboard/server.py` — the desktop-side bridge that serves `mobile/` on the
   same origin as the API, so no CORS exception is needed. Socket authentication
   uses a one-time ticket instead of a URL bearer token.
+
+Those icons, the desktop `config/santo.*` files and the Android mipmaps are all
+generated from `assets/branding/santo.svg` by `core/brand_assets.py`; the manifest,
+iOS head links, service worker and dashboard routes use the same names. Holographic
+states are mirrored with the phone `status` message, but the interactive CAD
+preview stays on the desktop: the phone receives a short summary only.
 
 On Android you can share a link or a snippet from any app into S.A.N.T.O: the
 share target opens the shell with the text pre-filled, ready to send. Support

@@ -11,7 +11,7 @@ deliberately **not** installed or vendored.
 | Gemini Live | google-genai, httpx | `main.py`, `core/gemini.py`, providers |
 | Web / search | requests, certifi, beautifulsoup4, playwright, yt-dlp | web tools, HUD video, browser tests |
 | Automation | pyautogui, pyperclip | desktop actions (worker threads) |
-| Vision / media | pillow, opencv-python, mss | camera, screen capture, OCR fallback |
+| Vision / media | pillow, opencv-python, mss | camera, screen capture, OCR fallback; Pillow also generates the 21 shared brand assets |
 | System | psutil, send2trash, python-pptx | metrics, recoverable deletes, documents |
 | Remote dashboard | fastapi, uvicorn, cryptography, python-multipart, qrcode | `dashboard/`, `core/tls.py` |
 | Telegram gateway | python-telegram-bot==22.8 | `gateway/` (polling, text-only) |
@@ -32,6 +32,9 @@ deliberately **not** installed or vendored.
   Parametric meshes, validation, STL/3MF/SVG and the faceted STEP writer are
   local code; the interactive preview uses Canvas2D-style Qt drawing, not a new
   3-D browser framework.
+- **Holographic states and brand assets:** `core/states.py` is Qt-free stdlib;
+  `core/brand_assets.py` uses only Pillow (already declared) and stdlib. No
+  OpenGL, WebGL, CDN, Qt widget or new dependency is used for either.
 
 ## Explicitly not bundled
 

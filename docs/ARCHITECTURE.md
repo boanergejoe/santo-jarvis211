@@ -33,9 +33,15 @@ flowchart TD
     AGENT --> FLOW[12 · Workflow Automation<br/>core/event_bus.py + core/automation.py + core/routines/ + core/tasks/]
 
     FLOW --> CAL[Google Calendar writes<br/>core/google_calendar.py]
+    AGENT --> LAB[Engineering workspace<br/>actions/project_lab.py + core/project_lab.py<br/>+ core/cad/]
     AGENT --> BRIDGE[Phone dashboard + Telegram gateway<br/>dashboard/server.py + gateway/]
+    LAB -->|plain mesh snapshot, no Qt objects| PREVIEW[gui/engineering_panel.py<br/>Qt-thread orbit / zoom / pan preview]
+    LAB -->|local STL / STEP / 3MF / SVG| FILES[memory/project_lab/]
+    PREVIEW --> GUI
 
     GEST[5 · Gesture Recognition<br/>core/gesture_vision.py + core/gesture_space.py + plugins/hand_gestures.py] --> STAGE[7 · Holographic Visualization<br/>core/hologram.py + gui/hud.py + gui/gesture_stage.py]
+    STATE[core/states.py<br/>shared state vocabulary] --> STAGE
+    STATE -->|status via /ws/phone| PHONE[Phone Canvas2D avatar]
     STAGE --> GUI
     GEST -->|camera frames stay local| CAM[Webcam / synthetic test input]
     GUI -->|thread-safe player methods| TOOLS[actions/*.py + plugins/*.py on worker threads]
@@ -54,6 +60,7 @@ The user's original shape maps as follows:
 | Computer Control | `core/screenview.py`, `core/screenact.py`, `plugins/screen_agent.py` |
 | MCP Connectors | `core/mcp.py`, `plugins/mcp_tools.py` |
 | Automation Engine | `core/event_bus.py`, `core/automation.py`, `core/routines/`, `core/tasks/` |
+| Engineering / Project Lab | `actions/project_lab.py`, `core/project_lab.py`, `core/cad/`, `gui/engineering_panel.py` |
 | Calendar / workflows / notifications | `core/google_calendar.py`, routines, system notifications |
 | H.O.L.O. Hands | `core/gesture_vision.py`, `core/gesture_space.py` |
 | Webcam / gestures | Optional MediaPipe path with OpenCV/synthetic fallback |
@@ -66,7 +73,10 @@ The user's original shape maps as follows:
 - `main.py` owns the asyncio voice loop on a daemon worker thread.
 - `actions/`, `plugins/` and `core/tasks/` run on worker threads and never import
   or create Qt widgets. They reach the window through `JarvisUI`'s thread-safe
-  methods (`write_log`, `show_content`, `show_quiz`, `show_review`, `show_video`).
+  methods (`write_log`, `show_content`, `show_quiz`, `show_review`, `show_video`,
+  `set_state`, `show_engineering`). `show_engineering` copies a plain mesh
+  snapshot before emitting `_engineering_sig`; the panel is built in a
+  `MainWindow` slot.
 - `core.event_bus` calls subscribers on the publisher's thread and keeps a
   bounded, redacted history plus dead letters for failed deliveries
   (`redeliver()` retries one). Callbacks must
@@ -100,6 +110,15 @@ method, legacy `core/avatar.py`, and `plugins/telegram_bridge.py` beside
 `gateway/`. `gui/reactor.py` `Reactor3D` is live — `hud.py` constructs, steps
 and paints it — so it is not on this list. Purpose and removal consequences are
 recorded in `docs/MODULES.md`.
+
+### Phase 12 additions
+
+| Area | Status | Evidence / boundary |
+|---|---|---|
+| Project Lab + CAD core | working / partial | `actions/project_lab.py` is auto-discovered; `core/project_lab.py` writes versioned project JSON under `memory/project_lab/` with the task store's atomic helpers; `core/cad/` builds deterministic faceted meshes and local STL/STEP/3MF/SVG exports. `production_ready=false` is always reported: no CAD kernel, slicer or physical inspection is claimed. |
+| Holographic states | working | `core/states.py` is Qt-free and shared by the Qt HUD, reactor, state chip, Arc Bubble and phone `status` message. Tool states hold for 2.2–4 s; `WAKE` remains reserved for `sleeping`/`offline`. |
+| Engineering preview | working / desktop-first | `gui/engineering_panel.py` renders orbit/zoom/pan, exploded view and recorded-version comparison on the Qt thread. The phone receives a short text summary, not a multi-megabyte mesh or an interactive 3-D canvas. |
+| Branding | working | `assets/branding/santo.svg` is the identity master; `core/brand_assets.py` regenerates 21 shipped targets offline with Pillow. Desktop, PWA, APK, manifests and the `santo-shell-v12` cache use that set. |
 
 ## 4. Main data flows
 
@@ -183,6 +202,37 @@ recorded in `docs/MODULES.md`.
    text is present in the response; the settings drawer marks every item as
    desktop-managed and read-only.
 
+### Engineering request
+
+1. A spoken or typed turn reaches the auto-discovered `project_lab` action. The
+   request is wrapped as untrusted data; `core.gemini.as_json` is deadline-bound
+   and the deterministic local brief/plan/spec is used if no provider answers.
+2. The action sets `ENGINEERING`, creates a versioned project document, builds
+   parts with `core.cad`, records the BOM and validation result, and emits a
+   plain mesh snapshot through `JarvisUI.show_engineering`.
+3. `MainWindow._show_engineering` opens or refreshes `EngineeringPanel` on the
+   Qt thread. The phone gets only a short summary; no mesh crosses the socket.
+4. `modify`/`model` rebuilds from the stored explicit millimetre spec and
+   records another version; `validate` checks topology, bounds, volume and
+   coarse AABB collisions but always reports `production_ready=false`.
+5. `export` refuses an existing destination, requires a fresh on-screen Yes and
+   writes only to `memory/project_lab/exports/<project_id>/`. A model-written
+   `confirmed` field cannot bypass that gate.
+
+### State and branding flows
+
+1. `JarvisUI.set_state()` normalizes every state through `core.states`, emits a
+   Qt signal for the desktop renderer and sends the lowercase phone state with
+   `_to_phone("state", ...)`. The existing Qt and socket paths remain the only
+   delivery mechanisms; `core.states` is not an orchestration engine.
+2. During a 2.2–4 s tool-state hold, the runner's immediate `LISTENING`,
+   `THINKING` or `IDLE` reset is ignored; speech, sleep and a newer tool state
+   still win. WAKE appears only for `sleeping`/`offline`.
+3. Brand art is generated from `assets/branding/santo.svg` plus the mirrored
+   arithmetic in `core/brand_assets.py`. `setup.py --generate-assets` runs
+   entirely offline; `setup.py --check` reports missing targets. No Qt widget or
+   network call is used to build artwork.
+
 ## 5. Design requirements — honest status
 
 | Requirement | Now |
@@ -195,6 +245,11 @@ recorded in `docs/MODULES.md`.
 | Neural-network centrepiece | yes: `gui/neural.py` draws the twelve-module map as the fourth HUD style; clicking a node explains it |
 | Floating folders/files and info nodes | scene objects plus a dedicated read-only `FileExplorerPanel` with open/copy-path |
 | General panel move/resize/organize/minimise | yes: `gui/panels.py` `FloatingPanel` + `PanelManager`, opened from the Controls drawer or `player.show_panel()` |
+| Engineering request to project | yes: `project_lab` action, local-first brief/plan fallback, versioned project JSON and confirm-gated reports/exports |
+| Parametric model, validation and export | partial: deterministic faceted meshes with STL, STEP, 3MF and SVG writers; `production_ready=false`, STEP is faceted AP203-style, not kernel parity |
+| Interactive 3-D preview | yes on desktop using Qt/Canvas2D-style drawing; phone receives a state and summary only, not a second 3-D framework |
+| Explicit holographic states | yes: eight canonical states plus quiet/legacy mappings shared by desktop and phone; short holds for tool states |
+| One brand identity | yes: SVG master + deterministic Pillow generator for desktop, PWA and APK; shell cache bumped to `santo-shell-v12` |
 | Desktop/tablet/mobile responsive | yes; separate PWA/APK shells, no desktop Qt forced onto phones |
 | Reduced motion | yes: desktop switch in Controls freezes decorative motion; mobile CSS honours `prefers-reduced-motion` |
 | Offline | shell and local tools work; model replies need local Ollama or a configured service |

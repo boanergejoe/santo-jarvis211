@@ -1060,6 +1060,14 @@ python main.py
 The canonical repository is **https://github.com/boanergejoe/santo-jarvis211.git**.
 Downloads come from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases).
 
+- **Unreleased local Phase 12 work:** engineering requests can create a
+  versioned project, brief and plan, generate a deterministic local CAD model,
+  show an interactive desktop preview, validate it, and export STL/STEP/3MF/SVG
+  after a fresh on-screen Yes. Holographic states are shared by the desktop and
+  phone, and one SVG master generates the desktop/PWA/APK icons. This work is
+  **local-only**: no push, tag or release was made, and `v1.1.13`–`v1.1.16`
+  were not touched. STEP is faceted AP203-style output, not CAD-kernel parity;
+  see [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md).
 - **`v1.1.15`:** published Stark Console on the desktop window, the phone PWA
   and the standalone APK, with daily assignments at a chosen local time,
   deletable chats, allow-listed webcam/proximity gestures, and safe research
@@ -1119,7 +1127,11 @@ santo-jarvis211/
 ├── main.py                   # Core loop — Gemini Live session, audio I/O, viseme extraction, tool dispatch
 ├── ui.py                     # SantoUI (JarvisUI alias) — what main.py builds and plugins receive as `player`;
 │                             #   re-exports every name the old single-file ui.py defined
+├── assets/branding/          # Single identity master + generated PNG set (offline, Pillow)
+│   ├── santo.svg             # SVG master for every shell
+│   └── santo-*.png           # 1024/512 masters copied into config/mobile/Android
 ├── gui/                      # The HUD itself
+│   ├── engineering_panel.py  # Thread-safe interactive CAD preview (orbit / zoom / pan / versions)
 │   ├── theme.py              # Palette, config, constants, version
 │   ├── style.py              # Fonts by family fallback, blends, chamfers, button styles
 │   ├── hud.py                # The centre canvas — backdrop, face/reactor/Stark hub, waveform, state
@@ -1211,6 +1223,7 @@ santo-jarvis211/
 │   ├── send_message.py       # Messaging integration
 │   ├── weather_report.py     # Live weather data
 │   ├── video_player.py       # Plays video on the HUD, where the avatar normally is
+│   ├── project_lab.py        # Voice-requested engineering projects: brief, CAD, modify, validate, export
 │   └── desktop.py            # Desktop and taskbar control
 ├── memory/
 │   ├── memory_manager.py     # Load/save long_term.json — sessions, monitors, identity
@@ -1225,7 +1238,9 @@ santo-jarvis211/
 │   ├── core.js               # Phone client: pairing, AES-GCM, WebSocket, voice, share
 │   ├── login.html            # Pairing screen, also installable
 │   ├── manifest.webmanifest  # Install metadata, shortcuts, Android share target
-│   ├── sw.js                 # Offline shell cache; deliberately excludes /api/
+│   ├── sw.js                 # Offline shell cache (santo-shell-v12); excludes /api/
+│   ├── santo.svg             # Shared SVG mark served for scalable install icons
+│   ├── icon-180.png          # iOS touch icon
 │   └── icon-*.png            # Standard + maskable icons for Android/iOS
 ├── android/                  # Kotlin WebView wrapper APK for direct GitHub installs
 │   ├── gradlew               # Gradle wrapper (no local Gradle install needed)
@@ -1245,6 +1260,10 @@ santo-jarvis211/
 │   │   ├── rules.py          # When a time rule next fires
 │   │   ├── engine.py         # Triggers, lateness, quiet hours
 │   │   └── desktop.py        # Built-in routines and the migration from old settings
+│   ├── cad/                  # Deterministic local meshes, validation and STL/STEP/3MF/SVG writers
+│   ├── project_lab.py        # Versioned engineering project documents under memory/project_lab/
+│   ├── states.py             # Shared Qt-free holographic state vocabulary and profiles
+│   ├── brand_assets.py       # Offline Pillow generator for the shared identity assets
 │   ├── outcome.py            # What a tool tells the model: done / unverified / failed /
 │   │                         #   ask / started, plus the untrusted-content wrapper
 │   ├── appidentity.py        # Which applications are running, which one the user named,

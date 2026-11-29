@@ -26,7 +26,13 @@
 | `gui.neural` | `NeuralLayer.set_graph()`, `step()`, `paint()`, `hit_test()`, `info()` | Qt-thread view; module map or Second Brain graph. |
 | `gui.panels` | `PanelManager.open()`, `toggle()`, `close()`, `close_all()`, `minimize_all()`, `restore_all()`, `organize()` | Floating widgets; Qt thread only. |
 | `gui.mcp_panel` | `MCPPanel(payload)`, `toolToggled(server, tool, enabled)` | Qt-thread widget: structured read-only server/tool view with per-tool switches; no discovery or config write happens in the widget. |
-| `JarvisUI` | `show_panel(key, title="")`, `show_mcp_tools(payload=None)` | Thread-safe signals: `launcher`/`explorer` key or an MCP catalogue payload; widget built in a Qt-thread slot. |
+| `JarvisUI` | `show_panel(key, title="")`, `show_mcp_tools(payload=None)`, `set_state(state)`, `show_engineering(snapshot)` | Thread-safe signals built in Qt-thread slots. `set_state()` normalizes through `core.states` and mirrors the phone state. `show_engineering()` copies plain mesh data to the panel and sends only a short summary to the phone. |
+| `core.states` | `normalize_state()`, `profile()`, `is_active()`, `phone_state()`, `hold_ms()`, `HolographicStateMachine.transition()`, `snapshot()` | Qt-free canonical states and profiles. Legacy names normalize; unknown states behave as `IDLE`. Tool states hold 2.2–4 s; WAKE is reserved for `sleeping`/`offline`. |
+| `core.project_lab` | `set_root()`, `ensure_root()`, `create()`, `get()`, `require()`, `all_projects()`, `summary()`, `update()`, `append()`, `set_note()`, `save_model()`, `load_model()`, `export_path()`, `write_report()` | Versioned project JSON under `memory/project_lab/` via atomic task-store helpers. Bounded 24-entry history; compact snapshots keep metadata, not mesh megabytes. |
+| `core.cad` | `build()`, `box()`, `bracket()`, `cylinder()`, `plate()`, `tube()`, `motor_propeller_assembly()`, `Mesh`, `transform()`, `bounds()`, `assembly_bounds()`, `triangle_count()`, `validate_mesh()`, `validate_assembly()`, `bom()`, `export_stl()`, `export_step()`, `export_3mf()`, `export_svg()`, `export_all()` | Deterministic faceted triangle meshes in millimetres, built with stdlib + declared numpy. Validation reports topology, bounds, volume and coarse AABB collisions; `production_ready=false` always. STEP is faceted AP203-style, not kernel parity. Exports never overwrite unless explicitly allowed. |
+| `actions.project_lab` | `TOOL` (`project_lab`), `project_lab(parameters, player=None, session_memory=None)` | Auto-discovered engineering action: `create`, `model`, `modify`, `validate`, `preview`, `parts`, `status`, `list`, `export`, `report`. Uses `core.gemini` with a local fallback, untrusted request wrapping and fresh confirm gates for writes. Returns a short `core.outcome` string. |
+| `gui.engineering_panel` | `EngineeringPanel(snapshot)`, `load_snapshot()`, `snapshot()`, `EngineeringPreview.set_model()`, `set_compare()`, `set_exploded()`, `set_reduced_motion()`, `reset_view()` | Qt-thread interactive CAD preview: orbit/zoom/pan, version comparison, exploded view, reduced motion. Receives plain data only, never Qt objects from workers. |
+| `core.brand_assets` | `render()`, `asset_paths()`, `generate_all()`, `missing()`; `python -m core.brand_assets`; `setup.py --generate-assets`, `setup.py --check` | Deterministic offline Pillow generator for 21 shipped targets mirrored from `assets/branding/santo.svg`. No Qt or network call. |
 
 Tools and plugins expose either `TOOL` + `run(ctx)` (in `actions/`) or
 `PLUGIN` + `run(parameters, player=None, session_memory=None)` (in `plugins/`).
@@ -65,10 +71,12 @@ configured). Key routes in `dashboard/server.py`:
 | `GET /api/console/*` | allow-listed console views |
 | `POST /api/command` | authenticated command relay |
 | `POST /api/upload`, `GET /uploads/{filename}` | bounded file transfer |
-| `WS /ws`, `/ws/phone`, `/ws/phone-audio` | desktop state, phone audio, control |
+| `GET /icon-180.png`, `/icon-192.png`, `/icon-512.png`, `/icon-maskable-*.png`, `/santo.svg` | shared local brand assets for the PWA shell, iOS touch icon and install manifest |
+| `WS /ws`, `/ws/phone`, `/ws/phone-audio` | desktop state, phone audio, control; phone `status` carries the lowercase `core.states` name |
 
 Commands are AES-GCM encrypted only on a secure origin; plain LAN HTTP is
-explicitly marked `NO ENC` and requires an explicit user choice.
+explicitly marked `NO ENC` and requires an explicit user choice. The PWA shell
+cache is `santo-shell-v12`; API calls, tokens and uploads are never cached.
 
 ## Telegram gateway
 

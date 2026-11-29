@@ -8,6 +8,9 @@ verified, see `docs/ACCEPTANCE.md`.
 1. Python 3.11+ on Windows/macOS/Linux.
 2. `python setup.py` installs OS-filtered dependencies from `requirements.txt`
    and optional browsers. `python setup.py --check` validates without install.
+   All 21 shipped brand targets are local; `python setup.py --generate-assets`
+   rebuilds them deterministically from `assets/branding/santo.svg` with the
+   already-declared Pillow, with no network call or Qt widget.
 3. Put API keys and settings only in `config/api_keys.json` through the app's
    settings UI or `memory/config_manager.py`. The file is git-ignored.
 4. Start with `python main.py`. `ui.py` creates the single `QApplication`; the
@@ -16,6 +19,11 @@ verified, see `docs/ACCEPTANCE.md`.
    then use `ollama_manager` ("list models", "pull model", "switch model"). The
    provider uses `http://127.0.0.1:11434/v1`; management uses
    `http://127.0.0.1:11434`.
+6. Engineering work is local-first. The auto-discovered `project_lab` action
+   writes versioned documents and meshes under `memory/project_lab/`, shows a
+   Qt-thread preview, and writes STL/STEP/3MF/SVG only after a fresh on-screen
+   Yes. Existing export files are refused; validation always reports
+   `production_ready=false` and STEP is faceted AP203-style, not kernel parity.
 
 ## Phone dashboard
 
@@ -24,8 +32,14 @@ verified, see `docs/ACCEPTANCE.md`.
 - Pair with the one-time 8-character key. Enable HTTPS before real use: it is
   required for browser microphone and `crypto.subtle` command encryption.
 - Review paired devices regularly and revoke any that are unknown.
-- PWA caches only the shell. Model replies require the desktop or a configured
-  local server; standalone APK does **not** bundle a model.
+- PWA caches only the shell (`santo-shell-v12`). The dashboard serves the shared
+  `/icon-180.png`, `/icon-192.png`, `/icon-512.png`, maskable icons and
+  `/santo.svg`; API calls, tokens, commands, uploads and downloads are never
+  cached. Model replies require the desktop or a configured local server;
+  standalone APK does **not** bundle a model.
+- Phone state messages use the lowercase `core.states` names. The engineering
+  preview stays on the desktop; the phone receives states and a short summary,
+  never a mesh.
 
 ## Telegram gateway (optional, text-only)
 
@@ -64,9 +78,11 @@ personal WhatsApp/Telegram/Messenger automation.
 .\.venv\Scripts\python.exe tests\run_all.py
 ```
 
-Require `ALL_OK`, including `py_compile`. Browser suites can be skipped with
-`SANTO_SKIP_BROWSER=1` only when explicitly stated; they are not a substitute
-for physical-device QA.
+Require `ALL_OK` and exit `0`, including `py_compile`. The runner covers the
+Project Lab/CAD flow, holographic states and engineering panel, and the shared
+brand assets in addition to the earlier suites. Browser suites can be skipped
+with `SANTO_SKIP_BROWSER=1` only when explicitly stated; they are not a
+substitute for physical-device QA.
 
 ## Release policy
 

@@ -346,6 +346,116 @@ are Python functions unless an HTTP path is named. Error outputs use
   controls) and `tests/test_gateway_phase2.py` (`/stop` coverage for paused
   drafts and pending approvals).
 
+## 13. Project Lab and CAD core
+
+- **Files:** `actions/project_lab.py`, `core/project_lab.py`, `core/cad/__init__.py`,
+  `core/cad/mesh.py`, `core/cad/primitives.py`, `core/cad/validation.py`,
+  `core/cad/exporters.py`, `memory/project_lab/`.
+- **Responsibilities:** turn an engineering request into a project document, a
+  brief, a phased plan, deterministic parametric parts, a BOM, validation
+  results, version history and local exports. It is a tool action, not a second
+  assistant, memory store or orchestrator.
+- **APIs:** `project_lab(parameters, player=None, session_memory=None)` via the
+  auto-discovered `TOOL`; `project_lab.create()`, `get()`, `require()`,
+  `all_projects()`, `summary()`, `update()`, `append()`, `set_note()`,
+  `save_model()`, `load_model()`, `export_path()`, `write_report()`, `set_root()`;
+  `cad.build()`, `validate_mesh()`, `validate_assembly()`, `bom()`, `export_all()`
+  and the four individual exporters.
+- **I/O:** natural-language request plus explicit millimetre `spec`/`changes` in;
+  short `core.outcome` result out. Documents live under
+  `memory/project_lab/projects/`; meshes under `models/`; reports under
+  `reports/`; exports under `exports/<project_id>/`. Writes use the task store's
+  atomic JSON helpers and bounded 24-entry version snapshots.
+- **Auth:** reports and exports call `core.confirm.request()` with a fresh key,
+  check for an existing pending prompt and refuse to overwrite existing files.
+  A model-written `confirmed` argument is never consulted. Requests are wrapped
+  with `core.outcome.untrusted()` before entering a model prompt.
+- **State:** `ENGINEERING` is emitted for create/model/modify/preview; export
+  returns to `IDLE` only after the human gate completes. Unknown or missing
+  dimensions become explicit assumptions/open questions, never invented ratings.
+- **Errors:** a failed `core.gemini.as_json` call falls back to a deterministic
+  brief, plan and small built-in spec; model or build exceptions become
+  `outcome.failed(...)` lines. Export targets that already exist fail rather
+  than overwrite.
+- **Limits:** validation checks topology, bounds, signed volume and coarse AABB
+  collisions only. `production_ready` is always `False`; STEP is a faceted
+  AP203-style writer, not Build123D/OpenCascade parity or a slicer sign-off.
+- **Tests:** `tests/test_project_lab.py` (7 offline tests: persistence, mesh
+  volume, invalid meshes, BOM, all four exports, create fallback and
+  modify/validate/export flow).
+
+## 14. Holographic state vocabulary
+
+- **Files:** `core/states.py`, `gui/window.py`, `ui.py`, `core/hologram.py`,
+  `gui/reactor.py`, `gui/widgets.py`, `gui/hud.py`, `mobile/avatar.js`,
+  `dashboard/protocol.py`.
+- **Responsibilities:** one Qt-free vocabulary for what the hologram is doing,
+  with visual/telemetry profiles and phone state names. It does not dispatch
+  work; existing Qt signals and the phone socket remain the transports.
+- **APIs:** `normalize_state()`, `profile()`, `is_active()`, `phone_state()`,
+  `hold_ms()`, `HolographicStateMachine.transition()` / `snapshot()`;
+  `JarvisUI.set_state()`.
+- **I/O:** canonical states are `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`,
+  `RESEARCHING`, `ENGINEERING`, `EXECUTING`, `ERROR`; `SLEEPING`, `OFFLINE` and
+  `MUTED` remain for quiet modes and WAKE. Legacy names such as `PROCESSING`
+  normalize instead of disappearing.
+- **State:** tool states hold for 2.2–4 s; a runner's immediate
+  `LISTENING`/`THINKING`/`IDLE` reset is ignored during that hold. Speech,
+  sleep and a newer tool state still take precedence. WAKE is shown only for
+  `sleeping`/`offline`.
+- **Errors:** an unknown state behaves as `IDLE` rather than raising; the
+  state machine is lock-protected because worker tools call it off the Qt thread.
+- **Tests:** `tests/test_engineering_ui.py` (state normalization, holds,
+  reactor/state-chip/HUD rendering and the desktop-to-phone bridge) plus
+  browser assertions for every new state and WAKE visibility.
+
+## 15. Engineering preview panel
+
+- **Files:** `gui/engineering_panel.py`, `gui/window.py`, `ui.py`.
+- **Responsibilities:** render a Project Lab mesh snapshot on the Qt thread with
+  orbit, zoom, pan, reset, exploded view and recorded-version comparison.
+- **APIs:** `EngineeringPanel(snapshot)`, `load_snapshot()`, `snapshot()`,
+  `set_reduced_motion()`; `EngineeringPreview.set_model()`, `set_compare()`,
+  `set_exploded()`, `set_reduced_motion()`, `reset_view()`, `snapshot()` and the
+  mouse/wheel handlers; `JarvisUI.show_engineering(snapshot)` and
+  `MainWindow._show_engineering()`.
+- **I/O:** plain dict/list/number mesh data from a worker tool; no Qt object ever
+  crosses the thread boundary. The panel is opened or refreshed through
+  `_engineering_sig`. The phone receives only a title/version/parts/triangles
+  summary via `_to_phone("content", ...)`.
+- **Auth:** none beyond the tool that opened it; the panel never starts a
+  process or confirms an export.
+- **Errors/recovery:** a missing or stale `engineering` panel is replaced by a
+  fresh body; reduced motion freezes decorative animation; malformed snapshots
+  are coerced to primitive values before the signal is emitted.
+- **Tests:** `tests/test_engineering_ui.py` (offscreen orbit/pan/zoom/reset,
+  version compare, exploded toggle, reduced motion, signal-to-panel path and
+  phone summary).
+
+## 16. Brand asset generator
+
+- **Files:** `assets/branding/santo.svg`, `core/brand_assets.py`, `setup.py`,
+  `config/santo.*`, `mobile/*icon*`, `mobile/santo.svg`,
+  `android/app/src/main/res/mipmap-*`, `dashboard/server.py`.
+- **Responsibilities:** keep one S.A.N.T.O identity for desktop, PWA and APK.
+  The SVG is the design master; the Python module mirrors its geometry because
+  Pillow does not render SVG.
+- **APIs:** `render(size, maskable=False)`, `asset_paths(root)`,
+  `generate_all(root)`, `missing(root)`; `python -m core.brand_assets`,
+  `setup.py --generate-assets`, `setup.py --check`.
+- **I/O:** 21 deterministic offline targets: 1024/512 PNG masters, PWA
+  192/512/180 icons, maskable icons, the SVG copy, desktop ICO/ICNS/PNG and
+  Android mipmap densities including round launcher art.
+- **Auth/errors:** no network call, Qt widget or new dependency. Missing or
+  truncated targets are reported by `setup.py --check`; generation never
+  contacts a CDN and is idempotent.
+- **Wiring:** manifest icons, iOS touch icon, service worker shell
+  `santo-shell-v12`, dashboard `/santo.svg` and `/icon-180.png` routes, desktop
+  shortcut and Gradle copy task all use this one set.
+- **Tests:** `tests/test_brand_assets.py` (5 offline tests: master SVG, complete
+  deterministic generation, byte equality with shipped icons, manifest/route/
+  shell agreement and desktop/Android/setup wiring).
+
 ## Duplicate / dormant surfaces — purpose and consequence
 
 | Item | Purpose today | Consequence of removal |
