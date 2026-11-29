@@ -1,12 +1,31 @@
 # Release decisions
 
 `v1.0.0` was the source-only release. The Android APK is built from a tag only
-after the six-job CI matrix passes. From `v1.1.5` the APK offers two modes:
+after the full CI matrix passes. From `v1.1.5` the APK offers two modes:
 a standalone phone-local assistant and the original desktop remote. There is no
 Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+- `v1.1.12` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12>. It was
+  tagged at `d1bf6f9`, whose full CI matrix passed in run
+  `46215349500`; Release run `46215587765` succeeded. It keeps the official
+  signing identity and the `santo-remote-vX.Y.Z.apk` filename. The signed APK
+  hash is `eb2d2965f7dee842aa59d2586ee1a2b031a455f309737f299568a4d76bc6c752`.
+  Its signer certificate SHA-256 was independently read from the APK Signature
+  Block as `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`,
+  and `aapt dump badging` reported `versionCode='10112'`,
+  `versionName='1.1.12'`. All four downloaded assets matched
+  `SHA256SUMS.txt`: APK `eb2d2965…c752`, source zip `41a4f2a0…3824`, source
+  tar.gz `4a3f9658…8582`; the checksum file itself hashes to
+  `51737dd2…1a9`. This release ports the remaining portable reference
+  capabilities: 19 auto-discovered desktop plugins, real task pause/resume/
+  clear-transcript controls, and a Qt-free triage renderer that fixes the
+  headless Ubuntu CI failure. Fake reference telemetry remains excluded. No
+  native Android tools changed; the Gemini key auto-save/Keystore fallback and
+  the `v1.1.11` YouTube, shared-storage and icon work are carried forward
+  unchanged. Physical-device QA remains pending.
 - `v1.1.11` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.11>. It was
   tagged at `d76792c`, whose full CI matrix passed, and Release run
@@ -195,9 +214,11 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 - `v1.1.5`: same asset layout and filename pattern, with the standalone mode
   added to the APK. Direct APK:
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.5/santo-remote-v1.1.5.apk>.
-- `v1.1.6`–`v1.1.11`: same four assets and filename pattern. Direct APK for the
-  current `v1.1.11`:
-  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.11/santo-remote-v1.1.11.apk>.
+- `v1.1.6`–`v1.1.11`: same four assets and filename pattern.
+- `v1.1.12`: same four assets and filename pattern, rebuilt at the new version
+  with the portable reference-capability ports on the desktop side. Direct APK
+  for the current `v1.1.12`:
+  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.12/santo-remote-v1.1.12.apk>.
   Keep using the latest GitHub Release link rather than a hardcoded version if
   you want the current build.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate

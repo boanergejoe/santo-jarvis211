@@ -11,14 +11,18 @@ like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
 `v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
-`v1.1.11`, is **published and downloadable** from
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.11):
+`v1.1.12`, is **published and downloadable** from
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12):
 it includes a signed Android APK with standalone and desktop-remote modes,
-source archives and `SHA256SUMS.txt`, saves a pasted Gemini key on the phone
-immediately, works on phones whose Keystore has no RSA, searches then plays named
-YouTube songs and videos, offers opt-in Android shared-storage access, and ships
-a refined cyan icon. Windows, macOS and Linux installers are not built;
-`python setup.py` is the supported desktop install path.
+source archives and `SHA256SUMS.txt`. The desktop source adds the remaining
+portable reference capabilities — 19 auto-discovered plugins, real task
+pause/resume/clear-transcript controls and an honest coverage matrix — without
+inventing telemetry or changing native Android tools. The phone behavior from
+`v1.1.11` is carried forward unchanged: a pasted Gemini key saves immediately,
+phones without RSA in Keystore use the fallback tiers, named YouTube songs and
+videos are searched then played, opt-in Android shared-storage access is
+available, and the refined cyan icon ships. Windows, macOS and Linux installers
+are not built; `python setup.py` is the supported desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
@@ -180,7 +184,9 @@ Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access,
 background tasks, YouTube playback, opt-in shared-storage tools and the refined
-cyan icon described below are all in the published `v1.1.11` APK.
+cyan icon described below are all in the published `v1.1.12` APK. These phone
+features were introduced in `v1.1.11` and carried forward unchanged; the
+`v1.1.12` capability ports are desktop/source-side only.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
