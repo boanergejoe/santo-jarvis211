@@ -91,6 +91,23 @@ def post(path, body=None):
         return json.loads(r.read().decode())
 
 
+def drop_phone():
+    """Drop the phone socket, tolerating a transport-level RST race.
+
+    On Windows the WebSocket close scheduled by ``/test/drop`` can abort the
+    HTTP control response after the server has handled it. The operation is
+    idempotent, so a short retry keeps CI from failing on that race; it never
+    masks a PWA assertion because only connection errors are retried.
+    """
+    for attempt in range(3):
+        try:
+            return post("/test/drop")
+        except (ConnectionAbortedError, ConnectionResetError):
+            if attempt == 2:
+                raise
+            time.sleep(0.2)
+
+
 def check(cond, label):
     if not cond:
         raise AssertionError(label)
@@ -349,7 +366,7 @@ with sync_playwright() as p:
     check(page.input_value("#inp") == "", "successful retry clears input")
 
     # ── reconnect after a dropped socket ───────────────────────────────────
-    post("/test/drop")
+    drop_phone()
     page.wait_for_function(
         "['Reconnecting','Computer unreachable'].includes(document.getElementById('st').textContent)",
         timeout=5000)
@@ -485,7 +502,7 @@ with sync_playwright() as p:
         timeout=10000)
     check(True, "microphone starts in a real browser")
 
-    post("/test/drop")
+    drop_phone()
     page.wait_for_function(connected(), timeout=10000)
     check(stable_eval("document.getElementById('mic-btn').classList.contains('recording')"),
           "mic survives a socket drop")
@@ -567,7 +584,7 @@ with sync_playwright() as p:
     p3.wait_for_function(connected(), timeout=10000)
     p3.route("**/api/ws-ticket",
              lambda route: route.fulfill(status=500, body="{}"))
-    post("/test/drop")
+    drop_phone()
     p3.wait_for_function(
         "Array.from(document.querySelectorAll('.msg-sys')).some("
         "e => e.textContent.includes('Secure session ticket unavailable'))",
