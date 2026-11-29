@@ -80,11 +80,14 @@ class ReferenceHologramSourceTests(unittest.TestCase):
         self.assertIn("translucent Stark suit", src)
 
     def test_old_hud_config_values_keep_their_meaning(self):
-        from core.hologram import HoloAvatar
-        self.assertEqual(HoloAvatar.style_for("face"), "suit")
-        self.assertEqual(HoloAvatar.style_for("core"), "arc")
-        self.assertEqual(HoloAvatar.style_for("dual"), "hub")
-        self.assertEqual(HoloAvatar.style_for("unknown"), "suit")
+        # Deliberately import the Qt-free alias module: on headless Linux Qt may
+        # be installed but unable to load libEGL, and a settings lookup must
+        # still work there.
+        from core.hologram_style import style_for
+        self.assertEqual(style_for("face"), "suit")
+        self.assertEqual(style_for("core"), "arc")
+        self.assertEqual(style_for("dual"), "hub")
+        self.assertEqual(style_for("unknown"), "suit")
 
 
 class HologramRenderTests(unittest.TestCase):

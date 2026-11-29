@@ -30,6 +30,8 @@ from PyQt6.QtGui import (
     QPen, QPolygonF, QRadialGradient,
 )
 
+from core.hologram_style import style_for
+
 
 # Reference palette. cyan = idle/listening, purple = computing, gold = speaking.
 CYAN = QColor(0x00, 0xE5, 0xFF)
@@ -513,5 +515,4 @@ class HoloAvatar:
     @staticmethod
     def style_for(config_style: str) -> str:
         """Old saved HUD styles keep their meaning under the new names."""
-        return {"face": "suit", "core": "arc", "dual": "hub"}.get(
-            str(config_style or "").strip().lower(), "suit")
+        return style_for(config_style)

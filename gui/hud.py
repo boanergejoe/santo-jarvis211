@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
 )
 
+from core.hologram_style import style_for
 from gui.theme import (
     C,
     HoloAvatar,
@@ -308,8 +309,7 @@ class HudCanvas(QWidget):
         # instrument there, not two animations competing on separate clocks.
         if self._avatar is not None:
             # Old config values keep working: face=suit, core=arc, dual=hub.
-            style = {"face": "suit", "core": "arc", "dual": "hub"}.get(
-                self.hud_style, "suit")
+            style = style_for(self.hud_style)
             self._avatar.step(dt, amp, speaking=self.speaking,
                               muted=self.muted, state=self.state, style=style,
                               v_open=v_open, v_wide=v_wide or 0.0,
