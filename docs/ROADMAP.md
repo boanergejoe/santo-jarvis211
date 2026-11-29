@@ -223,13 +223,16 @@ thread-safe signals.
 - Fill user-owned placeholders (bot username, country, spending cap).
   **Open:** these are user-supplied values and must never be invented.
 
-## Phase 11 — Production testing, device QA and deployment
+## Phase 11 — Production testing, device QA and deployment (report done)
 
 **Depends on:** Phases 1–10.
 
-- Full suite green before every local commit.
-- Physical Android remote and standalone sign-off; iPhone/iPad Safari sign-off.
-- Deployment docs and environment templates in `docs/DEPLOYMENT.md`.
-- Final acceptance report: completed, incomplete, limitations, security,
-  installation and deployment. Local commit only; push/tag/release need
-  explicit approval.
+- Full suite green before every local commit (`ALL_OK`, exit `0`).
+- Deployment docs and environment templates are in `docs/DEPLOYMENT.md`.
+- The final acceptance report is `docs/ACCEPTANCE.md`: completed features,
+  incomplete features, known limitations, security considerations, installation
+  and deployment.
+- Physical Android remote/standalone sign-off and iPhone/iPad Safari sign-off
+  remain **pending** and are recorded as such in the report.
+- Local commit only; push/tag/release need explicit approval. No new tag was
+  created and `v1.1.13`–`v1.1.16` were not touched.

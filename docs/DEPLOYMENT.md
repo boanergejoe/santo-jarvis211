@@ -1,5 +1,8 @@
 # Deployment strategy
 
+For the end-to-end status of what is implemented, what is pending and what was
+verified, see `docs/ACCEPTANCE.md`.
+
 ## Local desktop (primary)
 
 1. Python 3.11+ on Windows/macOS/Linux.
