@@ -112,12 +112,27 @@ thread-safe signals.
   never claims to undo an in-flight click or retract a shown confirmation.
 - Tests: 18 event/automation tests and 19 screen-agent tests, all offline.
 
-## Phase 6 — MCP discovery and dashboard
+## Phase 6 — MCP discovery and dashboard (done in this branch)
 
 **Depends on:** Phase 0 confirm gate and existing `core.mcp`.
 
-- Surface discovered servers/tools in the UI, add per-tool enablement and keep
-  every call confirm-gated. No server definitions are invented by the app.
+- `core.mcp` now exposes `tool_catalog()` and `catalog()` with structured tool
+  names/descriptions, cached `tools/list` per process, and a bounded
+  `mcp:<server>:<tool>` identity for central policy. `status()` still redacts
+  environment values; no server command, args or env is accepted from a call.
+- Per-tool enablement lives under `plugin_config["mcp_tools"]["tool_policy"]`.
+  Unknown tools default to enabled; a disabled tool is refused before a server
+  process starts. Voice/plugin policy writes use `core.confirm`; a direct
+  checkbox click in the HUD panel is its own human consent.
+- `plugins/mcp_tools.py` gained `discover`, `enable` and `disable`. Every
+  `call` still uses a fresh unforgeable Yes, ignores model `confirmed`, and now
+  enforces central `deny` for the specific MCP tool before showing the banner.
+  A central `confirm` decision adds no second banner.
+- `gui/mcp_panel.py` is a Qt-thread-only structured view. Discovery can start
+  local servers, so it runs on a worker thread; `JarvisUI.show_mcp_tools()`
+  only emits a signal and the `MainWindow` slot builds the widget.
+- Tests: 16 offline MCP tests plus three offscreen Qt tests for the panel and
+  signal wiring. No real MCP server, network or widget is created by them.
 
 ## Phase 7 — Security dashboard and credentials
 

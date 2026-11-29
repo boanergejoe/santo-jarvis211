@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -121,6 +122,36 @@ class DesktopConsoleTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(self.panel._work_list.count(), 1)
         self.panel.hide()
+
+    def test_mcp_catalog_signal_opens_a_qt_panel_and_wires_the_switch(self):
+        from PyQt6.QtWidgets import QCheckBox
+        from unittest.mock import patch
+        from core import mcp
+
+        payload = {"servers": [{
+            "name": "srv", "command": "server.exe", "connected": False,
+            "tools": [{"name": "echo", "description": "Echo",
+                       "enabled": True, "reason": ""}],
+            "error": ""}], "error": ""}
+        self.ui.show_mcp_tools(payload)   # worker-safe; builds on the Qt thread
+        self.app.processEvents()
+        panel = self.win.panels.get("mcp")
+        self.assertIsNotNone(panel)
+        switches = {w.text(): w for w in panel.findChildren(QCheckBox)}
+        self.assertEqual(set(switches), {"echo"})
+        self.assertTrue(switches["echo"].isChecked())
+
+        with patch.object(mcp, "set_tool_enabled",
+                          return_value="MCP tool echo on srv is now disabled.") as setter:
+            switches["echo"].setChecked(False)  # direct human consent
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline and not setter.called:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.app.processEvents()
+        setter.assert_called_once_with("srv", "echo", False)
+        panel.close()
+        self.app.processEvents()
 
     def test_console_button_is_in_the_window_header(self):
         labels = [b.text() for b in self.win.findChildren(__import__(

@@ -88,6 +88,7 @@ from gui.providers_panel import (
 )
 from gui.system_overlay import ArcBubbleOverlay
 from gui.panels import PanelManager
+from gui.mcp_panel import MCPPanel
 from gui.workspace_panels import AppLauncherPanel, FileExplorerPanel
 
 from PyQt6.QtWidgets import QGridLayout
@@ -129,6 +130,7 @@ class MainWindow(QMainWindow):
     _console_result_sig = pyqtSignal(str, object)           # (action, result) → console
     _gesture_scene_sig = pyqtSignal(object)                 # worker → gesture stage
     _panel_sig      = pyqtSignal(str, str)                    # (key, title) — open a floating panel
+    _mcp_sig        = pyqtSignal(object)                      # MCP catalog from a worker thread
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -457,6 +459,7 @@ class MainWindow(QMainWindow):
         self._gesture_scene_sig.connect(self._console._apply_gesture_scene)
         self.hud.nodeClicked.connect(self._on_neural_node)
         self._panel_sig.connect(self._panel_requested)
+        self._mcp_sig.connect(self._show_mcp_catalog)
         self._console.action_requested.connect(self._console_action_sig.emit)
         self._console.mode_changed.connect(self._on_console_mode)
         self._cam_stop = threading.Event()
@@ -2813,6 +2816,30 @@ class MainWindow(QMainWindow):
             self._log.append_log(f"SYS: unknown panel '{key[:40]}'.")
             return
         self.panels.open(key, str(title or key), factory)
+
+    def _show_mcp_catalog(self, payload: object) -> None:
+        """Qt-thread slot: build the MCP panel from a worker's payload."""
+        data = dict(payload or {})
+
+        def factory():
+            panel = MCPPanel(data)
+            panel.toolToggled.connect(self._on_mcp_tool_toggle)
+            return panel
+
+        self.panels.close("mcp")       # a stale catalogue must not hide fresh state
+        self.panels.open("mcp", "MCP tools", factory)
+        self._log.append_log("SYS: MCP tool catalogue opened.")
+
+    def _on_mcp_tool_toggle(self, server: str, tool: str, enabled: bool) -> None:
+        """A human click in the panel is the gate for a policy write."""
+        from core import mcp
+
+        def apply():
+            text = mcp.set_tool_enabled(server, tool, bool(enabled))
+            self._log_sig.emit("SYS: " + text[:200])
+
+        threading.Thread(target=apply, daemon=True,
+                         name="mcp-tool-policy").start()
 
     def _launcher_factory(self):
         panel = AppLauncherPanel()

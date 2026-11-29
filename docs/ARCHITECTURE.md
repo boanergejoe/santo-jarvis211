@@ -88,10 +88,10 @@ The user's original shape maps as follows:
 | 6 | Holographic Visualization Engine | working / partial | Audio-reactive Arc/head/hub projections, drawers and gesture cards work. `gui/neural.py` adds a clickable animated module network as a fourth HUD style; `gui/panels.py` adds general move/resize/organise/minimise panels with launcher and read-only explorer content. Mobile Canvas2D twin and live model-load telemetry are still gaps. |
 | 7 | AI Second Brain | working | Local folder index with PDF/DOCX/XLSX/CSV/image extraction, Ollama-or-hash vectors, hybrid/keyword/semantic search, cited answers, document list/update/remove and a graph snapshot. Hash vectors are lexical, not semantic; `status()` names the backend. |
 | 8 | Computer Automation Agent | working | Element-only accessibility tree via `screenview`/`screenact`; no model-invented pixel coordinates. Personal messaging by blind typing is now refused. |
-| 9 | MCP Integration Gateway | working | Config-owned stdio servers, strict tool names, drained stderr; every call freshly confirm-gated. |
+| 9 | MCP Integration Gateway | working | Config-owned stdio servers, strict tool names, drained stderr; structured discovery with per-tool switches, a bounded policy identity and a fresh confirm gate for every call. |
 | 10 | Memory Management Engine | working | JSON long-term memory, session summaries, bounded prompt injection, plus inspect/correct/delete/export workflows; every mutation is on-screen confirm-gated. |
 | 11 | Security & Permissions Engine | working | `access_policy` allow/confirm/deny with specificity rules, trusted source context, fresh keys; `confirm` ignores model `confirmed`. |
-| 12 | Workflow Automation Engine | working | Event bus, `Path.stat()` polling, event routines, background task engine with budgets/checkpoints. |
+| 12 | Workflow Automation Engine | working | Event bus with bounded redacted history, dead letters and retry, `Path.stat()` polling for changed/removed files, event routines, background task engine with budgets/checkpoints. |
 
 Duplicate/dead surfaces found in the audit, kept until an explicit decision:
 `core/llm_client.py` (native Ollama, no callers), `core/stt.py`, `core/tts.py`,
@@ -132,9 +132,17 @@ consequences are recorded in `docs/MODULES.md`.
 
 1. Model calls `mcp_tools`.
 2. Main's plugin orchestration path consults `access_policy.guard`.
-3. The plugin takes a server/tool name from config only, validates it, starts
-   the stdio server with stderr drained, and calls `confirm.request` with a new
-   key. A model-supplied `confirmed` field is ignored.
+3. For `discover`, the plugin starts configured servers on a worker thread and
+   calls `mcp.catalog()`. `JarvisUI.show_mcp_tools()` emits the payload; a
+   `MainWindow` slot builds `gui.mcp_panel.MCPPanel` on the Qt thread. A
+   checkbox click there is direct human consent for a policy write; the panel
+   never starts a server or writes config itself.
+4. For `enable`/`disable` from voice/plugin, `core.confirm.request` issues a
+   fresh key. For `call`, the plugin validates a config-owned server/tool name,
+   checks central policy for `mcp:<server>:<tool>` using the trusted source
+   context, refuses a disabled tool before starting any process, then calls
+   `confirm.request` with a new key. A model-supplied `confirmed` field is
+   ignored, and stderr is always drained — never `DEVNULL`.
 
 ## 5. Design requirements — honest status
 

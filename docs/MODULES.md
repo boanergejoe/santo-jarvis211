@@ -215,13 +215,33 @@ are Python functions unless an HTTP path is named. Error outputs use
 
 ## 9. MCP Integration Gateway
 
-- **Files:** `core/mcp.py`, `plugins/mcp_tools.py`.
-- **Responsibilities:** config-owned stdio MCP servers, discovery and calls.
-- **I/O:** server name, tool name, JSON args → JSON result.
-- **Auth:** server definitions come from config, never from the model; every
-  call is freshly confirm-gated; stderr is piped and drained, never `DEVNULL`.
-- **Errors:** invalid names and dead servers fail closed with a short cause.
-- **Tests:** `tests/test_mcp_tools.py`.
+- **Files:** `core/mcp.py`, `plugins/mcp_tools.py`, `gui/mcp_panel.py`,
+  `gui/window.py`, `ui.py`.
+- **Responsibilities:** config-owned stdio MCP servers, structured discovery,
+  per-tool enablement and calls. No server is invented by the app.
+- **APIs:** `mcp.catalog()`, `mcp.tool_catalog()`, `mcp.policy_tool()`,
+  `mcp.tool_enabled()`, `mcp.set_tool_enabled()`; plugin actions
+  `status | servers | tools | discover | enable | disable | call`.
+- **I/O:** server/tool name + JSON args → result; `catalog()` returns
+  `{"servers": [{"name", "command", "connected", "tools": [{"name",
+  "description", "enabled", "reason"}], "error"}], "error"}`.
+- **Auth:** server definitions come from config, never from the model.
+  Discovery runs on a worker thread; `JarvisUI.show_mcp_tools()` only emits a
+  signal and `MCPPanel` is built on the Qt thread. A checkbox click is direct
+  human consent for a policy write; voice/plugin `enable`/`disable` goes
+  through `core.confirm`. Every call still gets a fresh on-screen Yes. Central
+  `deny` is checked for the specific `mcp:<server>:<tool>` identity before the
+  confirmation is shown; the source is the orchestrator's `ContextVar`, never
+  a model-written argument. A `confirm` decision adds no second banner.
+- **State:** `plugin_config["mcp_tools"]["tool_policy"]` maps `server.tool` to
+  `{"enabled": bool}`. Unknown tools are enabled; a disabled tool is refused
+  before its server process is started. `tools/list` is cached per process.
+- **Errors:** invalid names and dead servers fail closed with a short cause;
+  environment values are redacted from status, logs and error strings.
+- **Tests:** `tests/test_mcp_tools.py` (16 offline tests covering discovery,
+  policy identity, disable-before-start and the confirm gate) plus three
+  offscreen Qt tests for the panel and signal wiring in
+  `tests/test_hologram_ui.py`.
 
 ## 10. Memory Management Engine
 

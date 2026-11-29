@@ -21,6 +21,7 @@ FAILURE MODE
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -33,6 +34,7 @@ from typing import Any, Callable, Optional
 from memory import config_manager
 
 PLUGIN_NAMESPACE = "mcp_tools"
+TOOL_POLICY_KEY = "tool_policy"   # {"server.tool": {"enabled": bool} | bool}
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 PROTOCOL_VERSION = "2024-11-05"
@@ -47,6 +49,80 @@ _secrets: frozenset = frozenset()
 
 def _valid_name(value: Any) -> bool:
     return isinstance(value, str) and bool(NAME_RE.fullmatch(value))
+
+
+def policy_tool(server: Any, tool: Any) -> str:
+    """Stable access-policy identity for one MCP tool.
+
+    `access_policy` keeps tool names to 64 characters, so long server/tool
+    pairs get a short deterministic suffix rather than a collision.
+    """
+    if not _valid_name(server) or not _valid_name(tool):
+        return "mcp_tools"
+    identity = f"mcp:{server}:{tool}"
+    if len(identity) <= 64:
+        return identity
+    suffix = hashlib.sha1(identity.encode("utf-8")).hexdigest()[:11]
+    return identity[:52] + ":" + suffix
+
+
+def _read_tool_policy() -> dict:
+    """Per-tool enablement from config. No server/tool is invented here."""
+    try:
+        cfg = config_manager.get_plugin_config(PLUGIN_NAMESPACE)
+    except Exception:
+        return {}
+    value = cfg.get(TOOL_POLICY_KEY) if isinstance(cfg, dict) else None
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def tool_enabled(policy: dict, server: str, tool: str) -> tuple[bool, str]:
+    """One tool's state. Unknown tools are enabled; an invalid rule is ignored."""
+    if not _valid_name(server) or not _valid_name(tool):
+        return False, "invalid server or tool name"
+    entry = (policy or {}).get(f"{server}.{tool}", None)
+    if isinstance(entry, dict):
+        if "enabled" in entry:
+            value = bool(entry["enabled"])
+            return value, "" if value else "disabled in MCP settings"
+        return True, ""
+    if isinstance(entry, bool):
+        return entry, "" if entry else "disabled in MCP settings"
+    return True, ""
+
+
+def set_tool_enabled(server: Any, tool: Any, enabled: bool) -> str:
+    """Persist one tool's enablement. Never raises; never touches other keys."""
+    if not _valid_name(server) or not _valid_name(tool):
+        return "MCP: invalid server or tool name (letters, digits, - or _ only)."
+    try:
+        policy = _read_tool_policy()
+        key = f"{server}.{tool}"
+        entry = dict(policy.get(key)) if isinstance(policy.get(key), dict) else {}
+        entry["enabled"] = bool(enabled)
+        policy[key] = entry
+        config_manager.save_plugin_config(PLUGIN_NAMESPACE, {TOOL_POLICY_KEY: policy})
+    except Exception as exc:
+        return f"MCP: could not save the tool setting: {_scrub(exc)}"
+    return (f"MCP tool {tool} on {server} is now "
+            f"{'enabled' if enabled else 'disabled'}.")
+
+
+def _clean_tools(server: str, result: dict) -> list[dict]:
+    """Structured, bounded tools/list result. Invalid tool names are skipped."""
+    tools = result.get("tools", []) if isinstance(result, dict) else []
+    if not isinstance(tools, list):
+        return []
+    clean = []
+    for item in tools:
+        if not isinstance(item, dict) or not _valid_name(item.get("name")):
+            _log(server, "skipped a tool with an invalid name")
+            continue
+        clean.append({
+            "name": str(item["name"]),
+            "description": " ".join(str(item.get("description") or "").split())[:240],
+        })
+    return clean
 
 
 def set_log_callback(callback: Optional[Callable[[str], None]]) -> None:
@@ -182,6 +258,7 @@ class _Server:
         self._queue: queue.Queue = queue.Queue()
         self._call_lock = threading.RLock()
         self._next_id = 0
+        self.tools: list[dict] | None = None   # cached tools/list for this process
 
     # -- process ------------------------------------------------------------
     def start(self) -> str:
@@ -212,6 +289,7 @@ class _Server:
 
             self._proc = proc
             self._queue = queue.Queue()
+            self.tools = None          # a fresh process may advertise fresh tools
             self.error = ""
             self._log_started(proc)
             threading.Thread(target=self._read_stdout, args=(proc,),
@@ -390,6 +468,9 @@ class _Bridge:
                     "timeout": spec["timeout"],
                     "env": {key: "<redacted>" for key in spec["env"]},
                     "connected": bool(session and session.connected()),
+                    "tools": (len(session.tools)
+                              if session is not None and session.tools is not None
+                              else 0),
                     "error": _scrub(session.error) if session else "",
                 }
             return {
@@ -431,9 +512,39 @@ class _Bridge:
                      for t in clean]
             return f"Tools on {server}: " + "; ".join(lines)
 
+    def tool_catalog(self, server: Any) -> dict:
+        """Structured discovery: name, description and enabled state per tool."""
+        name = str(server or "")
+        with self._lock:
+            session, error = self._session(server)
+            if error:
+                return {"server": name, "tools": [], "error": _scrub(error)}
+            error = session.start()
+            if error:
+                return {"server": name, "tools": [],
+                        "error": f"could not start {_scrub(error)}"}
+            if session.tools is None:
+                try:
+                    result = session.request("tools/list", {})
+                except _MCPError as exc:
+                    return {"server": name, "tools": [],
+                            "error": f"tools/list failed: {_scrub(exc)}"}
+                session.tools = _clean_tools(session.name, result)
+            policy = _read_tool_policy()
+            items = []
+            for entry in session.tools:
+                allowed, reason = tool_enabled(policy, name, entry["name"])
+                items.append({**entry, "enabled": allowed, "reason": reason})
+            return {"server": name, "tools": items, "error": ""}
+
     def call_tool(self, server: Any, tool: Any, arguments: Any = None) -> str:
         if not _valid_name(tool):
             return "MCP: invalid tool name (use letters, digits, - or _)"
+        allowed, reason = tool_enabled(_read_tool_policy(), str(server or ""),
+                                       str(tool))
+        if not allowed:
+            return (f"MCP tool '{tool}' on '{server}' is {reason}; "
+                    "nothing was called.")
         if arguments is None:
             arguments = {}
         if not isinstance(arguments, dict):
@@ -526,6 +637,32 @@ def list_tools(server: str) -> str:
         return _bridge.list_tools(server)
     except Exception as exc:
         return f"MCP tools/list failed: {_scrub(exc)}"
+
+
+def tool_catalog(server: str) -> dict:
+    """Structured tool list for one configured server. Never raises."""
+    try:
+        return _bridge.tool_catalog(server)
+    except Exception as exc:
+        return {"server": str(server or ""), "tools": [],
+                "error": f"MCP tools/list failed: {_scrub(exc)}"}
+
+
+def catalog() -> dict:
+    """Structured snapshot for the HUD: servers, tools and config problems."""
+    try:
+        data = _bridge.status_data()
+        servers = []
+        for name, info in data["servers"].items():
+            found = _bridge.tool_catalog(name)
+            servers.append({
+                "name": name, "command": info["command"],
+                "connected": info["connected"],
+                "tools": found["tools"], "error": found["error"],
+            })
+        return {"servers": servers, "error": data["error"]}
+    except Exception as exc:
+        return {"servers": [], "error": f"MCP catalog unavailable: {_scrub(exc)}"}
 
 
 def call_tool(server: str, tool: str, arguments: dict | None = None) -> str:

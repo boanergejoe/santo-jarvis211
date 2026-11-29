@@ -22,12 +22,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt6.QtCore import QEvent, QPointF, Qt
     from PyQt6.QtGui import QMouseEvent, QPainter, QPixmap
-    from PyQt6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication, QCheckBox, QLabel
     from gui.hud import HudCanvas
+    from gui.mcp_panel import MCPPanel
     from gui.neural import DEFAULT_EDGES, DEFAULT_NODES, NeuralLayer
     from gui.panels import FloatingPanel, PanelManager
     from gui.workspace_panels import AppLauncherPanel, FileExplorerPanel
     from memory import config_manager
+    from ui import JarvisUI
     QT_OK = True
 except Exception as exc:                       # pragma: no cover - environment
     QT_OK = False
@@ -198,6 +200,64 @@ class PanelTests(unittest.TestCase):
                                  [{"name": "A", "command": "a.exe"}])
             finally:
                 config_manager.CONFIG_DIR, config_manager.CONFIG_FILE = old_dir, old_file
+
+
+@unittest.skipUnless(QT_OK, "PyQt6 is not installed in this interpreter")
+class McpPanelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_catalog_lists_tools_and_emits_a_direct_human_toggle(self):
+        payload = {"servers": [{
+            "name": "srv", "command": "server.exe", "connected": True,
+            "error": "", "tools": [
+                {"name": "echo", "description": "Echo text", "enabled": True,
+                 "reason": ""},
+                {"name": "danger", "description": "Needs approval",
+                 "enabled": False, "reason": "disabled in MCP settings"},
+            ]}], "error": ""}
+        panel = MCPPanel(payload)
+        labels = [w.text() for w in panel.findChildren(QLabel)]
+        self.assertTrue(any("srv — connected" in text for text in labels))
+        self.assertTrue(any("Needs approval" in text for text in labels))
+        switches = {w.text(): w for w in panel.findChildren(QCheckBox)}
+        self.assertEqual(set(switches), {"echo", "danger"})
+        self.assertTrue(switches["echo"].isChecked())
+        self.assertFalse(switches["danger"].isChecked())
+
+        seen = []
+        panel.toolToggled.connect(lambda *args: seen.append(args))
+        switches["danger"].setChecked(True)
+        self.assertEqual(seen[-1], ("srv", "danger", True))
+        panel.close()
+
+    def test_empty_catalog_has_a_readable_placeholder(self):
+        panel = MCPPanel({"servers": [], "error": ""})
+        labels = [w.text() for w in panel.findChildren(QLabel)]
+        self.assertTrue(any("No MCP servers are configured" in text
+                            for text in labels))
+        self.assertEqual(panel.findChildren(QCheckBox), [])
+        panel.close()
+
+    def test_ui_method_only_emits_the_payload(self):
+        class FakeSignal:
+            def __init__(self):
+                self.sent = []
+
+            def emit(self, value):
+                self.sent.append(value)
+
+        class FakeWindow:
+            def __init__(self):
+                self._mcp_sig = FakeSignal()
+
+        payload = {"servers": [{"name": "srv"}], "error": ""}
+        proxy = JarvisUI.__new__(JarvisUI)   # no window, no widget, no I/O
+        proxy._win = FakeWindow()
+        proxy.show_mcp_tools(payload)
+        self.assertEqual(proxy._win._mcp_sig.sent, [payload])
+        self.assertIsNot(proxy._win._mcp_sig.sent[0], payload)
 
 
 if __name__ == "__main__":

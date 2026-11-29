@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,7 +24,7 @@ try:
 except Exception:
     pass
 
-from core import confirm, mcp             # noqa: E402
+from core import access_policy, confirm, mcp  # noqa: E402
 from memory import config_manager        # noqa: E402
 from plugins import mcp_tools            # noqa: E402
 
@@ -124,7 +125,7 @@ class FakePopen:
 class HarnessMixin:
     @contextmanager
     def harness(self, servers=None, responses=None, stderr_lines=None,
-                blocking=False):
+                blocking=False, tool_policy=None):
         """Patch config + Popen and capture [mcp:<server>] log lines."""
         servers = ({"fake-mcp-server": dict(VALID_SERVER)}
                    if servers is None else servers)
@@ -138,7 +139,10 @@ class HarnessMixin:
 
         def fake_config(namespace):
             assert namespace == "mcp_tools", namespace
-            return {"servers": servers}
+            data = {"servers": servers}
+            if tool_policy is not None:
+                data["tool_policy"] = tool_policy
+            return data
 
         def fake_popen(cmd, **kwargs):
             popen = FakePopen(cmd, kwargs, list(responses), list(stderr_lines),
@@ -345,6 +349,109 @@ class ConfirmGateTests(HarnessMixin, unittest.TestCase):
             result = mcp_tools.run({"action": "status"}, player=BrokenPlayer())
         self.assertIsInstance(result, str)
         self.assertIn("MCP server(s) configured", result)
+
+
+class DiscoveryAndPolicyTests(HarnessMixin, unittest.TestCase):
+    def test_policy_identity_is_stable_and_bounded(self):
+        self.assertEqual(mcp.policy_tool("srv", "echo"), "mcp:srv:echo")
+        long_id = mcp.policy_tool("s" * 64, "t" * 64)
+        self.assertLessEqual(len(long_id), 64)
+        self.assertTrue(long_id.startswith("mcp:sss"))
+        self.assertEqual(long_id, mcp.policy_tool("s" * 64, "t" * 64))
+        self.assertEqual(mcp.policy_tool("bad name", "echo"), "mcp_tools")
+        self.assertEqual(mcp.tool_enabled({}, "srv", "echo"), (True, ""))
+        self.assertEqual(mcp.tool_enabled({"srv.echo": True}, "srv", "echo"),
+                         (True, ""))
+
+    def test_catalog_marks_disabled_tools_and_refuses_the_call(self):
+        responses = [INIT, rpc(2, {"tools": [
+            {"name": "echo", "description": " Echo   text "},
+            {"name": "secret", "description": "x"},
+        ]})]
+        policy = {"fake-mcp-server.echo": {"enabled": False},
+                  "fake-mcp-server.secret": False}
+        with self.harness(responses=responses, tool_policy=policy) as (popens, _logs):
+            data = mcp.tool_catalog("fake-mcp-server")
+            self.assertEqual(data["error"], "")
+            names = {tool["name"]: tool for tool in data["tools"]}
+            self.assertEqual(set(names), {"echo", "secret"})
+            self.assertFalse(names["echo"]["enabled"])
+            self.assertIn("disabled", names["echo"]["reason"])
+            self.assertEqual(names["echo"]["description"], "Echo text")
+            refused = mcp.call_tool("fake-mcp-server", "echo", {})
+            self.assertIn("disabled in MCP settings", refused)
+            frames = [json.loads(line) for line in popens[0].stdin.writes]
+            self.assertFalse(any(f.get("method") == "tools/call" for f in frames))
+            mcp.tool_catalog("fake-mcp-server")   # cached, no second tools/list
+            frames = [json.loads(line) for line in popens[0].stdin.writes]
+            self.assertEqual(sum(1 for f in frames
+                                 if f.get("method") == "tools/list"), 1)
+
+    def test_set_tool_enabled_persists_only_the_policy_key(self):
+        saved = []
+        with patch.object(config_manager, "get_plugin_config",
+                          return_value={"servers": {}, "tool_policy": {}}), \
+             patch.object(config_manager, "save_plugin_config",
+                          side_effect=lambda ns, values: saved.append((ns, values))):
+            text = mcp.set_tool_enabled("srv", "echo", False)
+        self.assertIn("disabled", text)
+        self.assertEqual(saved[0][0], "mcp_tools")
+        self.assertEqual(saved[0][1]["tool_policy"]["srv.echo"]["enabled"], False)
+        self.assertEqual(set(saved[0][1]), {"tool_policy"})
+        self.assertIn("invalid", mcp.set_tool_enabled("bad name", "echo", True))
+
+    def test_plugin_denies_a_specific_tool_and_gates_a_policy_write(self):
+        denied = access_policy.Decision("deny", "blocked by rule", source="phone",
+                                        tool="mcp:fake-mcp-server:echo",
+                                        action="call")
+        with patch.object(access_policy, "decide", return_value=denied), \
+             patch.object(mcp, "call_tool") as call:
+            result = mcp_tools.run({"action": "call",
+                                    "server": "fake-mcp-server", "tool": "echo",
+                                    "arguments": {}})
+            self.assertIn("Not allowed", result)
+            call.assert_not_called()
+
+        shown = []
+        with patch.object(confirm, "request",
+                          side_effect=lambda **kw: (shown.append(kw), "pending")[1]), \
+             patch.object(mcp, "set_tool_enabled") as setter:
+            result = mcp_tools.run({"action": "disable",
+                                    "server": "fake-mcp-server", "tool": "echo"})
+            self.assertIn("pending", result)
+            self.assertEqual(len(shown), 1)
+            shown[0]["run"]()
+        setter.assert_called_once_with("fake-mcp-server", "echo", False)
+
+    def test_discover_sends_a_structured_catalogue_to_the_panel(self):
+        class FakePlayer:
+            def __init__(self):
+                self.data = None
+
+            def show_mcp_tools(self, payload):
+                self.data = payload
+
+            def write_log(self, _text):
+                pass
+
+            def show_content(self, _title, _text):
+                pass
+
+        responses = [INIT, rpc(2, {"tools": [
+            {"name": "echo", "description": "Echo"}]})]
+        player = FakePlayer()
+        with self.harness(responses=responses,
+                          tool_policy={"fake-mcp-server.echo": False}):
+            text = mcp_tools.run({"action": "discover"}, player)
+            self.assertIn("catalogue", text)
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline and player.data is None:
+                time.sleep(0.01)
+        self.assertIsNotNone(player.data)
+        tool = player.data["servers"][0]["tools"][0]
+        self.assertEqual(tool["name"], "echo")
+        self.assertFalse(tool["enabled"])
+        self.assertIn("MCP tools", mcp_tools._render_catalog(player.data))
 
 
 if __name__ == "__main__":

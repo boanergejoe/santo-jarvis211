@@ -18,6 +18,7 @@ tests. This is an engineering assessment, not a certification.
 | Personal messaging | Blind WhatsApp typing removed. With no verified driver, the send reports `status=failed` and nothing is typed. |
 | Automation safety | Event routines use an event bus + `Path.stat()` polling; file contents are never logged. Reattach no longer clears the routines host. |
 | Screen agent | Element-only actions from the accessibility tree; deny-list for WhatsApp/Telegram/Messenger; protected fields refused. |
+| MCP tools | Server commands/args/env come only from config; strict names; stderr drained. A disabled tool is refused before its process starts; central `deny` is checked for `mcp:<server>:<tool>` using the trusted source; every call gets a fresh on-screen Yes. Discovery runs on a worker thread and the panel is built only on the Qt thread. |
 
 ## Findings and disposition
 

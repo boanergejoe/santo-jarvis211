@@ -345,6 +345,14 @@ class JarvisUI:
         """
         self._win._panel_sig.emit(str(key or "")[:40], str(title or "")[:60])
 
+    def show_mcp_tools(self, payload: dict | None = None) -> None:
+        """Thread-safe: open the read-only MCP tool panel on the Qt thread.
+
+        The payload comes from `core.mcp.catalog()` on a worker thread; this
+        method only emits a signal and creates no widget here.
+        """
+        self._win._mcp_sig.emit(dict(payload or {}))
+
     def refresh_console(self, state: dict | None = None) -> None:
         """Thread-safe: push a fresh console snapshot to an open desktop console."""
         self._win._console_sig.emit(dict(state or {}))

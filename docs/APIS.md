@@ -10,7 +10,7 @@
 | `core.access_policy` | `decide()`, `guard()`, `current_source()`, `set_source()`, `source_context()`, `status()` | Trusted source is a `ContextVar`. |
 | `core.event_bus` | `publish()`, `publish_simple()`, `subscribe()`, `unsubscribe()`, `load_config()`, `history()`, `dead_letters()`, `redeliver()`, `clear_dead()`, `status()` | Subscribers run on publisher thread. Bounded, redacted history (200) and dead letters (100); a failed callback is retried by id without dedupe/rate filtering. |
 | `core.automation` | `attach()`, `publish()`, `subscribe()`, `watcher()`, `stop()`, `event_log()`, `status()` | Reattach never clears an existing routines host. File watcher emits `file.changed` and `file.removed`; event → routine results are logged without event data. |
-| `core.mcp` | config-owned server client | Strict names; stderr drained; no `DEVNULL`. |
+| `core.mcp` | `status()`, `list_servers()`, `list_tools()`, `tool_catalog()`, `catalog()`, `call_tool()`, `close()`, `policy_tool()`, `tool_enabled()`, `set_tool_enabled()` | Config-owned stdio servers; strict names; stderr drained; no `DEVNULL`. `catalog()` may start servers — call it only from a worker thread. Per-tool enablement lives in `plugin_config.mcp_tools.tool_policy`; unknown tools default enabled. |
 | `core.google_calendar` | OAuth helper + `_gate()` writes | Writes confirm-gated every time. |
 | `core.voice_studio` | `configure()`, `config()`, `status()`, `probe()`, `available()`, `voices()`, `synthesize()`, `transcribe()`, `clone()` | External adapter at `127.0.0.1:3900`; OpenAI speech/STT and ElevenLabs-compatible TTS/clone; secret is an env-var name; clone is confirm-gated. |
 | `core.ollama` | `config()`, `save_config()`, `ping()`, `models()`, `show()`, `capabilities()`, `embed()`, `pull()`, `delete()`, `running()`, `resources()`, `set_active_model()`, `set_default()`, `status()` | Native Ollama API; stdlib only. `embed()` uses `/api/embed` with a 404-only fallback to `/api/embeddings`. |
@@ -21,7 +21,8 @@
 | `plugins._screen_agent_core` | `run_goal()`, `start_goal()`, `stop_goal()`, `goal_status()`, `new_goal()`, `finish_goal()` | Cooperative stop Event checked before each screen read and action; goal history is bounded to 20 and contains no widget or Event object. |
 | `gui.neural` | `NeuralLayer.set_graph()`, `step()`, `paint()`, `hit_test()`, `info()` | Qt-thread view; module map or Second Brain graph. |
 | `gui.panels` | `PanelManager.open()`, `toggle()`, `close()`, `close_all()`, `minimize_all()`, `restore_all()`, `organize()` | Floating widgets; Qt thread only. |
-| `JarvisUI` | `show_panel(key, title="")` | Thread-safe: `launcher` or `explorer` panel key; widget built in a Qt-thread slot. |
+| `gui.mcp_panel` | `MCPPanel(payload)`, `toolToggled(server, tool, enabled)` | Qt-thread widget: structured read-only server/tool view with per-tool switches; no discovery or config write happens in the widget. |
+| `JarvisUI` | `show_panel(key, title="")`, `show_mcp_tools(payload=None)` | Thread-safe signals: `launcher`/`explorer` key or an MCP catalogue payload; widget built in a Qt-thread slot. |
 
 Tools and plugins expose either `TOOL` + `run(ctx)` (in `actions/`) or
 `PLUGIN` + `run(parameters, player=None, session_memory=None)` (in `plugins/`).

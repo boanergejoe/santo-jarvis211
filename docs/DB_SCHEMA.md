@@ -95,7 +95,9 @@ embeddings or vector DB. Re-indexing is local and atomic.
 - `core.access_policy._current_source`: `ContextVar`, default `voice`.
 - `core.confirm._pending`: at most one unforgeable confirmation at a time.
 - `core.tasks`: checkpoints and worker state under the task folder.
-- `core.mcp`: config-owned server definitions and stdio processes.
+- `core.mcp`: config-owned server definitions, cached `tools/list` and stdio
+  processes; per-tool enablement is config-owned under
+  `plugin_config["mcp_tools"]["tool_policy"]`, not runtime-only state.
 
 No webcam frames, message bodies, pairing keys or file contents are written to
 these stores. `config/policy_audit.jsonl` records only source/tool/action/
