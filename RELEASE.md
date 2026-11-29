@@ -5,7 +5,54 @@ after the full CI matrix passes. From `v1.1.5` the APK offers two modes:
 a standalone phone-local assistant and the original desktop remote. There is no
 Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
-## Current status — 2026-11-29
+## Current status — 2026-11-30
+
+### Published — `v1.1.18` Governed expansion foundations
+
+`v1.1.18` is tagged at `d102f68` and published at
+<https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.18>.
+The full CI matrix passed in run `46325574341` at `d102f68` (all seven jobs
+green); Release run `46325589251` succeeded and published four assets: the
+signed APK, source ZIP, source tarball and `SHA256SUMS.txt`. The APK reports
+version `1.1.18` (`versionCode` `10118`) and was verified against the pinned
+signer SHA-256
+`0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`.
+The `v1.1.13`–`v1.1.17` tags and their assets remain untouched. The new
+`v1.1.18` tag was moved before any release or asset existed, while CI failures
+were corrected; no published release was overwritten.
+
+This release adds three increments of governed capability without a second
+task engine, router, GUI program or pip dependency:
+
+- **Increment 1** — an independent Security Guardian owns the immutable policy
+  baseline, combines it most-restrictively with the existing access policy,
+  holds a global emergency stop and writes a redacted audit. An Executive
+  orchestrator delegates role profiles to the existing task engine; a memory
+  graph records typed entities, relationships and provenance; one health
+  snapshot reports unknown as unknown.
+- **Increment 2** — governed computer control re-checks the Guardian on every
+  act-on-PC call. Personal Cloud prepares records locally with no transport;
+  the research lab and development studio are views over existing runners;
+  predictions quote stored facts at low confidence. Camera gestures use the
+  same authority and a screenshot needs a fresh Yes/No.
+- **Increment 3** — the digital twin is a bounded parameter trace, not a
+  physics simulation. Finance is paper-only with no broker or live orders;
+  each simulated order needs fresh inline approval. Robotics, spatial and
+  extensions fail closed without a user-owned transport, probe or publisher
+  key. Paired devices are redacted, start at autonomy Level 1 and cannot raise
+  their own level. Adaptive feedback only reorders candidates the existing
+  router already marked capable.
+
+The local gate stayed green (`ALL_OK`) after the cross-platform CI fixes in
+this tag: a Python 3.11-incompatible f-string in the CAD SVG exporter,
+macOS `/var` versus `/private/var` and Windows 8.3 path comparisons, exact PNG
+byte comparison in the brand-asset test, an lxml release without a Windows
+Python 3.14 wheel (pinned through the new `constraints.txt` without changing
+`requirements.txt`), a millisecond-collision in policy confirmation keys, and
+transient Maven Central HTTP 429 responses in the Android build. The signed
+APK changes no Android source: it behaves exactly like `v1.1.17` and is
+published so the tagged source has a matching artifact. Physical-device QA
+remains pending; an emulator is not device sign-off.
 
 ### Published — `v1.1.17` Private Telegram gateway
 
