@@ -80,7 +80,8 @@ else:
 
 for script in ("test_confirm_gate.py", "test_shell_routes.py",
                "test_phone_ws.py", "test_device_persistence.py",
-               "test_device_management.py", "test_dashboard_public_url.py"):
+               "test_device_management.py", "test_dashboard_public_url.py",
+               "test_hud_audio_triage.py", "test_stark_plugins.py"):
     run(script, [sys.executable, str(TESTS / script)])
 
 if os.environ.get("SANTO_SKIP_BROWSER") == "1":

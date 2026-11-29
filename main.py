@@ -84,6 +84,7 @@ from memory.config_manager     import (
     get_brief_enabled, get_media_resolution, get_proactive_audio_enabled,
     get_push_to_talk_enabled, get_thinking_enabled, get_turn_tuning, get_voice,
     get_wake_word_enabled, save_wake_word_enabled,    get_input_device, get_output_device,
+    get_mic_gain,
 )
 from core                     import gemini as _gemini
 from core.plugin_loader        import discover_plugins
@@ -661,6 +662,10 @@ class JarvisLive:
         self._ptt_enabled          = False
         self._ptt_held             = False
         self._ptt                  = None    # core.hotkey.PushToTalk
+        # Microphone gain is read when the stream opens and applied to every
+        # block in the callback. AudioDeviceOverlay saves it and asks for a
+        # reconnect when it changes, so the setting shown is the one in use.
+        self._mic_gain             = 1.0
         self._out_level            = 0.0     # level of the audio being played right now
         self._echo                 = EchoGuard()
         # `stream.write()` returns when the buffer accepts the audio, not when the
@@ -1883,6 +1888,12 @@ class JarvisLive:
         loop = asyncio.get_event_loop()
 
         def callback(indata, frames, time_info, status):
+            # Gain is applied to the raw block before ANY decision is made from
+            # it — the wake-word detector, echo guard, waves and Gemini all see
+            # the same signal. A soft limiter in audio_devices stops a loud
+            # microphone from clipping; 1.0 returns the original untouched.
+            mic_block = audio_devices.apply_input_gain(indata, self._mic_gain)
+
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
             # streamed, so S.A.N.T.O can't respond to speech not addressed to it and
@@ -1893,7 +1904,7 @@ class JarvisLive:
             if self._wake_enabled and not self._awake:
                 det = self._wake_detector
                 if det is not None:
-                    det.feed(indata)
+                    det.feed(mic_block)
                 return
             with self._speaking_lock:
                 santo_speaking = self._is_speaking
@@ -1927,7 +1938,7 @@ class JarvisLive:
             if self._tail_active():
                 try:
                     if not self._echo.is_user_speech(
-                            indata, SEND_SAMPLE_RATE, _pcm_level(indata)):
+                            mic_block, SEND_SAMPLE_RATE, _pcm_level(mic_block)):
                         return
                     self._tail_until = 0.0      # a real voice ends the tail early
                 except Exception:
@@ -1943,7 +1954,7 @@ class JarvisLive:
                 return
             
             if not self.ui.muted and not self._phone_active:
-                data = indata.tobytes()
+                data = mic_block.tobytes()
                 loop.call_soon_threadsafe(
                     self.out_queue.put_nowait,
                     {"data": data, "mime_type": "audio/pcm"}
@@ -1952,7 +1963,7 @@ class JarvisLive:
                 # the user's actual voice while listening. Purely cosmetic — any
                 # failure here must never disturb the mic.
                 try:
-                    self.ui.set_audio_level(_pcm_level(indata))
+                    self.ui.set_audio_level(_pcm_level(mic_block))
                 except Exception:
                     pass
 
@@ -1973,8 +1984,18 @@ class JarvisLive:
             # instead of raising on startup and taking the session with it.
             _mic_name = get_input_device()
             _mic_dev  = audio_devices.resolve(_mic_name, "input")
+            self._mic_gain = get_mic_gain()
             if _mic_dev is not None:
                 print(f"[S.A.N.T.O] 🎤 Input device: {_mic_name}")
+            print(f"[S.A.N.T.O] 🎚  Input gain: {self._mic_gain:.1f}x")
+            # The failure this answers is not a crash: the stream opens, silence
+            # goes up the wire, and the model says it cannot hear the user. Put
+            # the two checks in the log at the moment the mic starts, where
+            # somebody diagnosing that complaint will actually look.
+            self.ui.write_log(
+                f"SYS: Mic '{_mic_name or 'system default'}' at {self._mic_gain:.1f}x "
+                "gain. If speech never registers, use 🎧 AUDIO DEVICES → TEST."
+            )
             try:
                 _mic_stream = _open_mic(_mic_dev)
             except Exception as _e:

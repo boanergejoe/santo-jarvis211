@@ -744,7 +744,10 @@ class AudioDeviceOverlay(_HudOverlay):
     def __init__(self, parent=None):
         super().__init__(parent)
         from core.audio_devices import list_devices, DEFAULT_LABEL
-        from memory.config_manager import get_input_device, get_output_device
+        from memory.config_manager import (
+            get_input_device, get_output_device, get_mic_gain,
+            MIC_GAIN_MAX, MIC_GAIN_MIN,
+        )
 
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
@@ -924,6 +927,44 @@ class AudioDeviceOverlay(_HudOverlay):
             self._out_box.currentIndexChanged.connect(
                 lambda _i: self._volume_follows_device())
 
+        # ── Input gain, beside the microphone it belongs to ──────────────────
+        # "S.A.N.T.O can't hear me" was answered with a device picker and a TEST
+        # button, but a working device with its level almost at zero still
+        # passes that test as "very quiet". This slider boosts the PCM before
+        # the speech detector sees it, so the fix is in the same panel as the
+        # diagnosis. Saved on release: unlike the output volume it needs no OS
+        # call, only the next session rebuild, which Apply triggers.
+        gain_now = get_mic_gain()
+        self._gain_initial = gain_now
+        gcap = QLabel("MIC INPUT GAIN — boosts a quiet microphone")
+        gcap.setFont(hud_font(8))
+        gcap.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        lay.addSpacing(4)
+        lay.addWidget(gcap)
+
+        grow = QHBoxLayout(); grow.setSpacing(8)
+        self._gain = QSlider(Qt.Orientation.Horizontal)
+        self._gain.setRange(int(MIC_GAIN_MIN * 10), int(MIC_GAIN_MAX * 10))
+        self._gain.setValue(int(round(gain_now * 10)))
+        self._gain.setFixedHeight(22)
+        self._gain.setStyleSheet(
+            f"QSlider::groove:horizontal {{ background: #000d12; height: 4px; "
+            f"border: 1px solid {C.BORDER}; border-radius: 2px; }}"
+            f"QSlider::sub-page:horizontal {{ background: {C.PRI_DIM}; "
+            f"border-radius: 2px; }}"
+            f"QSlider::handle:horizontal {{ background: {C.PRI}; width: 10px; "
+            f"margin: -5px 0; border-radius: 5px; }}")
+        self._gain_lbl = QLabel(f"{gain_now:.1f}x")
+        self._gain_lbl.setFont(hud_font(8))
+        self._gain_lbl.setFixedWidth(40)
+        self._gain_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
+        self._gain.valueChanged.connect(
+            lambda v: self._gain_lbl.setText(f"{v / 10.0:.1f}x"))
+        self._gain.sliderReleased.connect(self._save_mic_gain)
+        grow.addWidget(self._gain, 1)
+        grow.addWidget(self._gain_lbl)
+        lay.addLayout(grow)
+
         note = QLabel("Applying reconnects the session. Your conversation is kept.")
         note.setWordWrap(True)
         note.setFont(hud_font(7))
@@ -977,6 +1018,19 @@ class AudioDeviceOverlay(_HudOverlay):
 
         threading.Thread(target=_work, daemon=True, name="audio-volume").start()
 
+    def _save_mic_gain(self):
+        """Persist the chosen boost without touching any widget from a worker.
+
+        The live mic callback reads its gain when the stream opens, so Apply
+        still has to rebuild the session. Saving on release means the value is
+        never lost if the user closes the panel with the window button.
+        """
+        from memory.config_manager import save_mic_gain
+        try:
+            save_mic_gain(self._gain.value() / 10.0)
+        except Exception as e:
+            print(f"[Audio] mic gain could not be saved: {e}")
+
     def _volume_follows_device(self):
         """Re-read the slider when the chosen output changes.
 
@@ -1024,10 +1078,20 @@ class AudioDeviceOverlay(_HudOverlay):
             from core import audio_devices
             try:
                 if kind == "input":
+                    # Test what the live session will actually receive: the
+                    # slider's gain is the same one main.py applies to every
+                    # block. The raw peak is still printed when it differs, so
+                    # a boosted quiet mic is explained rather than disguised.
+                    gain = getattr(self, "_gain", None)
+                    gain = gain.value() / 10.0 if gain is not None else 1.0
                     res = audio_devices.measure_input(
-                        name,
+                        name, gain=gain,
                         on_level=lambda f: self._level_seen.emit(int(f * 100)))
-                    text = f"peak {res['peak']}  —  {res['verdict']}"
+                    raw = res.get("raw_peak", res["peak"])
+                    detail = (f"peak {res['peak']} (raw {raw})"
+                              if abs(raw - res["peak"]) > 1
+                              else f"peak {res['peak']}")
+                    text = f"{detail}  —  {res['verdict']}"
                 else:
                     res = audio_devices.play_tone(name)
                     text = res["verdict"]
@@ -1058,14 +1122,18 @@ class AudioDeviceOverlay(_HudOverlay):
 
     def _apply(self):
         from memory.config_manager import (
-            get_input_device, get_output_device,
-            save_input_device, save_output_device,
+            get_input_device, get_output_device, get_mic_gain,
+            save_input_device, save_output_device, save_mic_gain,
         )
         new_in  = self._in_box.currentData()  or ""
         new_out = self._out_box.currentData() or ""
-        changed = (new_in != get_input_device()) or (new_out != get_output_device())
+        new_gain = self._gain.value() / 10.0
+        changed = (new_in != get_input_device()
+                   or new_out != get_output_device()
+                   or abs(new_gain - self._gain_initial) > 1e-6)
         save_input_device(new_in)
         save_output_device(new_out)
+        save_mic_gain(new_gain)
         self.hide()
         # Only rebuild the session if something actually moved — a no-op Apply
         # should not cost a reconnect.

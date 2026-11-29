@@ -241,16 +241,17 @@ def save_push_to_talk_enabled(enabled: bool) -> None:
     _save_flag("push_to_talk_enabled", enabled)
 
 
-HUD_STYLES = ("face", "core")
+HUD_STYLES = ("face", "core", "dual")
 
 
 def get_hud_style() -> str:
-    """Which centrepiece the HUD draws: the animated head, or the reactor core.
+    """Which centrepiece the HUD draws: the head, the reactor, or both.
 
-    Taste, not capability — both render in the same software painter and cost
-    about the same. Defaults to the head because that is what MARK LIV shipped
-    with; anyone who preferred the older look can switch back in ⚙ and the
-    choice survives a restart.
+    Taste, not capability — all three render in the same software painter.
+    Defaults to the head because that is what MARK LIV shipped with; anyone
+    who preferred the older look can switch back in ⚙ and the choice survives
+    a restart. 'dual' is the Stark hub: the hologram head above an Arc Reactor
+    platform, with one shared audio level driving both.
     """
     v = str(load_api_keys().get("hud_style", "face")).strip().lower()
     return v if v in HUD_STYLES else "face"
@@ -325,9 +326,11 @@ def get_turn_tuning() -> dict:
         "enabled":    bool(cfg.get("enabled", False)),
         "silence_ms": _int("silence_ms", 550, 200, 3000),
         "prefix_ms":  _int("prefix_ms", 150, 0, 1000),
-        # "high" = quicker to decide speech has ended.
+        # "high" = quicker to decide speech has ended / has begun. A quiet mic
+        # that never starts a turn benefits from the higher START sensitivity;
+        # that is now the default when tuning is explicitly switched on.
         "end_sensitivity":   str(cfg.get("end_sensitivity", "high")).lower(),
-        "start_sensitivity": str(cfg.get("start_sensitivity", "default")).lower(),
+        "start_sensitivity": str(cfg.get("start_sensitivity", "high")).lower(),
     }
 
 
@@ -439,6 +442,39 @@ def get_output_device() -> str:
 
 def save_output_device(name: str) -> None:
     _patch_config(output_device=(name or "").strip())
+
+
+# ── Microphone input gain ─────────────────────────────────────────────────────
+# "S.A.N.T.O can't hear me" is usually the wrong device. It is also sometimes a
+# perfectly good device with its level set so low that the Live API's speech
+# detector never starts a turn. A modest software gain closes that gap without
+# asking the user to hunt through the OS sound panel. It is applied to the PCM
+# inside the audio callback with a soft limiter, so a loud user cannot clip it.
+
+MIC_GAIN_MIN = 1.0
+MIC_GAIN_MAX = 3.0
+
+
+def get_mic_gain() -> float:
+    """Software gain applied to microphone PCM before it is streamed.
+
+    1.5 by default: quiet headset and laptop mics are the common case, and the
+    limiter in core.audio_devices keeps normal speech from clipping. Set 1.0
+    for an unmodified signal. Never raises on a hand-edited config.
+    """
+    try:
+        v = float(load_api_keys().get("mic_gain", 1.5))
+    except (TypeError, ValueError):
+        return 1.5
+    return min(MIC_GAIN_MAX, max(MIC_GAIN_MIN, v))
+
+
+def save_mic_gain(gain: float) -> None:
+    try:
+        v = float(gain)
+    except (TypeError, ValueError):
+        return
+    _patch_config(mic_gain=min(MIC_GAIN_MAX, max(MIC_GAIN_MIN, v)))
 
 
 def get_plugin_enabled(plugin_name: str) -> bool:

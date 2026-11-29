@@ -86,6 +86,7 @@ from gui.overlays import (
 from gui.providers_panel import (
     ProvidersOverlay,
 )
+from gui.system_overlay import ArcBubbleOverlay
 
 from PyQt6.QtWidgets import QGridLayout
 
@@ -118,6 +119,8 @@ class MainWindow(QMainWindow):
     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
     _quiz_hide_sig  = pyqtSignal()
     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
+    _triage_sig     = pyqtSignal(str, str, object, object)  # Arc Bubble triage card
+    _bubble_sig     = pyqtSignal()                         # show/hide the bubble
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -168,6 +171,7 @@ class MainWindow(QMainWindow):
         self._remote_overlay: RemoteKeyOverlay | None = None
         self._devices_overlay: DevicesOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
+        self._arc_bubble: ArcBubbleOverlay | None = None
 
         central = QWidget()
         central.setStyleSheet(f"background: {C.BG};")
@@ -424,6 +428,8 @@ class MainWindow(QMainWindow):
         self._quiz_sig.connect(self._show_quiz)
         self._quiz_hide_sig.connect(self._hide_quiz)
         self._review_sig.connect(self._show_review)
+        self._triage_sig.connect(self._show_triage)
+        self._bubble_sig.connect(self._toggle_arc_bubble)
         self._cam_stop = threading.Event()
 
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
@@ -1716,6 +1722,10 @@ class MainWindow(QMainWindow):
         self._hud_btn.clicked.connect(self._toggle_hud_style)
         self._refresh_hud_btn()
 
+        self._bubble_btn = _row(QPushButton("⚡  ARC BUBBLE: HIDDEN"))
+        self._bubble_btn.clicked.connect(self._toggle_arc_bubble)
+        self._refresh_bubble_btn()
+
         w.adjustSize()
         return w
 
@@ -2056,6 +2066,67 @@ class MainWindow(QMainWindow):
         self._content_display.moveCursor(
             self._content_display.textCursor().MoveOperation.Start)
         self._reveal_below_hud(self._content_panel, 260)
+
+    # ── system-wide Arc Reactor Bubble ───────────────────────────────────────
+    # The desktop does not have Android's overlay permission dance. A frameless
+    # always-on-top QWidget gives the same thing here: a small reactor that
+    # stays visible over other apps, and a triage card when a tool has found
+    # something. Both signals arrive from worker threads; every widget below
+    # is built and changed on this (the Qt) thread.
+
+    def _ensure_arc_bubble(self) -> ArcBubbleOverlay:
+        if self._arc_bubble is None:
+            ov = ArcBubbleOverlay(assistant_name=self._assistant_name)
+            ov.set_state(self.hud.state)
+            ov.rescan_requested.connect(self._on_bubble_rescan)
+            self._arc_bubble = ov
+        return self._arc_bubble
+
+    def _refresh_bubble_btn(self):
+        if not hasattr(self, "_bubble_btn"):
+            return
+        visible = bool(self._arc_bubble and self._arc_bubble.isVisible())
+        self._bubble_btn.setText("⚡  ARC BUBBLE: VISIBLE" if visible
+                                 else "⚡  ARC BUBBLE: HIDDEN")
+        self._bubble_btn.setToolTip(
+            "A floating Arc Reactor that stays on top of other windows. "
+            "Click the bubble to open its triage card."
+        )
+        self._bubble_btn.setStyleSheet(btn_css("on" if visible else "off"))
+
+    def _toggle_arc_bubble(self, *_):
+        ov = self._ensure_arc_bubble()
+        if ov.isVisible():
+            ov.hide()
+            self._log.append_log("SYS: Arc Bubble hidden.")
+        else:
+            if ov._expanded:
+                ov.collapse()
+            ov.show()
+            ov.raise_()
+            self._log.append_log("SYS: Arc Bubble active. Click it to triage.")
+        self._refresh_bubble_btn()
+
+    def _show_triage(self, title: str, summary: str, findings, unclear):
+        """Slot — Qt main thread. Put a tool's triage on the floating card."""
+        ov = self._ensure_arc_bubble()
+        ov.set_state(self.hud.state)
+        ov.show_triage(title, summary, findings, unclear)
+        ov.show()
+        ov.raise_()
+        self._refresh_bubble_btn()
+        self._log.append_log(f"SYS: Arc Bubble triage — {str(title)[:60]}")
+
+    def _on_bubble_rescan(self):
+        """RESCAN on the card is a normal text command, not a GUI shortcut."""
+        if not self.on_text_command:
+            self._log.append_log("SYS: Rescan is unavailable before the session starts.")
+            return
+        threading.Thread(
+            target=self.on_text_command,
+            args=("Summarise what is on my screen right now.",),
+            daemon=True, name="bubble-rescan",
+        ).start()
 
     # ── quiz panel ───────────────────────────────────────────────────────────
     # An interactive twin of the content panel. The plugin only ever hands over
@@ -2544,24 +2615,30 @@ class MainWindow(QMainWindow):
 
     def _refresh_hud_btn(self):
         from memory.config_manager import get_hud_style
-        face = get_hud_style() == "face"
-        # Neither state is "off", so both read as active — this is a choice
-        # between two things, not a switch with a disabled side.
-        self._hud_btn.setText("🧑  HUD: ANIMATED FACE" if face
-                              else "◉  HUD: REACTOR CORE")
+        style = get_hud_style()
+        # Three looks, one button: tap cycles face → core → dual → face. None
+        # of them is "off", so it always reads as an active choice.
+        label = {
+            "face": "🧑  HUD: ANIMATED FACE",
+            "core": "◉  HUD: REACTOR CORE",
+            "dual": "⚛  HUD: STARK HUB",
+        }.get(style, "🧑  HUD: ANIMATED FACE")
+        tip = {
+            "face": "An animated head that speaks your words. Tap for the reactor core.",
+            "core": "A 3-D reactor core driven by your voice. Tap for the Stark hub.",
+            "dual": "Head and Arc Reactor together in one projection. Tap for the face.",
+        }.get(style, "Tap to cycle the HUD centrepiece.")
+        self._hud_btn.setText(label)
         self._hud_btn.setStyleSheet(btn_css("choice"))
-        self._hud_btn.setToolTip(
-            "An animated head that speaks your words and shows what S.A.N.T.O is "
-            "doing. Tap to switch to the reactor core."
-            if face else
-            "A 3-D reactor core that turns with the state and moves with your "
-            "voice. Tap to switch to the animated head.")
+        self._hud_btn.setToolTip(tip)
 
     def _toggle_hud_style(self):
-        """Swap the centrepiece. Both objects stay in memory, so the change is
-        instant and switching back costs nothing."""
+        """Cycle the centrepiece. All three objects stay in memory, so the
+        change is instant and switching back costs nothing."""
         from memory.config_manager import get_hud_style, save_hud_style
-        want = "core" if get_hud_style() == "face" else "face"
+        order = ("face", "core", "dual")
+        current = get_hud_style()
+        want = order[(order.index(current) + 1) % len(order)] if current in order else "face"
         save_hud_style(want)
         try:
             self.hud.hud_style = want
@@ -2569,9 +2646,12 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self._refresh_hud_btn()
-        self._log.append_log(
-            "SYS: HUD switched to the animated face." if want == "face"
-            else "SYS: HUD switched to the reactor core.")
+        labels = {
+            "face": "the animated face",
+            "core": "the reactor core",
+            "dual": "the Stark hub (head + Arc Reactor)",
+        }
+        self._log.append_log(f"SYS: HUD switched to {labels.get(want, want)}.")
 
     def _toggle_ptt(self):
         from memory.config_manager import (get_push_to_talk_enabled,
@@ -2953,6 +3033,8 @@ class MainWindow(QMainWindow):
         self.hud.speaking = (state == "SPEAKING")
         if hasattr(self, "_state_chip"):
             self._state_chip.set_state(state)
+        if self._arc_bubble is not None:
+            self._arc_bubble.set_state(state)
 
     def _check_config(self) -> bool:
         d = _read_full_config()

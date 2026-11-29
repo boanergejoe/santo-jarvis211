@@ -369,6 +369,27 @@ class JarvisUI:
             "unclear": [str(u) for u in unclear],
         })
 
+    def show_triage(self, title: str, summary: str, findings=None, unclear=None) -> None:
+        """Thread-safe: lay a triage card onto the floating Arc Reactor bubble.
+
+        Same payload shape as show_review, but it opens over the user's other
+        windows instead of taking the main HUD's content panel. Tools and
+        background threads call this; the signal crosses to the Qt thread.
+        """
+        title, summary = str(title or ""), str(summary or "")
+        findings, unclear = list(findings or []), list(unclear or [])
+        self._win._triage_sig.emit(title, summary, findings, unclear)
+        self._to_phone("review", {
+            "title": title, "summary": summary,
+            "findings": [dict(f) if isinstance(f, dict) else {"detail": str(f)}
+                         for f in findings],
+            "unclear": [str(u) for u in unclear],
+        })
+
+    def toggle_arc_bubble(self) -> None:
+        """Thread-safe: show or hide the system-wide reactor bubble."""
+        self._win._bubble_sig.emit()
+
     def prompt_reconfig(self):
         """Thread-safe: show the API key setup overlay (e.g. after an auth error)."""
         self._win._ready = False

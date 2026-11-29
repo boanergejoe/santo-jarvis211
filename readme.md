@@ -81,6 +81,8 @@ It's not just an assistant — it's an extension of your digital life.
 | 🌙 Quiet Hours | A window in which nothing unprompted speaks. What you set for an exact time still does |
 | 🛰️ Command-Center HUD | Glass panels, ring gauges, network sparkline, a transcript-style log and one TASKS / ROUTINES panel |
 | ⚛️ 3-D Reactor Core | A depth-cued sphere with gyro rings, drawn in software at ~5 ms a frame — the classic face is still one setting away |
+| ⚛️ Stark Hub HUD | `face → core → dual`: the hologram head floats in the Arc Reactor's projection beam, driven by one audio level, with scanlines and an energy link between them |
+| 🫧 Arc Reactor Bubble | A draggable, always-on-top bubble that tracks the real session state and expands into a triage card when a tool has something to report |
 | 🧑‍🎤 Holographic Avatar | An animated human head in the HUD — real facial geometry, lit and drawn in software, no GPU or extra packages |
 | 👄 Real Lip-Sync | ~50 mouth shapes a second from the audio's formants **and** the transcript — closures, spreads and rounds, not a volume meter |
 | 🌍 Language-Free Mouth | Articulation is derived by Unicode reduction, so Latin, Cyrillic and Greek scripts all work from one rule set — and scripts that hide pronunciation fall back cleanly |
@@ -98,8 +100,10 @@ It's not just an assistant — it's an extension of your digital life.
 | ↩️ Undo | Take back what the assistant did — files it moved, renamed, created or wrote, and settings it changed |
 | ⚠️ Real Confirmation | Shutdown, restart and WiFi wait for a button **you** press — the model cannot confirm its own irreversible actions |
 | 🎧 Audio Device Picker | Choose the microphone and speakers by name, filtered to the short list your OS shows — and measured, so every entry actually works |
+| 🎚️ Mic Input Gain | Boost a quiet microphone 1.0–3.0× in the audio callback, with a soft limiter. AUDIO DEVICES → TEST now measures the same boosted signal the speech detector receives |
 | 🔗 Session Continuity | A dropped connection, a voice change or a device change no longer wipes the conversation |
 | 🧩 Plugin System | Drop a single `.py` file into `plugins/` — S.A.N.T.O learns a new skill on next launch |
+| 🌐 Stark Toolset | Polyglot translation, brain-dump triage, real local network audit, real system triage, live airspace radar and screen-symbol solving — ported as ordinary plugins, with invented reference telemetry deliberately left out |
 | 📺 Video on the HUD | Plays YouTube, a local file or any video URL **where the avatar sits** — starts muted, sound on request |
 | 🪜 Model Ladder | Every Gemini model the key can reach, in one measured order — a quota, a timeout, an outage or a retired model steps to the next rung instead of failing |
 | 🔌 Choose Your Engine | Gemini Live, or your own STT + LLM + TTS — picked in the UI, no file editing |
@@ -672,6 +676,44 @@ Nothing is removed to get there. And `tier` — the per-file override that decid
 
 ---
 
+## ⚛️ The Stark hub, the bubble and the quiet microphone
+
+Three changes share one rule: nothing on screen claims a fact the app did not
+measure.
+
+**Stark hub.** The HUD button now cycles `face → core → dual`. `dual` is not two
+windows stacked: `HudCanvas` advances the head and `Reactor3D` from the same
+smoothed audio level, paints the reactor first, draws the projection beam and
+scanlines between them, then paints the head last and brightest. Saved as
+`hud_style` in the normal config, so the choice survives a restart.
+
+**Arc Reactor Bubble.** 🎛 **CONTROLS → ARC BUBBLE** opens a frameless,
+always-on-top Qt window. The reactor changes colour with the live state —
+cyan idle, green listening, amber thinking/speaking, red muted — and a click
+expands it into a triage card. `JarvisUI.show_triage()` is thread-safe, so a
+plugin or background task can fill that card without touching a widget off the
+Qt thread; older panels and the phone dashboard still receive the same payload
+through `show_review`. The card's RESCAN button sends an ordinary text command,
+not a GUI shortcut.
+
+**Hearing a quiet mic.** The most common cause was already answered by the
+device picker; the second was a working device whose level never crossed the
+speech detector's threshold. `mic_gain` (1.0–3.0×, default 1.5×) is added to
+the PCM inside the audio callback with a soft limiter above 0.55 full scale.
+TEST now applies that same gain and reports the raw peak separately, so a
+boosted weak microphone is explained rather than disguised. The system prompt
+also stops the model saying "I can't hear you" for an empty turn: it asks the
+user to repeat and points to TEST only when the user reports an input fault.
+
+**Ported tools, honestly.** The reference app's floating bubble and tool ideas
+were adapted, not copied wholesale. Its invented security scores, fabricated
+flight/battery telemetry and canned fallbacks are absent. `network_audit` and
+`system_triage` report only local readings and say *not available* for missing
+sources; `brain_dump` labels its local fallback when the model cannot answer;
+`airspace_radar` asks for explicit coordinates and reports only aircraft in the
+live OpenSky response; `optical_solver` says it cannot read the screen instead
+of pretending it did.
+
 ## 📦 Previously, in the HUD
 
 One new dependency for the whole release — `yt-dlp`, and only to turn a YouTube page into something Qt can play.
@@ -694,7 +736,7 @@ So there are two players running together, with a timer that corrects any drift 
 The microphone is open while a video plays, so the moment you turn the sound on, S.A.N.T.O starts answering the film. The mic now mutes itself when the video's sound goes on and unmutes when it goes off — and it says so in the activity log rather than going deaf silently.
 
 #### 🎛 Two drawers instead of one
-⚙ **SETUP** holds the things you set once — remote control, desktop shortcut, auto-start and customisation. 🎛 **CONTROLS** holds the switches you flick daily — fullscreen, morning brief, wake word, sleep, push-to-talk, HUD style. Only one is open at a time, and each sits under its own header button.
+⚙ **SETUP** holds the things you set once — remote control, desktop shortcut, auto-start and customisation. 🎛 **CONTROLS** holds the switches you flick daily — fullscreen, morning brief, wake word, sleep, push-to-talk, HUD style (`face → core → dual`) and the Arc Reactor Bubble. Only one is open at a time, and each sits under its own header button.
 
 The panel used to stutter when it opened, and the obvious explanation — too many buttons — was wrong. Measured, the **first** wake-word state check took **2.104 seconds**, because it imported `openwakeword` on the UI thread the moment the drawer was built. That import now happens off-thread at boot, and the drawer opens instantly whether it has six buttons or sixteen.
 
@@ -925,8 +967,9 @@ santo-jarvis211/
 ├── gui/                      # The HUD itself
 │   ├── theme.py              # Palette, config, constants, version
 │   ├── style.py              # Fonts by family fallback, blends, chamfers, button styles
-│   ├── hud.py                # The centre canvas — backdrop, reactor or face, waveform, state
+│   ├── hud.py                # The centre canvas — backdrop, face/reactor/Stark hub, waveform, state
 │   ├── reactor.py            # 3-D reactor core — depth-cued projection, cached static layers
+│   ├── system_overlay.py     # Always-on-top Arc Reactor Bubble and expandable triage card
 │   ├── widgets.py            # Glass panels, gauges, sparkline, log, task and routine rows
 │   ├── window.py             # MainWindow — header, columns, drawers, content panel
 │   ├── overlays.py           # Setup, customise, memory, plugins, audio overlays
@@ -963,6 +1006,13 @@ santo-jarvis211/
 │   ├── _template.py          # Copy this to write a new skill — one file, drop in, done
 │   │                         #   A file starting with _ is a shared driver, not a skill:
 │   │                         #   the loader skips it, and the skills beside it import it.
+│   ├── _presentation.py      # Shared triage panel routing (Arc Bubble → review panel fallback)
+│   ├── polyglot_diplomat.py  # Translate or re-tone one message through core.gemini
+│   ├── network_audit.py      # Real local interfaces, gateway, SSID and opt-in reachability
+│   ├── airspace_radar.py     # Live OpenSky contacts near explicit coordinates, no invented traffic
+│   ├── brain_dump.py         # Sort messy notes into decisions, actions and questions
+│   ├── system_triage.py      # Real CPU/RAM/temp/GPU/battery readings, no invented score
+│   ├── optical_solver.py     # Solve a screen-visible or typed problem; says so if blind
 │   ├── _whatsapp_core.py     # Shared WhatsApp driver — desktop app or Web, all three OSes
 │   ├── whatsapp_call.py      # Place and end WhatsApp voice / video calls
 │   ├── whatsapp_guard.py     # Answer, decline or auto-reply to INCOMING WhatsApp calls

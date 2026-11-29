@@ -449,11 +449,54 @@ _SILENT_PEAK = 100
 _QUIET_PEAK = 1500
 
 
-def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
+def apply_input_gain(samples, gain: float = 1.0):
+    """Boost 16-bit microphone PCM without letting loud speech clip.
+
+    The gain lives here, beside the device code and away from Qt and the live
+    session. main.py reads the saved value when it opens the mic stream and
+    applies it to every block in the callback; the AUDIO DEVICES panel asks for
+    a reconnect after Apply so the value shown is the one in use.
+
+    A plain multiply would turn a normal voice on a hot microphone into square
+    waves once it crossed full scale. Above a 0.55 full-scale knee the excess
+    goes through tanh: quiet speech gets the full gain, loud speech is compressed
+    smoothly, and nothing ever wraps around to -32768.
+    """
+    try:
+        g = float(gain)
+    except (TypeError, ValueError):
+        g = 1.0
+    if g <= 1.0:
+        return samples
+    try:
+        import numpy as np
+        x = np.asarray(samples, dtype=np.float32)
+        y = x * g
+        knee = 0.55 * 32767.0
+        headroom = 32767.0 - knee
+        mag = np.abs(y)
+        # Only the part ABOVE the knee is compressed. Applying the soft-knee
+        # curve to every sample would turn a 2000 sample into ~18020 — boosting
+        # quiet speech by nine times instead of the two the user chose.
+        over = np.maximum(mag - knee, 0.0)
+        limited = np.where(mag <= knee, mag,
+                           knee + headroom * np.tanh(over / headroom))
+        return np.copysign(limited, y).astype(np.int16)
+    except Exception:
+        # Audio must never die over cosmetics. An unusable block is returned
+        # unchanged; the caller still gets valid PCM.
+        return samples
+
+
+def measure_input(name: str, seconds: float = 3.0, on_level=None,
+                  gain: float = 1.0) -> dict:
     """Record from one microphone and report what actually arrived.
 
-    -> {"ok", "peak", "level", "verdict"} — `level` is 0.0-1.0 for a meter,
-    `verdict` a short English sentence for the panel. Never raises: a device
+    -> {"ok", "peak", "raw_peak", "gain", "level", "verdict"} — `peak` is the
+    level AFTER the same software gain the live session uses, so the TEST
+    measures the signal the speech detector will really see. `raw_peak` is kept
+    so a boost can be explained instead of hiding a very quiet microphone.
+    `verdict` is a short English sentence for the panel. Never raises: a device
     that cannot be opened is a result, not an exception, because the user is
     standing in front of the panel waiting for an answer either way.
 
@@ -469,6 +512,7 @@ def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
         is listening, and that is the entire point of the button.
     """
     idx = resolve(name, "input")
+    raw_peak_seen = [0]
     peak_seen = [0]
     try:
         import numpy as np
@@ -477,7 +521,13 @@ def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
         rate = _RATES.get("input", 16000)
 
         def _cb(indata, _frames, _t, _status):
-            block = int(np.abs(np.frombuffer(indata, dtype="int16")).max())                 if len(indata) else 0
+            samples = np.frombuffer(indata, dtype="int16")
+            if not len(samples):
+                return
+            raw = int(np.abs(samples).max())
+            if raw > raw_peak_seen[0]:
+                raw_peak_seen[0] = raw
+            block = int(np.abs(apply_input_gain(samples, gain)).max())
             if block > peak_seen[0]:
                 peak_seen[0] = block
             if on_level is not None:
@@ -491,22 +541,27 @@ def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
                                    callback=_cb)
         with stream:
             time.sleep(max(0.5, float(seconds)))
-        peak = peak_seen[0]
+        peak, raw_peak = peak_seen[0], raw_peak_seen[0]
     except Exception as e:
-        return {"ok": False, "peak": 0, "level": 0.0,
+        return {"ok": False, "peak": 0, "raw_peak": 0, "gain": gain,
+                "level": 0.0,
                 "verdict": f"This microphone could not be opened: {e}"}
 
-    if peak < _SILENT_PEAK:
+    if raw_peak < _SILENT_PEAK:
         verdict = ("Nothing arrived. The microphone is muted, its level is at "
                    "zero, or this is not the device you are speaking into.")
     elif peak < _QUIET_PEAK:
-        verdict = ("Very quiet. Speech recognition will struggle — raise the "
-                   "input level in the system sound settings.")
+        verdict = ("Very quiet, even after S.A.N.T.O's input gain. Raise the "
+                   "input level in the system sound settings or try another mic.")
+    elif gain > 1.0 and raw_peak < _QUIET_PEAK:
+        verdict = ("Working with input gain — the raw signal was quiet, but "
+                   "what S.A.N.T.O receives is strong enough to recognise.")
     else:
         verdict = "Working. Your voice is coming through clearly."
 
-    return {"ok": peak >= _QUIET_PEAK, "peak": peak,
-            "level": min(1.0, peak / 12000.0), "verdict": verdict}
+    return {"ok": peak >= _QUIET_PEAK, "peak": peak, "raw_peak": raw_peak,
+            "gain": gain, "level": min(1.0, peak / 12000.0),
+            "verdict": verdict}
 
 
 def play_tone(name: str, seconds: float = 0.6) -> dict:

@@ -336,13 +336,15 @@ class HudCanvas(QWidget):
         # starts talking. Same lesson the head's sway taught.
         self._core_phase += min(0.10, max(0.0, dt))
 
-        if self._avatar is not None and self.hud_style == "face":
+        # In 'dual' BOTH models advance off the one audio level. They are one
+        # instrument there, not two animations competing on separate clocks.
+        if self._avatar is not None and self.hud_style in ("face", "dual"):
             self._avatar.step(dt, amp, speaking=self.speaking,
                               muted=self.muted, state=self.state,
                               v_open=v_open, v_wide=v_wide or 0.0,
                               v_level=v_level, v_seq=v_seq,
                               v_hop=(sched[2] if sched is not None else 0.02))
-        else:
+        if self.hud_style in ("core", "dual"):
             if self._reactor is not None:
                 self._reactor.step(dt, self.speaking,
                                    self.state in ("THINKING", "PROCESSING"), self.muted)
@@ -426,6 +428,122 @@ class HudCanvas(QWidget):
         if self.state == "LISTENING":
             return qcol(C.PRI), qcol(C.GREEN)
         return qcol(C.PRI), qcol(C.PRI_DIM)
+
+    def _avatar_colours(self):
+        """The head's own palette. Kept separate from the core's so the dual
+        view can read state once and paint two instruments that agree."""
+        if self.muted:
+            return qcol(C.MUTED_C), qcol(C.MUTED_C)
+        main = qcol(C.PRI)
+        if self.speaking:
+            acc = qcol(C.ACC)
+        elif self.state in ("THINKING", "PROCESSING"):
+            acc = qcol(C.ACC2)
+        elif self.state == "LISTENING":
+            acc = qcol(C.GREEN)
+        else:
+            acc = qcol(C.PRI)
+        return main, acc
+
+    def _paint_dual(self, p: QPainter, cx: float, band_t: float, band_h: float,
+                    fw: float, canvas_w: float) -> None:
+        """The Stark hub: hologram head above a live Arc Reactor platform.
+
+        This is not two HUDs stacked. The head sits in the reactor's projection
+        beam, the same audio level drives both, and the scanlines and column
+        belong to the single volume between them. Everything is QPainter on the
+        Qt thread, like the two renderers it composes.
+        """
+        main, acc = self._core_colours()
+        head_main, head_acc = self._avatar_colours()
+        amp = self._amp_disp
+        live = (self.speaking or amp > 0.04) and not self.muted
+
+        ext = (Reactor3D.TOP + Reactor3D.BOTTOM) if Reactor3D else 3.1
+        gap = max(5.0, band_h * 0.015)
+        head_h = band_h * 0.56
+        core_h = max(30.0, band_h - head_h)
+        r_core = min(fw * 0.19, max(10.0, (core_h - gap) / ext))
+        if self._reactor is not None:
+            core_t = band_t + head_h + gap
+            core_cy = (core_t + max(0.0, core_h - gap - ext * r_core) / 2.0
+                       + Reactor3D.TOP * r_core)
+        else:
+            core_cy = band_t + head_h + core_h / 2.0
+
+        span = self._avatar.SPAN if self._avatar is not None else 2.0
+        r_head = min(fw * 0.26, max(12.0, (head_h - 10.0) / (span + 0.06)))
+        head_top = band_t + max(0.0, (head_h - span * r_head) / 2.0)
+        head_cy = head_top + r_head
+        head_bottom = head_top + span * r_head
+
+        # ── the volume they share: a soft projector atmosphere, a vertical
+        # column of light from the platform into the head, and scanlines.
+        # Drawn first so both instruments sit inside it rather than on top.
+        p.save()
+        p.setPen(Qt.PenStyle.NoPen)
+        glow_r = max(head_h, core_h) * 0.72
+        g = QRadialGradient(cx, head_cy + core_h * 0.35, glow_r)
+        g.setColorAt(0.0, with_alpha(main, 0.20 + 0.14 * amp))
+        g.setColorAt(0.45, with_alpha(main, 0.07 + 0.05 * amp))
+        g.setColorAt(1.0, with_alpha(main, 0.0))
+        p.setBrush(QBrush(g))
+        p.drawEllipse(QRectF(cx - glow_r, band_t, glow_r * 2, band_h))
+
+        beam_w = r_head * (0.62 + 0.16 * amp)
+        beam = QLinearGradient(cx - beam_w, 0, cx + beam_w, 0)
+        beam.setColorAt(0.0, with_alpha(main, 0.0))
+        beam.setColorAt(0.5, with_alpha(acc if live else main, 0.10 + 0.12 * amp))
+        beam.setColorAt(1.0, with_alpha(main, 0.0))
+        p.setBrush(QBrush(beam))
+        p.drawRect(QRectF(cx - beam_w, head_top - r_head * 0.15,
+                          beam_w * 2, head_bottom - head_top + r_head * 0.4))
+
+        # Fine horizontal scanlines: enough texture to read as a projected
+        # image, sparse enough not to moire at small window sizes.
+        step = max(4.0, band_h / 96.0)
+        y = band_t + (self._core_phase * 13.0) % step
+        p.setPen(QPen(with_alpha(head_main, 0.055 + 0.025 * amp), 1))
+        lines = []
+        while y < band_t + band_h:
+            lines.append(QLineF(cx - fw * 0.37, y, cx + fw * 0.37, y))
+            y += step
+        p.drawLines(lines)
+        p.restore()
+
+        # ── reactor first: the head floats in front of its core.
+        if self._reactor is not None:
+            self._paint_core(p, cx, core_cy, r_core, canvas_w, core_h)
+        else:
+            self._paint_core_classic(p, cx, core_cy, r_core * 1.7, canvas_w, core_h)
+
+        # Energy threads joining the platform to the head. They are the visual
+        # reason the face is there at all: it is being projected, not pasted.
+        p.save()
+        p.setPen(QPen(with_alpha(acc if live else main, 0.22 + 0.30 * amp), 1.1))
+        for k in (-2, -1, 0, 1, 2):
+            x0 = cx + k * r_core * 0.34
+            x1 = cx + k * r_head * 0.14
+            p.drawLine(QLineF(x0, core_cy - r_core * 0.12,
+                              x1, head_bottom + r_head * 0.10))
+        # one travelling rung makes the link read as energy rather than a stand
+        sweep = (self._core_phase * 0.38) % 1.0
+        sy = head_bottom + (core_cy - r_core * 0.12 - head_bottom) * sweep
+        lg = QLinearGradient(cx - r_head * 0.55, 0, cx + r_head * 0.55, 0)
+        lg.setColorAt(0.0, with_alpha(acc, 0.0))
+        lg.setColorAt(0.5, with_alpha(acc, 0.55 if live else 0.28))
+        lg.setColorAt(1.0, with_alpha(acc, 0.0))
+        p.setPen(QPen(QBrush(lg), 1.6))
+        p.drawLine(QLineF(cx - r_head * 0.55, sy, cx + r_head * 0.55, sy))
+        p.restore()
+
+        # ── the head, last and brightest.
+        if self._avatar is not None:
+            p.save()
+            p.setOpacity(0.97)
+            self._avatar.paint(p, cx, head_cy, r_head,
+                               head_main, head_acc, qcol(C.BG))
+            p.restore()
 
     def _paint_core(self, p: QPainter, cx: float, cy: float, r: float,
                     W: float = 0.0, H: float = 0.0):
@@ -613,19 +731,10 @@ class HudCanvas(QWidget):
         if self._avatar is not None and self.hud_style == "face":
             r_head = min(fw * 0.355, band_h / (self._avatar.SPAN + 0.08))
             head_cy = band_t + (band_h - self._avatar.SPAN * r_head) / 2.0 + r_head
-            if self.muted:
-                main = acc = qcol(C.MUTED_C)
-            else:
-                main = qcol(C.PRI)
-                if self.speaking:
-                    acc = qcol(C.ACC)
-                elif self.state in ("THINKING", "PROCESSING"):
-                    acc = qcol(C.ACC2)
-                elif self.state == "LISTENING":
-                    acc = qcol(C.GREEN)
-                else:
-                    acc = qcol(C.PRI)
+            main, acc = self._avatar_colours()
             self._avatar.paint(p, cx, head_cy, r_head, main, acc, qcol(C.BG))
+        elif self.hud_style == "dual":
+            self._paint_dual(p, cx, band_t, band_h, fw, W)
         elif self._reactor is not None:
             ext = Reactor3D.TOP + Reactor3D.BOTTOM
             r = min(W * 0.25, band_h / ext)
