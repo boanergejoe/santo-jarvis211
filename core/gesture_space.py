@@ -320,8 +320,13 @@ class GestureSpace:
         self._seq += 1
         return f"{prefix}{self._seq}"
 
-    def reset(self, emit: bool = True) -> None:
-        """Return the whole board to its original layout (peace/clap reset)."""
+    def reset(self, emit: bool = True, now: float | None = None) -> None:
+        """Return the whole board to its original layout (peace/clap reset).
+
+        ``now`` is the same frame clock the gesture path uses. Passing it keeps
+        the peace cooldown on one clock instead of mixing a synthetic test clock
+        with the wall clock; callers without a frame time keep the default.
+        """
         self.cards = []
         self.drag = {"card": None, "hand": -1, "dx": 0.0, "dy": 0.0}
         self.world = None
@@ -357,7 +362,7 @@ class GestureSpace:
                 ry=-0.4 if slot % 2 else 0.0,
             ))
         if emit:
-            self.last_restore = self._clock()
+            self.last_restore = float(self._clock() if now is None else now)
             self.event("reset", "all")
 
     def set_notes(self, notes: list[dict]) -> None:
@@ -619,8 +624,12 @@ class GestureSpace:
 
             if features.peace and not state.pinch and self.reader is None:
                 state.peace_n += 1
-                if state.peace_n == 8 and now - self.last_restore > 2500:
-                    self.reset(emit=True)
+                if state.peace_n >= 8:
+                    if now - self.last_restore > 2500:
+                        self.reset(emit=True, now=now)
+                    # Re-arm after the required hold, even when the cooldown
+                    # refused it; otherwise the counter sticks at 8 forever.
+                    state.peace_n = 0
             else:
                 state.peace_n = 0
         self._two_hand(now)

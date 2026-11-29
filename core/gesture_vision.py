@@ -28,6 +28,32 @@ _MP = None
 _MP_MODEL = ""
 _MP_LAST_TS = 0.0
 
+# Configured MediaPipe gates. These are input thresholds, not a measured score:
+# a frame below any of them is discarded before landmarks reach GestureSpace.
+MIN_DETECTION_CONFIDENCE = 0.6
+MIN_PRESENCE_CONFIDENCE = 0.6
+MIN_TRACKING_CONFIDENCE = 0.6
+
+
+def clamp_sensitivity(sensitivity: float = 0.5) -> float:
+    """Return a settings value as a finite 0..1 sensitivity (zero is valid)."""
+    try:
+        value = float(sensitivity)
+    except (TypeError, ValueError):
+        return 0.5
+    if not math.isfinite(value):
+        return 0.5
+    return max(0.0, min(1.0, value))
+
+
+def min_contour_area(sensitivity: float = 0.5) -> float:
+    """Minimum hand-blob area for the OpenCV fallback, in a 320x240 frame.
+
+    Higher sensitivity numbers make a gesture easier to trigger. Values outside
+    0..1 are clamped so a bad settings file cannot disable detection entirely.
+    """
+    return 900.0 - 620.0 * clamp_sensitivity(sensitivity)
+
 
 def model_path() -> Path | None:
     """An optional local MediaPipe model; no network fetch, ever."""
@@ -60,9 +86,9 @@ def _mediapipe_hands(frame, width: int, height: int, path: Path) -> list[HandFea
                                                 delegate=vision.BaseOptions.Delegate.CPU),
                 running_mode=vision.RunningMode.VIDEO,
                 num_hands=2,
-                min_hand_detection_confidence=0.6,
-                min_hand_presence_confidence=0.6,
-                min_tracking_confidence=0.6,
+                min_hand_detection_confidence=MIN_DETECTION_CONFIDENCE,
+                min_hand_presence_confidence=MIN_PRESENCE_CONFIDENCE,
+                min_tracking_confidence=MIN_TRACKING_CONFIDENCE,
             )
             _MP = vision.HandLandmarker.create_from_options(options)
             _MP_MODEL = str(path)
@@ -198,9 +224,8 @@ def detect_hands(frame, width: int, height: int,
         mask = cv2.dilate(mask, np.ones((5, 5), np.uint8), iterations=1)
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
                                        cv2.CHAIN_APPROX_SIMPLE)
-        # Lower sensitivity numbers make the gesture easier to trigger.
-        minimum = 900.0 - 620.0 * max(0.0, min(1.0, float(sensitivity or 0.5)))
-        contours = [c for c in contours if cv2.contourArea(c) >= minimum]
+        contours = [c for c in contours
+                    if cv2.contourArea(c) >= min_contour_area(sensitivity)]
         contours.sort(key=cv2.contourArea, reverse=True)
         out = []
         for contour in contours[:2]:

@@ -309,8 +309,8 @@ class GestureController:
                         if contours:
                             contour = max(contours, key=cv2.contourArea)
                             area = float(cv2.contourArea(contour))
-                            threshold = 90.0 - 55.0 * float(
-                                settings.get("gesture_sensitivity") or 0.5)
+                            threshold = 90.0 - 55.0 * gesture_vision.clamp_sensitivity(
+                                settings.get("gesture_sensitivity", 0.5))
                             if area >= threshold:
                                 cx = 80
                                 moment = cv2.moments(contour)

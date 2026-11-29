@@ -174,15 +174,34 @@ thread-safe signals.
   clicks in `test_desktop_console.py`, and `/stop` coverage in
   `test_gateway_phase2.py`.
 
-## Phase 9 — Gesture completeness
+## Phase 9 — Gesture completeness (done in this branch)
 
 **Depends on:** Phase 2 scene objects.
 
-- Individual tests for pinch, double pinch, drag, flick, two-hand zoom,
-  rotation, peace sign, grid, palm-to-fist and pointing.
-- Confidence, false-activation and latency measurements from synthetic input.
-- Calibration and sensitivity controls; camera indicator and disable button.
-- Tests: each gesture alone, in combination and under cooldown.
+- Individual synthetic-frame tests now cover pinch/grab, drag, double-pinch,
+  flick/throw, two-hand zoom **and** rotation separately, peace reset, two-palm
+  tidy into a grid, palm-to-fist force `pull`, pointing, and 3D-prop twist and
+  explode. Existing tests cover combinations and the allow-listed scene actions.
+- False activation: a single pinch frame cannot earn a grab (`PINCH_EARN = 2`
+  after three tracked frames), and a still two-hand pair emits no zoom/rotate.
+  Peace and tidy cooldowns are asserted with repeat sweeps; the peace hold
+  counter now re-arms after a cooldown refusal instead of sticking at eight.
+- Timing is measured from the explicit synthetic clock, so the reported latency
+  is state-machine latency (pinch grab on frame 5 ≈ 165 ms, peace on frame 8
+  ≈ 264 ms at the test's 33 ms step). **This is not real webcam latency.**
+- Confidence is stated honestly: MediaPipe detection/presence/tracking gates are
+  explicit constants at 0.6; the OpenCV fallback emits no numeric confidence
+  score and none is invented. `clamp_sensitivity()` and `min_contour_area()`
+  make the sensitivity mapping testable, including the 0 value that the old
+  `or 0.5` idiom silently replaced with the default.
+- Camera indicator and disable controls are present on both surfaces: the
+  desktop console shows Camera: running/error/off and has ARM/DISARM/TEST WAVE,
+  a webcam checkbox and a sensitivity slider; the phone console has the same
+  status line, arm/disarm/test buttons, checkbox and slider. An offscreen Qt
+  test asserts the desktop controls and indicator text.
+- **Still pending:** real-camera calibration, false-activation rates and
+  end-to-end latency on physical hardware. Synthetic tests cannot certify a
+  webcam, lighting, or a particular MediaPipe model file.
 
 ## Phase 10 — Cleanup and hardening
 

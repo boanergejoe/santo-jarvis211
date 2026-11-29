@@ -84,7 +84,7 @@ The user's original shape maps as follows:
 | 2 | AI Model Manager | working | `core/ollama.py` + `plugins/ollama_manager.py`: discover, show, pull, delete, switch, defaults, parameters, capability checks, `/api/ps` memory. |
 | 3 | Local Inference Engine | working | `providers/engine_pipeline.py` (STT→LLM→TTS), `providers/llm_openai.py` (Ollama at `127.0.0.1:11434/v1`), `core/gemini.py` fallback ladder. `core/router.py` maps a task to a capable provider/model; the stored Ollama defaults are consumed by both one-shot calls and the pipeline LLM slot. |
 | 4 | Voice Processing Engine | working / external-bound | Whisper and Piper providers; VoiceStudio adapter uses the real local service routes (`/v1/audio/speech`, `/v1/audio/transcriptions`, ElevenLabs-compatible TTS/clone) or the native CLI. No bundled weights; a running external engine is still required. |
-| 5 | Gesture Recognition Engine | partial | Hand landmarks, pinch/palm/flick/two-hand/rotation state machine and synthetic input exist. Full gesture-by-gesture accuracy/latency measurement and physical-device QA are pending. |
+| 5 | Gesture Recognition Engine | working / physical-QA-pending | Optional MediaPipe landmarks or OpenCV fallback; pinch, drag, double-pinch, flick, two-hand zoom/rotation, peace, tidy, palm-to-fist and pointing are covered by synthetic-frame tests with explicit confidence gates, cooldowns and clock-based latency. Real-camera calibration and hardware latency remain pending. |
 | 6 | Holographic Visualization Engine | working / partial | Audio-reactive Arc/head/hub projections, drawers and gesture cards work. `gui/neural.py` adds a clickable animated module network as a fourth HUD style; `gui/panels.py` adds general move/resize/organise/minimise panels with launcher and read-only explorer content. Mobile Canvas2D twin and live model-load telemetry are still gaps. |
 | 7 | AI Second Brain | working | Local folder index with PDF/DOCX/XLSX/CSV/image extraction, Ollama-or-hash vectors, hybrid/keyword/semantic search, cited answers, document list/update/remove and a graph snapshot. Hash vectors are lexical, not semantic; `status()` names the backend. |
 | 8 | Computer Automation Agent | working | Element-only accessibility tree via `screenview`/`screenact`; no model-invented pixel coordinates. Personal messaging by blind typing is now refused. |
@@ -122,11 +122,19 @@ consequences are recorded in `docs/MODULES.md`.
 ### Gesture interaction
 
 1. `core/gesture_vision.py` reads camera frames locally (or synthetic input in
-   tests) and yields landmarks.
-2. `core/gesture_space.py` classifies gestures with confidence, debounce and
-   cooldown, then updates a scene of folder orbs, note cards and props.
-3. `gui/gesture_stage.py` paints the snapshot on the Qt thread. Destructive
-   computer actions are never triggered by a gesture alone.
+   tests) and yields landmarks. MediaPipe thresholds are explicit 0.6 gates;
+   the OpenCV fallback emits no numeric confidence, and none is invented. The
+   sensitivity slider maps through `clamp_sensitivity()` so 0 is a real value.
+2. `core/gesture_space.py` earns a pinch over two frames after three tracked
+   frames, then applies debounce and cooldown (peace 2500 ms, tidy 1400 ms) on a
+   single frame clock. It updates a scene of folder orbs, note cards and props.
+   Pointing is reported as a pose only; it cannot grab a card.
+3. `gui/gesture_stage.py` paints the snapshot on the Qt thread. The desktop
+   console and phone console both show the camera state and expose
+   arm/disarm/test plus a sensitivity slider. Destructive computer actions are
+   never triggered by a gesture alone. Tests measure state-machine latency from
+   a synthetic clock only — real webcam calibration and latency are still
+   physical QA.
 
 ### MCP call
 

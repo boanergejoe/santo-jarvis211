@@ -123,15 +123,22 @@ are Python functions unless an HTTP path is named. Error outputs use
 - **Files:** `core/gesture_vision.py`, `core/gesture_space.py`,
   `plugins/hand_gestures.py`, `gui/gesture_stage.py`.
 - **Responsibilities:** optional MediaPipe landmarks with OpenCV fallback,
-  gesture classification, confidence, debounce, cooldown, multi-hand state,
-  interpolation, folder/note cards, synthetic test input.
+  gesture classification, explicit confidence gates, debounce, cooldown,
+  multi-hand state, interpolation, folder/note cards, synthetic test input, and
+  a clamp/sensitivity helper shared by the scene and one-contour paths.
 - **Dependencies:** `SANTO_HAND_MODEL`; no footage leaves the machine; no new
   library is installed by this module.
 - **I/O:** frames or synthetic landmarks → `SceneSnapshot` → Qt painting.
 - **Auth/safety:** camera controls and indicator; destructive actions require
-  ordinary confirmation and are never gesture-only.
+  ordinary confirmation and are never gesture-only. Pointing is reported as a
+  pose only — it does not grab, and there is no gesture-only action mapping.
 - **Errors:** degraded/No-camera states are reported, not hidden.
-- **Tests:** `tests/test_hand_gestures.py`, `tests/test_holo_gestures.py`.
+- **Tests:** `tests/test_hand_gestures.py` (7 tests) and
+  `tests/test_holo_gestures.py` (19 tests) cover individual gestures and
+  combinations, false activation, peace/tidy cooldowns, synthetic-clock latency
+  and sensitivity clamping; `tests/test_desktop_console.py` asserts the camera
+  indicator, disable buttons and sensitivity slider. Real-camera calibration
+  and latency remain physical QA.
 
 ## 6. Holographic Visualization Engine
 

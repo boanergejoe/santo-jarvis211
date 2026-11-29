@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT))
 
 from core import console, gesture_vision
 from core.gesture_space import (
-    PINCH_IN, GestureSpace, HandFeatures, metrics_from_landmarks, synthetic_hand,
+    PINCH_EARN, PINCH_IN, GestureSpace, HandFeatures, metrics_from_landmarks,
+    synthetic_hand,
 )
 from plugins import _hand_gesture_core as gesture_core
 from plugins import hand_gestures
@@ -231,6 +232,154 @@ class SceneTests(unittest.TestCase):
             console.update_settings(gesture_actions={"double_pinch": "run_shell_command"})
             self.assertIn(console.gesture_action("double_pinch"), console._SAFE_ACTIONS)
             self.assertEqual(console.gesture_action("double_pinch"), "none")
+
+
+class GestureCoverageTests(unittest.TestCase):
+    """Individual gestures, gates and timing from synthetic input.
+
+    Every time below comes from the explicit synthetic clock, so the latency
+    figures are state-machine latency (milliseconds to an event), not real
+    webcam latency. No camera, model or Qt widget is involved.
+    """
+
+    @staticmethod
+    def pinch_pair(space, clock, angle=0.0, radius=170.0, step=33):
+        """Two pinched hands at a fixed screen separation, rotated by ``angle``."""
+        cx, cy = W * 0.5, H * 0.12
+        ax, ay = cx - radius * math.cos(angle), cy - radius * math.sin(angle)
+        bx, by = cx + radius * math.cos(angle), cy + radius * math.sin(angle)
+        feed(space, clock, "pinch", 1.0 - ax / W, ay / H,
+             "pinch", 1.0 - bx / W, by / H, step=step)
+
+    def test_rotation_alone_turns_the_world_without_separation_change(self):
+        space = GestureSpace(W, H)
+        clock = [0.0]
+        for _ in range(4):
+            self.pinch_pair(space, clock)
+        start = (space.world or {}).get("a0")
+        self.assertIsNotNone(start)
+        for index in range(1, 9):
+            self.pinch_pair(space, clock, angle=index * 0.06)
+        self.assertEqual((space.world or {}).get("mode"), "world")
+        self.assertGreater(space.counts.get("rotate", 0), 0)
+        self.assertGreater(abs((space.world or {}).get("a0", start) - start), 0.1)
+        # The radius never changed; any zoom seen is filter settling, not a new
+        # two-hand zoom gesture.
+        self.assertLessEqual(space.counts.get("zoom", 0),
+                             space.counts.get("rotate", 0))
+
+    def test_a_still_pair_does_not_fire_zoom_or_rotate(self):
+        space = GestureSpace(W, H)
+        clock = [0.0]
+        for _ in range(10):
+            self.pinch_pair(space, clock)
+        self.assertEqual(space.counts.get("zoom", 0), 0)
+        self.assertEqual(space.counts.get("rotate", 0), 0)
+
+    def test_palm_to_fist_force_pull_is_recognised(self):
+        space = GestureSpace(W, H)
+        clock = [0.0]
+        for _ in range(3):
+            feed(space, clock, "open", .5, .5)
+        self.assertTrue(space.hands[0].open)
+        feed(space, clock, "fist", .5, .5)
+        self.assertEqual(space.counts.get("pull", 0), 1)
+        self.assertFalse(space.hands[0].open)
+        self.assertEqual(space.counts.get("grab", 0), 0)
+
+    def test_pointing_is_detected_but_does_not_grab(self):
+        space = GestureSpace(W, H)
+        clock = [0.0]
+        for _ in range(4):
+            feed(space, clock, "point", .5, .5)
+        hand = space.hands[0].features
+        self.assertTrue(hand.point)
+        self.assertEqual(hand.pose, "point")
+        self.assertEqual(space.snapshot()["hands"][0]["pose"], "point")
+        self.assertIsNone(space.drag["card"])
+        self.assertEqual(space.counts.get("grab", 0), 0)
+
+    def test_a_single_pinch_frame_cannot_grab(self):
+        space = GestureSpace(W, H)
+        clock = [0.0]
+        for _ in range(3):
+            feed(space, clock, "open", .5, .4)
+        feed(space, clock, "pinch", .5, .4)
+        feed(space, clock, "open", .5, .4)
+        self.assertGreaterEqual(PINCH_EARN, 2)
+        self.assertFalse(space.hands[0].pinch)
+        self.assertEqual(space.counts.get("grab", 0), 0)
+
+    def test_peace_and_tidy_have_a_cooldown(self):
+        space = GestureSpace(W, H)
+        clock = [0.0]
+        for _ in range(8):
+            feed(space, clock, "peace", .5, .45)
+        self.assertEqual(space.counts.get("reset", 0), 1)
+        for _ in range(8):
+            feed(space, clock, "peace", .5, .45)
+        self.assertEqual(space.counts.get("reset", 0), 1)   # 2500 ms gate
+        clock[0] += 2600
+        for _ in range(8):
+            feed(space, clock, "peace", .5, .45)
+        self.assertEqual(space.counts.get("reset", 0), 2)
+
+        sweep = GestureSpace(W, H)
+        sweep_clock = [0.0]
+
+        def sweep_down():
+            for index in range(10):
+                feed(sweep, sweep_clock, "open", .35, .28 + index * .04,
+                     "open", .65, .28 + index * .04)
+
+        sweep_down()
+        self.assertEqual(sweep.counts.get("tidy", 0), 1)
+        sweep_down()
+        self.assertEqual(sweep.counts.get("tidy", 0), 1)   # 1400 ms gate
+        sweep_clock[0] += 1500
+        sweep_down()
+        self.assertEqual(sweep.counts.get("tidy", 0), 2)
+
+    def test_synthetic_latency_is_measured_from_the_clock(self):
+        space = GestureSpace(W, H)
+        clock = [0.0]
+        card = next(c for c in space.cards if c.kind == "folder")
+        x, y = aim(card)
+        frames = 0
+        for _ in range(3):
+            feed(space, clock, "open", x, y)
+            frames += 1
+        while space.counts.get("grab", 0) == 0 and frames < 12:
+            feed(space, clock, "pinch", x, y)
+            frames += 1
+        self.assertGreater(space.counts.get("grab", 0), 0)
+        self.assertEqual(frames, 3 + PINCH_EARN)
+        self.assertEqual(clock[0], frames * 33)
+
+        peace_space = GestureSpace(W, H)
+        peace_clock = [0.0]
+        for index in range(8):
+            feed(peace_space, peace_clock, "peace", .5, .45)
+            if peace_space.counts.get("reset", 0):
+                self.assertEqual(peace_clock[0], (index + 1) * 33)
+                break
+        else:
+            self.fail("peace never fired within eight held frames")
+
+    def test_confidence_gates_and_sensitivity_are_explicit(self):
+        for name in ("MIN_DETECTION_CONFIDENCE", "MIN_PRESENCE_CONFIDENCE",
+                     "MIN_TRACKING_CONFIDENCE"):
+            value = getattr(gesture_vision, name)
+            self.assertGreater(value, 0.0)
+            self.assertLessEqual(value, 1.0)
+        self.assertGreater(gesture_vision.min_contour_area(0.0),
+                           gesture_vision.min_contour_area(1.0))
+        self.assertEqual(gesture_vision.min_contour_area(-3),
+                         gesture_vision.min_contour_area(0.0))
+        self.assertEqual(gesture_vision.min_contour_area(9),
+                         gesture_vision.min_contour_area(1.0))
+        self.assertEqual(gesture_vision.clamp_sensitivity(0), 0.0)
+        self.assertEqual(gesture_vision.clamp_sensitivity(None), 0.5)
 
 
 if __name__ == "__main__":

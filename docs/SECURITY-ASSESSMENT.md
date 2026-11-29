@@ -21,6 +21,7 @@ tests. This is an engineering assessment, not a certification.
 | MCP tools | Server commands/args/env come only from config; strict names; stderr drained. A disabled tool is refused before its process starts; central `deny` is checked for `mcp:<server>:<tool>` using the trusted source; every call gets a fresh on-screen Yes. Discovery runs on a worker thread and the panel is built only on the Qt thread. |
 | Read-only security view | `GET /api/desktop-settings` is authenticated and `no-store`; `core.security.snapshot()` omits pending-banner text and the local audit path. Credentials are display names plus configured booleans only, so a paired phone cannot turn a settings view into an export. |
 | Task control | Pause/resume/finish/cancel are cooperative engine calls from direct human clicks, the voice tool, or the text-only `/stop`. Paused work is stoppable too. No process is force-killed, no in-flight tool call is claimed undone, and the console rebuild is deferred so clicking a control cannot delete its own button mid-event. |
+| Gesture safety | Gesture recognition is Qt-free and local; the camera can be disarmed from both desktop and phone. A single pinch frame cannot grab, still hands emit no scene events, peace/tidy have cooldowns on one clock, and pointing has no action mapping. No frame, landmark or confidence value leaves the machine. |
 
 ## Findings and disposition
 
@@ -57,8 +58,9 @@ tests. This is an engineering assessment, not a certification.
 Focused suites after these fixes: event automation 18 tests, WhatsApp safety
 4 tests, access policy/security 18 tests, screen agent 19 tests, Ollama manager
 11 tests, MCP tools 16 tests plus 3 offscreen Qt panel tests, reference-gap
-controls 21 tests, desktop console 7 offscreen tests, Telegram phase 2 39
-checks, confirm gate all OK. The phone settings route and read-only security
+controls 21 tests, desktop console 8 offscreen tests, hand gestures 7 tests,
+HOLO gestures 19 tests, Telegram phase 2 39 checks, confirm gate all OK. The
+phone settings route and read-only security
 fields are covered by `tests/test_shell_routes.py` and
 `tests/test_pwa_browser.py`. The full suite must be re-run before commit; see
 `docs/DEPLOYMENT.md`.

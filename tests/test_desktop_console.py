@@ -84,6 +84,30 @@ class DesktopConsoleTests(unittest.TestCase):
             self.assertTrue(any(n["title"] == "Browser note"
                                 for n in rendered.get("notes", [])))
 
+    def test_gesture_page_has_camera_indicator_and_disable_controls(self):
+        from PyQt6.QtWidgets import QCheckBox, QLabel, QPushButton, QSlider
+
+        self.ui.show_console("gesture")
+        self.app.processEvents()
+        buttons = {b.text(): b for b in self.panel.findChildren(QPushButton)}
+        self.assertIn("ARM CAMERA", buttons)
+        self.assertIn("DISARM", buttons)
+        self.assertIn("TEST WAVE", buttons)
+        labels = {c.text(): c for c in self.panel.findChildren(QCheckBox)}
+        self.assertIn("Use the desktop webcam", labels)
+        sliders = self.panel.findChildren(QSlider)
+        self.assertTrue(sliders)
+        self.assertTrue(any("DISARM GESTURES" in text for text in buttons))
+
+        self.panel._refresh_gestures({"gestures": {
+            "camera": "running", "proximity": "off", "last": "pinch",
+            "count": 3, "message": ""}})
+        text = self.panel._gesture_state.text()
+        self.assertIn("Camera: running", text)
+        self.assertIn("3 recognised", text)
+        self.ui.show_console("overview")
+        self.app.processEvents()
+
     def test_gesture_stage_accepts_snapshot_from_a_worker_thread(self):
         from core.gesture_space import GestureSpace
         snapshot = GestureSpace().snapshot()
