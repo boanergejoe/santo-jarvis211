@@ -11,10 +11,10 @@ like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
 `v1.0.0` was source-only: a zip and tar.gz with checksums. The latest release is
-`v1.1.15` at
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.15).
+`v1.1.16` at
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.16).
 Each release includes a signed Android APK with standalone and
-desktop-remote modes, source archives and `SHA256SUMS.txt`. `v1.1.15` ships the
+desktop-remote modes, source archives and `SHA256SUMS.txt`. `v1.1.16` carries the
 MIT-licensed reference Iron Man suit, Arc Reactor sphere and Stark hub described
 in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), the mirrored phone
 settings drawer, and the Stark Console on desktop, PWA and APK: daily
@@ -24,12 +24,14 @@ local, doze-tolerant inexact alarms restored on boot; no exact-alarm permission
 is demanded, a fired task is recorded and notified, and a model answer needs a
 saved Gemini key. Installed PWAs pick the console up under `santo-shell-v11`.
 
-The pending `v1.1.16` adds standalone calls and links, native research with
-sources, a visible work log, and local/offline options. A pasted Gemini key
+`v1.1.16` also adds standalone calls and links, native research with sources, a
+credential-redacted work log, and local/offline options. A pasted Gemini key
 still saves immediately; phones without RSA in Keystore use the fallback tiers;
 named YouTube songs and videos are searched then played; and opt-in Android
-shared-storage access is available. Windows, macOS and Linux installers are not
-built; `python setup.py` is the supported desktop install path.
+shared-storage access is available. Android has no universal app-internal call
+intent, so calls and joins open the real app or meeting and still need approval
+on screen. Windows, macOS and Linux installers are not built; `python setup.py`
+is the supported desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
@@ -193,11 +195,11 @@ Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access,
 background tasks, YouTube playback, opt-in shared-storage tools, Stark Console
-and reference Iron Man suit / Arc Reactor hologram are all in the `v1.1.15`
+and reference Iron Man suit / Arc Reactor hologram are all in the `v1.1.16`
 APK. The `HOLOGRAM` style row in Settings offers suit, arc and the combined
-hub; it uses bundled art and makes no network request. The pending `v1.1.16`
-adds the calls/links, research, work-log and local-server controls described
-below. The `v1.1.12` capability ports are desktop/source-side only.
+hub; it uses bundled art and makes no network request. `v1.1.16` also adds the
+calls/links, research, work-log and local-server controls described below. The
+`v1.1.12` capability ports are desktop/source-side only.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and

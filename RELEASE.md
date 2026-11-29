@@ -7,12 +7,14 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
-### Pending — `v1.1.16` Calls, research, work log and local/offline speech
+### Published — `v1.1.16` Calls, research, work log and local/offline speech
 
-`v1.1.16` is **not tagged or published**. It will be built from a new commit
-only after a fresh green CI run; `v1.1.13`, `v1.1.14` and `v1.1.15` tags and
-assets are left exactly as published. It keeps the `v1.1.15` Stark Console and
-adds:
+`v1.1.16` is tagged at `b1c3fbd` and published at
+<https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.16>.
+The full CI matrix passed in run `46264598146` at `b1c3fbd` (all seven jobs
+green); Release run `46267413752` succeeded. `v1.1.13`, `v1.1.14` and `v1.1.15`
+tags and assets were verified unchanged. It keeps the `v1.1.15` Stark Console
+and adds:
 
 - **Phone calls and links** — standalone Android now exposes 34 native tools.
   `dial_number` opens the dialler with a reviewed number; `open_chat` opens a
@@ -42,12 +44,12 @@ adds:
 - The PWA service worker cache stays at `santo-shell-v11`; its work log comes
   from authenticated `/api/console/work-log`, never from the offline shell cache.
 
-Coverage is extended by `test_worklog.py`, expanded `test_standalone_ui.py`
+Coverage was extended by `test_worklog.py`, expanded `test_standalone_ui.py`
 source/browser checks (34 tools, call/research controls, local model settings,
 offline speech and the cleartext boundary), and a successful
 `compileDebugKotlin compileDebugJavaWithJavac` build with JDK 21 and SDK 34.
-The release gate is a new green CI commit; no release notes, tag or asset from
-an earlier version are rewritten.
+The release gate was run `46264598146`; no release notes, tag or asset from an
+earlier version were rewritten.
 
 ### Published — `v1.1.15` Stark Console, gestures and safe research downloads
 
@@ -138,6 +140,24 @@ transport race once so it cannot fail a release gate.
 
 ### Published releases
 
+- `v1.1.16` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.16>. It was
+  tagged at `b1c3fbd`; the full CI matrix passed in run `46264598146` (all seven
+  jobs green) and Release run `46267413752` succeeded. The four published assets
+  are exactly `santo-remote-v1.1.16.apk`,
+  `santo-jarvis-v1.1.16-source.zip`, `santo-jarvis-v1.1.16-source.tar.gz` and
+  `SHA256SUMS.txt`. All three downloaded assets matched the checksum file: APK
+  `a22b6fe6e5233414f0def3090b7f5cb5b281f12eb536626d41a7f1275fcacffc`, source
+  zip `aece5f5856eae396e6f82f4c44fd364057e666393951cad1b01ae6bfbc6bd280`,
+  source tar.gz
+  `da1d20e375fc2ed9c7a5e0bdc5b5af249680313ff83c24c80e60023f8fdf3ed6`;
+  `SHA256SUMS.txt` itself hashes to
+  `dbcb20dba31f91bc4ee289d59af3d36a648228dc433438b8f6d6863166e2b6cb`.
+  `aapt dump badging` reported `versionCode='10116'` and
+  `versionName='1.1.16'`; the APK Signature Block signer certificate SHA-256 is
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`. The
+  `v1.1.13`, `v1.1.14` and `v1.1.15` assets were redownloaded and matched their
+  recorded hashes. Physical-device QA remains pending.
 - `v1.1.15` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.15>. It was
   tagged at `ed1f3f7`; the full CI matrix passed in run `46257702870` (all seven
