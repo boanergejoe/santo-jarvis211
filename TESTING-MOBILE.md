@@ -30,7 +30,7 @@ python -m playwright install chromium
 Use `SANTO_SKIP_BROWSER=1 python tests/run_all.py` on a machine where Chromium
 cannot be installed; the Python-side checks still run.
 
-### Recorded results — 2026-11-28
+### Recorded results — 2026-11-28/29
 
 | Check | Environment | Result |
 |---|---|---|
@@ -52,8 +52,9 @@ cannot be installed; the Python-side checks still run.
 | GitHub Release `v1.1.7` | Release run `46197504972`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `28c5c59ed54ee6c29280e0736ed21bb9f143d2fc09a0b4bb93315017d0291067`; signer digest `0b363b3a…79c7bc`, `versionCode='10107'`, `versionName='1.1.7'` verified; inconclusive key saves, screen access and background tasks are in the signed build |
 | GitHub Release `v1.1.8` | Release run `46198354834`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `4fb5cbc42d7e3559df1a32230451ed520b2db75caf7447d534063d4ede16a188`; signer digest `0b363b3a…79c7bc`, `versionCode='10108'`, `versionName='1.1.8'` verified; foreground and accessibility services declared in the signed manifest |
 | GitHub Release `v1.1.9` | Release run `46203181912`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `47d9d329067d432f07b574659d673e10b6719fbe922e22fe1789ea952d94429a`; signer digest `0b363b3a…79c7bc`, `versionCode='10109'`, `versionName='1.1.9'` verified; auto-save and visible rejection reason included in the signed build. Field report from a physical phone: storage failed with `no such algorithm: RSA for provider AndroidKeyStore`; fixed in `v1.1.10`. |
-| GitHub Release `v1.1.10` | Release run `46205895229`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `1f9fdbaf1babb9310ed08d52dce27c5af05a239bf3b409f016d1349de7088c5e`; signer digest `0b363b3a…79c7bc`, `versionCode='10110'`, `versionName='1.1.10'` verified; RSA → Keystore AES → device-local AES cascade included in the signed build |
-| Physical Android device | Infinix X669 attached, ADB transport unauthorized/offline | Pending — no install or display check could run; see [RELEASE.md](RELEASE.md) |
+| GitHub Release `v1.1.10` | Release run `46205895229`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `1f9fdbaf1babb9310ed08d52dce27c5af05a239bf3b409f016d1349de7088c5e`; signer digest `0b363b3a…79c7bc`, `versionCode='10110'`, `versionName='1.1.10'` verified; RSA → Keystore AES → device-local AES cascade included in the signed build. User later confirmed the phone connects. |
+| GitHub Release `v1.1.11` | Release run `46209093868`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `2af9fd0c886af5a752fb7da801185872d3397c8d0b2e1e86d4cc7ef44096ac3a`; signer digest `0b363b3a…79c7bc`, `versionCode='10111'`, `versionName='1.1.11'` verified; `play_youtube`, shared-storage tools, FileProvider, All files access and the refined launcher art are in the signed build |
+| Physical Android device | Infinix X669 attached, ADB transport unauthorized/offline | Pending — no automated install or display check could run; `v1.1.11` YouTube playback, All files access and icon need a physical-device test; see [RELEASE.md](RELEASE.md) |
 | Physical iPhone / iPad | Not available | Pending |
 
 These results are a release gate for the automated and emulator layers only.

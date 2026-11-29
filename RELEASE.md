@@ -7,13 +7,22 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
-- `v1.1.11` is **prepared and awaiting release**. It adds a native search-then-play
-  `play_youtube` tool for named songs and videos, opt-in All files access to Android
-  shared storage (Downloads, Documents, DCIM, Music and similar folders), `find_files`
-  and `open_file`, and a refined cyan legacy/adaptive/round launcher icon. The Gemini
-  key auto-save, visible rejection reason and redaction behavior from `v1.1.9`–`v1.1.10`
-  are unchanged. This section will record the tag, CI run and verified APK hash after
-  publication.
+- `v1.1.11` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.11>. It was
+  tagged at `d76792c`, whose full CI matrix passed, and Release run
+  `46209093868` succeeded. It keeps the official signing identity and the
+  `santo-remote-vX.Y.Z.apk` filename. The signed APK hash is
+  `2af9fd0c886af5a752fb7da801185872d3397c8d0b2e1e86d4cc7ef44096ac3a`; it was
+  independently checked with `apksigner verify --print-certs` (signer digest
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`) and
+  `aapt dump badging` (`versionCode='10111'`, `versionName='1.1.11'`). It adds a
+  native search-then-play `play_youtube` tool for named songs and videos, opt-in
+  All files access to Android shared storage (Downloads, Documents, DCIM, Music
+  and similar folders), `find_files` and `open_file`, and a refined cyan
+  legacy/adaptive/round launcher icon. The Gemini key auto-save, visible rejection
+  reason and redaction behavior from `v1.1.9`–`v1.1.10` are unchanged. All four
+  downloaded assets matched `SHA256SUMS.txt`. Physical-device QA for the new
+  YouTube and file flows remains pending.
 - `v1.1.10` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.10>. It was
   tagged at `c603876`, whose full CI matrix passed, and Release run
@@ -186,9 +195,9 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 - `v1.1.5`: same asset layout and filename pattern, with the standalone mode
   added to the APK. Direct APK:
   <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.5/santo-remote-v1.1.5.apk>.
-- `v1.1.6`–`v1.1.10`: same four assets and filename pattern. Direct APK for the
-  current `v1.1.10`:
-  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.10/santo-remote-v1.1.10.apk>.
+- `v1.1.6`–`v1.1.11`: same four assets and filename pattern. Direct APK for the
+  current `v1.1.11`:
+  <https://github.com/boanergejoe/santo-jarvis211/releases/download/v1.1.11/santo-remote-v1.1.11.apk>.
   Keep using the latest GitHub Release link rather than a hardcoded version if
   you want the current build.
 - No Windows installer, macOS app bundle or Linux package. Those are deliberate

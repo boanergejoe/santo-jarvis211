@@ -10,16 +10,15 @@ it with **Add to Home Screen** / **Install app**, after which it opens full-scre
 like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
-`v1.0.0` was source-only: a zip and tar.gz with checksums. The current published
-release, `v1.1.10`, is **downloadable** from
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.10):
+`v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
+`v1.1.11`, is **published and downloadable** from
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.11):
 it includes a signed Android APK with standalone and desktop-remote modes,
 source archives and `SHA256SUMS.txt`, saves a pasted Gemini key on the phone
-immediately, and also works on phones whose Keystore has no RSA. `v1.1.11` is
-prepared with search-and-play YouTube requests, opt-in shared-storage access and
-a refined cyan icon; its link will be added here after publication. Windows,
-macOS and Linux installers are not built; `python setup.py` is the supported
-desktop install path.
+immediately, works on phones whose Keystore has no RSA, searches then plays named
+YouTube songs and videos, offers opt-in Android shared-storage access, and ships
+a refined cyan icon. Windows, macOS and Linux installers are not built;
+`python setup.py` is the supported desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
@@ -179,10 +178,9 @@ The phone is a real voice endpoint, not just a text dashboard:
 
 Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
-is bundled inside the APK. The live key check, phone tools, screen access and
-background tasks described below are in the published `v1.1.10` APK; YouTube
-playback, opt-in shared-storage tools and the refined cyan icon are prepared for
-`v1.1.11`.
+is bundled inside the APK. The live key check, phone tools, screen access,
+background tasks, YouTube playback, opt-in shared-storage tools and the refined
+cyan icon described below are all in the published `v1.1.11` APK.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
