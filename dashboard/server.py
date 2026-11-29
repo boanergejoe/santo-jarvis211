@@ -1725,7 +1725,10 @@ class DashboardServer:
             body = await req.json()
             action = str(body.get("action") or "").strip()
             allowed = {"clear_chat", "new_chat", "gesture_start", "gesture_stop",
-                       "gesture_test", "research"}
+                       "gesture_test", "gesture_scene_demo", "gesture_scene_tidy",
+                       "gesture_scene_open", "gesture_scene_close",
+                       "gesture_scene_summary", "gesture_scene_reset",
+                       "gesture_scene_explode", "gesture_scene_assemble", "research"}
             if action not in allowed:
                 return JSONResponse({"error": "Unknown console action"}, status_code=400)
             result = {}

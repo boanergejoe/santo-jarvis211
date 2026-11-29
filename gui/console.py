@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices, QFont
 from PyQt6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from gui.gesture_stage import GestureStage
 from gui.palette import C
 from gui.style import DISPLAY_CSS, btn_css, hud_font, mono_font, px_font, scroll_css
 
@@ -42,7 +43,10 @@ PAGES = (
     ("settings",  "SETTINGS"),
 )
 
-GESTURES = ("wave", "swipe_left", "swipe_right", "palm_hover", "double_wave")
+GESTURES = (
+    "wave", "swipe_left", "swipe_right", "palm_hover", "double_wave",
+    "grab", "tap", "double_pinch", "fling", "zoom", "rotate", "peace", "tidy",
+)
 ACTIONS = ("none", "next_track", "previous_track", "play_pause", "screenshot",
            "wake", "stop", "new_chat")
 AGENTS = ("general", "researcher")
@@ -483,6 +487,22 @@ class ConsolePanel(QWidget):
         row.addWidget(self._button("TEST WAVE", lambda: self._request("gesture_test", {})))
         lay.addWidget(box)
 
+        box = self._section("HOLO GESTURE STAGE")
+        scene = QVBoxLayout(box)
+        self._gesture_stage = GestureStage(box)
+        scene.addWidget(self._gesture_stage)
+        row = QHBoxLayout()
+        row.addWidget(self._button("DEMO SCENE", lambda: self._request("gesture_scene_demo", {})))
+        row.addWidget(self._button("TIDY GRID", lambda: self._request("gesture_scene_tidy", {})))
+        row.addWidget(self._button("OPEN CARD", lambda: self._request("gesture_scene_open", {})))
+        row.addWidget(self._button("RESET", lambda: self._request("gesture_scene_reset", {})))
+        scene.addLayout(row)
+        self._scene_state = self._label(
+            "Pinch to grab · flick to throw · double-pinch opens · two hands zoom/turn · "
+            "peace resets · two open palms swept down tidy the grid.", dim=True)
+        scene.addWidget(self._scene_state)
+        lay.addWidget(box)
+
         box = self._section("PREFERENCES")
         form = QFormLayout(box)
         self._g_camera = QCheckBox("Use the desktop webcam")
@@ -604,6 +624,22 @@ class ConsolePanel(QWidget):
             self._tick()
             return
         self._render_overview(state)
+        if isinstance(state.get("gesture_scene"), dict):
+            self._apply_gesture_scene(state["gesture_scene"])
+
+    @pyqtSlot(object)
+    def _apply_gesture_scene(self, snapshot: dict) -> None:
+        """Thread-safe slot: worker threads publish scene snapshots here."""
+        stage = getattr(self, "_gesture_stage", None)
+        if stage is not None:
+            stage.set_snapshot(snapshot)
+        label = getattr(self, "_scene_state", None)
+        if label is not None and isinstance(snapshot, dict):
+            counts = snapshot.get("counts") or {}
+            events = [str(e.get("event") or "") for e in
+                      (snapshot.get("events") or [])[-2:] if isinstance(e, dict)]
+            if counts or events:
+                label.setText(" · ".join(events) or "Gesture scene live")
 
     def _on_action_result(self, action: str, result: dict) -> None:
         result = result if isinstance(result, dict) else {}
@@ -615,6 +651,8 @@ class ConsolePanel(QWidget):
                 self._win._log.append_log(f"SYS: {str(message)[:200]}")
             except Exception:
                 pass
+        if isinstance(result.get("gesture_scene"), dict):
+            self._apply_gesture_scene(result["gesture_scene"])
         self._tick()
 
     # ── live actions ──────────────────────────────────────────────────────────
@@ -1063,11 +1101,13 @@ class ConsolePanel(QWidget):
         status = (state or {}).get("gestures") or _store().gesture_status()
         label = getattr(self, "_gesture_state", None)
         if label is not None:
+            scene = (state or {}).get("gesture_scene") or _store().gesture_scene()
+            objects = len(scene.get("cards") or []) if isinstance(scene, dict) else 0
             label.setText(
                 f"Camera: {status.get('camera', 'off')} · "
                 f"Proximity: {status.get('proximity', 'off')} · "
                 f"Last: {status.get('last', 'none')} · "
-                f"{status.get('count', 0)} recognised"
+                f"{status.get('count', 0)} recognised · {objects} scene objects"
             )
 
     def _load_settings(self) -> None:

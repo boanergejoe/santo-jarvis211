@@ -82,6 +82,7 @@ It's not just an assistant — it's an extension of your digital life.
 | 🛰️ Command-Center HUD | Glass panels, ring gauges, network sparkline, a transcript-style log and one TASKS / ROUTINES panel |
 | ⚛️ 3-D Reactor Core | A depth-cued sphere with gyro rings, drawn in software at ~5 ms a frame — the classic face is still one setting away |
 | ⚛️ Stark Hub HUD | `face → core → dual`: the reference Iron Man suit is projected over its Arc Reactor emitter, driven by one audio level, with pedestal motes, torso rings and chest ripples |
+| ✋ HOLO Hand Gestures | Webcam hand tracking in the Stark Console: pinch to grab, flick to throw, double-pinch to open, two hands to zoom/rotate, peace to reset, a two-palm sweep to tidy the grid, and pinch-twist for wireframe 3D props — all on a worker thread, with every mapped action still allow-listed |
 | 🫧 Arc Reactor Bubble | A draggable, always-on-top bubble that tracks the real session state and expands into a triage card when a tool has something to report |
 | 🦾 Hologram Projections | The exact AbuZar-Ansarii/Jarvis design (MIT): translucent Iron Man suit, Arc Reactor sphere, or both — QPainter on desktop, Canvas2D on phone, no GPU or extra packages |
 | 👄 Real Lip-Sync | ~50 mouth shapes a second from the audio's formants **and** the transcript — closures, spreads and rounds, not a volume meter |
@@ -1119,6 +1120,8 @@ santo-jarvis211/
 │   ├── system_overlay.py     # Always-on-top Arc Reactor Bubble and expandable triage card
 │   ├── widgets.py            # Glass panels, gauges, sparkline, log, task and routine rows
 │   ├── window.py             # MainWindow — header, columns, drawers, content panel
+│   ├── console.py            # Stark Console pages, including the HOLO gesture page
+│   ├── gesture_stage.py      # QPainter view of cards, hands and 3D props
 │   ├── overlays.py           # Setup, customise, memory, plugins, audio overlays
 │   ├── providers_panel.py    # ENGINE & PROVIDERS
 │   └── metrics.py            # CPU / RAM / GPU / network readings
@@ -1161,7 +1164,7 @@ santo-jarvis211/
 │   ├── system_triage.py      # Real CPU/RAM/temp/GPU/battery readings, no invented score
 │   ├── optical_solver.py     # Solve a screen-visible or typed problem; says so if blind
 │   ├── telegram_bridge.py    # Drive S.A.N.T.O from Telegram with allow-listed questions
-│   ├── hand_gestures.py      # Allow-listed webcam gestures for media controls
+│   ├── hand_gestures.py      # Voice control for the HOLO gesture scene and media gestures
 │   ├── screen_summarizer.py  # Read visible text and present it as a review
 │   ├── notes_knowledge.py    # Local notes and knowledge for the console
 │   ├── email_triage.py       # Sort pasted email into decisions and drafts
@@ -1175,7 +1178,7 @@ santo-jarvis211/
 │   ├── crypto_quote.py       # Real CoinGecko quotes
 │   ├── interpreter.py        # Turn-based interpreter
 │   ├── _store.py             # Shared plugin state helpers
-│   └── _hand_gesture_core.py # Shared gesture classifier (loader skips it)
+│   └── _hand_gesture_core.py # Worker-thread camera controller + scene bridge (loader skips it)
 ├── actions/                  # Bundled skills — each self-describes via a TOOL dict + handler
 │                             #   Everything here drives the COMPUTER, which is what decides
 │                             #   whether a new skill belongs in this folder at all.
@@ -1251,6 +1254,8 @@ santo-jarvis211/
 │   ├── audio_devices.py      # Microphone / speaker list — filtered, measured, resolved by name
 │   ├── plugin_loader.py      # Plugin engine — discovery, validation, crash isolation
 │   ├── action_loader.py      # Bundled-action engine — the built-in twin of plugin_loader
+│   ├── gesture_space.py      # Worker-thread HOLO gesture state machine and scene (MIT)
+│   ├── gesture_vision.py     # Optional MediaPipe landmarks, OpenCV fallback; no Qt
 │   └── wake_word.py          # Local "Hey Santo" detector — own thread, offline, opt-in
 └── config/
     ├── api_keys.json         # API key, name, voice, colour, toggles — created on first launch (git-ignored)

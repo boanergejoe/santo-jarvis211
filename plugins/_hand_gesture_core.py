@@ -1,16 +1,16 @@
 """plugins/_hand_gesture_core.py — camera hand gestures for the desktop console.
 
 No Qt here. This module runs on a worker thread and only talks to the UI through
-the thread-safe methods on `player` (write_log / show_content) and to the rest of
-the app through core.console. If OpenCV or a camera is missing it says so and
-stays offline; it never raises into the plugin loader.
+the thread-safe methods on `player` (write_log / show_content / show_gesture_stage)
+and to the rest of the app through core.console. If OpenCV or a camera is missing
+it says so and stays offline; it never raises into the plugin loader.
 
-Detection is deliberately simple and dependency-free: a skin-colour mask plus
-frame difference gives the moving hand's position. Left/right motion becomes a
-swipe, a reversal inside a short window becomes a double wave, and a large,
-nearly still mask held in the middle becomes a palm hover. MediaPipe would be
-more precise, but it is optional and this works on every install that already
-has the webcam preview.
+`core.gesture_vision` extracts up to two hands from each frame — real MediaPipe
+landmarks when an optional local model is present, otherwise OpenCV hull features.
+`core.gesture_space` turns those hands into a HOLO-style scene: pinch/grab, drag,
+flick, double-pinch open, two-hand zoom/rotate, peace reset, tidy grid and 3D
+props. The older skin/motion classifier still handles plain swipes when no hand
+is recognised, so the existing media mappings keep working.
 """
 from __future__ import annotations
 
@@ -20,7 +20,8 @@ from collections import deque
 
 import numpy as np
 
-from core import console
+from core import console, gesture_vision
+from core.gesture_space import GestureSpace
 
 _GESTURES = {
     "wave": "next_track",
@@ -32,6 +33,32 @@ _GESTURES = {
     "double_wave": "screenshot",
     "double": "screenshot",
 }
+
+_SCENE_W, _SCENE_H = 1280, 720
+_STAGE_INTERVAL = 0.08           # ~12 snapshots/sec is plenty for a HUD stage
+_SCENE_NOTICE = (
+    "open_folder", "close_folder", "open_note", "double_pinch", "fling",
+    "summarize", "reset", "tidy", "dock", "dismiss", "explode", "assemble",
+)
+
+
+def _scene_notes() -> list[dict] | None:
+    """Use the user's console notes as scene folders when they exist."""
+    try:
+        rows = console.notes()[:24]
+        notes = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            tags = row.get("tags") or ["NOTES"]
+            notes.append({
+                "title": str(row.get("title") or "Untitled note")[:80],
+                "text": str(row.get("text") or "")[:2000],
+                "tags": tags if isinstance(tags, (list, tuple)) else ["NOTES"],
+            })
+        return notes or None
+    except Exception:
+        return None
 
 
 def _run_action(action: str) -> str:
@@ -75,6 +102,36 @@ class GestureController:
         self._thread: threading.Thread | None = None
         self._player = None
         self._say = None
+        self._space: GestureSpace | None = None
+        self._last_snapshot: dict = {}
+
+    def space(self) -> GestureSpace:
+        """The single worker-thread scene, created lazily for tests/offline use."""
+        with self._lock:
+            if self._space is None:
+                self._space = GestureSpace(
+                    _SCENE_W, _SCENE_H, notes=_scene_notes(),
+                    clock=lambda: time.monotonic() * 1000.0)
+            return self._space
+
+    def snapshot(self) -> dict:
+        """A plain-JSON copy of the last published scene state."""
+        with self._lock:
+            return dict(self._last_snapshot)
+
+    def _publish(self, snapshot: dict | None, player=None) -> None:
+        snapshot = dict(snapshot or {})
+        with self._lock:
+            self._last_snapshot = snapshot
+        console.set_gesture_scene(snapshot)
+        target = self._player if player is None else player
+        if target is not None:
+            try:
+                stage = getattr(target, "show_gesture_stage", None)
+                if callable(stage):
+                    stage(snapshot)
+            except Exception:
+                pass
 
     @property
     def running(self) -> bool:
@@ -91,11 +148,15 @@ class GestureController:
                 return False, f"OpenCV is not installed ({e})."
             self._stop.clear()
             self._player, self._say = player, say
+            try:
+                self.space().reset(emit=False)
+            except Exception:
+                pass
             console.set_gesture_status(camera="starting", message="Starting camera gestures…")
             self._thread = threading.Thread(target=self._loop, daemon=True,
                                             name="hand-gestures")
             self._thread.start()
-            return True, "Camera gestures armed. Wave at the webcam."
+            return True, "Camera gestures armed. Wave, pinch, drag, flick or use two hands."
 
     def stop(self) -> tuple[bool, str]:
         with self._lock:
@@ -128,64 +189,146 @@ class GestureController:
         state["running"] = self.running
         return state
 
+    def scene(self, action: str = "scene", player=None) -> tuple[bool, str]:
+        """Run an allow-listed scene control without touching Qt or the camera."""
+        try:
+            space = self.space()
+            action = str(action or "scene").strip().lower()
+            aliases = {"organise": "tidy", "organize": "tidy", "grid": "tidy",
+                       "restore": "reset", "gist": "summary", "open_folder": "open",
+                       "close_folder": "close"}
+            action = aliases.get(action, action)
+            if action in ("report", "snapshot"):
+                message = space.scene_action("scene")
+            else:
+                message = space.scene_action(action)
+            if action == "demo":
+                # A demo returns its own summary; publish the full state below.
+                for event in space.drain_events(limit=40):
+                    self._log(f"SYS: Gesture demo {event.get('event', '')}: "
+                              f"{event.get('detail', '')}", player)
+            self._publish(space.snapshot(), player)
+            return True, message
+        except Exception as e:
+            return False, f"Gesture scene failed: {type(e).__name__}: {e}"
+
+    def _handle_scene_events(self, space: GestureSpace, now: float) -> None:
+        """Turn scene events into console state, safe actions and AI feedback."""
+        events = space.drain_events()
+        if not events:
+            return
+        settings = console.settings()
+        for event in events:
+            name = str(event.get("event") or "")
+            detail = str(event.get("detail") or "")
+            action = console.gesture_action(name)
+            done = _run_action(action) if action and action != "none" else ""
+            console.note_gesture(name, action)
+            self._log(f"SYS: Gesture scene {name}: {detail}")
+            if name in _SCENE_NOTICE and self._player is not None:
+                try:
+                    text = str(event.get("text") or "").strip()
+                    body = f"{name.replace('_', ' ').title()}: {detail}"
+                    if text:
+                        body += f"\n{text[:300]}"
+                    self._player.show_content("GESTURE SCENE", body)
+                except Exception:
+                    pass
+            if (name in _SCENE_NOTICE and settings.get("gesture_voice_feedback")
+                    and callable(self._say)):
+                try:
+                    self._say(f"[GESTURE SCENE] The user made a "
+                              f"{name.replace('_', ' ')} gesture in the gesture scene. "
+                              f"Say in one short sentence what happened. "
+                              f"Detail: {detail[:120]}. Do not call a tool.")
+                except Exception:
+                    pass
+
     # ── the recogniser ────────────────────────────────────────────────────────
     def _loop(self) -> None:
         import cv2
 
         cap = None
+        space = self.space()
         try:
             cap = cv2.VideoCapture(0)
             if not cap.isOpened():
                 console.set_gesture_status(camera="error", message="No webcam is available")
                 self._log("ERR: No webcam available for hand gestures.")
                 return
-            console.set_gesture_status(camera="running",
-                                       message="Camera gestures armed — wave, hold or double-wave")
-            self._log("SYS: Camera gestures armed.")
+            console.set_gesture_status(
+                camera="running",
+                message="HOLO gestures armed — pinch, drag, flick, two hands, peace")
+            self._log("SYS: HOLO gesture scene armed.")
             prev = None
             trail: deque = deque(maxlen=14)
             still_since = 0.0
             last_fire = 0.0
+            last_tick = time.monotonic()
+            last_stage = 0.0
             while not self._stop.is_set():
                 ok, frame = cap.read()
                 if not ok:
                     time.sleep(0.1)
                     continue
-                small = cv2.resize(frame, (160, 120))
-                small = cv2.flip(small, 1)
-                ycrcb = cv2.cvtColor(small, cv2.COLOR_BGR2YCrCb)
-                mask = cv2.inRange(ycrcb, (0, 133, 77), (255, 173, 127))
-                if prev is not None:
-                    diff = cv2.absdiff(mask, prev)
-                    diff = cv2.morphologyEx(diff, cv2.MORPH_OPEN,
-                                            np.ones((3, 3), np.uint8))
-                    diff = cv2.dilate(diff, np.ones((5, 5), np.uint8), iterations=1)
-                    contours, _ = cv2.findContours(diff, cv2.RETR_EXTERNAL,
-                                                   cv2.CHAIN_APPROX_SIMPLE)
-                    if contours:
-                        contour = max(contours, key=cv2.contourArea)
-                        area = float(cv2.contourArea(contour))
-                        settings = console.settings()
-                        threshold = 90.0 - 55.0 * float(settings.get("gesture_sensitivity") or 0.5)
-                        if area >= threshold:
-                            cx = 80
-                            moment = cv2.moments(contour)
-                            if moment.get("m00"):
-                                cx = int(moment["m10"] / moment["m00"])
-                            trail.append((time.monotonic(), cx / 160.0))
+                now = time.monotonic()
+                dt = max(0.0, min(0.1, now - last_tick))
+                last_tick = now
+                settings = console.settings()
+
+                # Up to two hands: MediaPipe landmarks if a local model exists,
+                # otherwise the OpenCV hull fallback. Always on this worker thread.
+                hands = gesture_vision.detect_hands(
+                    frame, _SCENE_W, _SCENE_H,
+                    settings.get("gesture_sensitivity", 0.5))
+                space.ingest(hands)
+                space.step(dt)
+                self._handle_scene_events(space, now)
+                if now - last_stage >= _STAGE_INTERVAL:
+                    self._publish(space.snapshot())
+                    last_stage = now
+
+                if hands:
+                    prev = None
+                    trail.clear()
+                    still_since = 0.0
+                else:
+                    # The old one-contour media gestures still work when the
+                    # hand finder has nothing to lock onto.
+                    small = cv2.resize(frame, (160, 120))
+                    small = cv2.flip(small, 1)
+                    ycrcb = cv2.cvtColor(small, cv2.COLOR_BGR2YCrCb)
+                    mask = cv2.inRange(ycrcb, (0, 133, 77), (255, 173, 127))
+                    if prev is not None:
+                        diff = cv2.absdiff(mask, prev)
+                        diff = cv2.morphologyEx(diff, cv2.MORPH_OPEN,
+                                                np.ones((3, 3), np.uint8))
+                        diff = cv2.dilate(diff, np.ones((5, 5), np.uint8), iterations=1)
+                        contours, _ = cv2.findContours(diff, cv2.RETR_EXTERNAL,
+                                                       cv2.CHAIN_APPROX_SIMPLE)
+                        if contours:
+                            contour = max(contours, key=cv2.contourArea)
+                            area = float(cv2.contourArea(contour))
+                            threshold = 90.0 - 55.0 * float(
+                                settings.get("gesture_sensitivity") or 0.5)
+                            if area >= threshold:
+                                cx = 80
+                                moment = cv2.moments(contour)
+                                if moment.get("m00"):
+                                    cx = int(moment["m10"] / moment["m00"])
+                                trail.append((now, cx / 160.0))
+                                still_since = 0.0
+                            elif trail:
+                                if not still_since:
+                                    still_since = now
+                        gesture = self._classify(trail, still_since)
+                        if gesture and now - last_fire > 1.4:
+                            last_fire = now
+                            self._fire(gesture)
+                            trail.clear()
                             still_since = 0.0
-                        elif trail:
-                            if not still_since:
-                                still_since = time.monotonic()
-                    gesture = self._classify(trail, still_since)
-                    now = time.monotonic()
-                    if gesture and now - last_fire > 1.4:
-                        last_fire = now
-                        self._fire(gesture)
-                        trail.clear()
-                        still_since = 0.0
-                prev = mask
-                time.sleep(0.03)
+                    prev = mask
+                time.sleep(0.02)
         except Exception as e:
             console.set_gesture_status(camera="error", message=f"Gesture camera stopped: {e}")
             self._log(f"ERR: Gesture recogniser stopped — {e}")
@@ -195,6 +338,10 @@ class GestureController:
                     cap.release()
                 except Exception:
                     pass
+            try:
+                self._publish(space.snapshot())
+            except Exception:
+                pass
             if not self._stop.is_set():
                 console.set_gesture_status(camera="off", message="Camera gestures stopped")
 
@@ -221,8 +368,8 @@ class GestureController:
         direction = moves[-1]
         return "swipe_right" if direction > 0 else "swipe_left"
 
-    def _log(self, text: str) -> None:
-        player = self._player
+    def _log(self, text: str, player=None) -> None:
+        player = self._player if player is None else player
         if player is not None:
             try:
                 player.write_log(text)

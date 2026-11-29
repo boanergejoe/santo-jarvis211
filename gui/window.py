@@ -125,6 +125,7 @@ class MainWindow(QMainWindow):
     _console_show_sig = pyqtSignal(str)                     # open a console page by key
     _console_action_sig = pyqtSignal(str, object)           # (action, payload) → main.py
     _console_result_sig = pyqtSignal(str, object)           # (action, result) → console
+    _gesture_scene_sig = pyqtSignal(object)                 # worker → gesture stage
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -447,6 +448,7 @@ class MainWindow(QMainWindow):
         self._console_show_sig.connect(self._show_console)
         self._console_action_sig.connect(self._request_console_action)
         self._console_result_sig.connect(self._console._on_action_result)
+        self._gesture_scene_sig.connect(self._console._apply_gesture_scene)
         self._console.action_requested.connect(self._console_action_sig.emit)
         self._console.mode_changed.connect(self._on_console_mode)
         self._cam_stop = threading.Event()

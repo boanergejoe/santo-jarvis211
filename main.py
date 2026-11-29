@@ -2631,7 +2631,7 @@ class JarvisLive:
             if dash is not None:
                 await dash._command_queue.put(instruction)
             return {"queued": False, "message": "Queued until the assistant connects."}
-        if action in ("gesture_start", "gesture_stop", "gesture_test"):
+        if action in ("gesture_start", "gesture_stop", "gesture_test") or action.startswith("gesture_scene_"):
             try:
                 from plugins._hand_gesture_core import controller
                 say = self.plugin_say
@@ -2640,9 +2640,13 @@ class JarvisLive:
                     ok, msg = await asyncio.to_thread(controller.start, ui, say)
                 elif action == "gesture_stop":
                     ok, msg = await asyncio.to_thread(controller.stop)
-                else:
+                elif action == "gesture_test":
                     ok, msg = await asyncio.to_thread(controller.test, ui)
-                return {"ok": ok, "message": msg, "gestures": controller.status()}
+                else:
+                    scene_action = action[len("gesture_scene_"):]
+                    ok, msg = await asyncio.to_thread(controller.scene, scene_action, ui)
+                return {"ok": ok, "message": msg, "gestures": controller.status(),
+                        "gesture_scene": controller.snapshot()}
             except Exception as e:
                 return {"ok": False, "message": f"{type(e).__name__}: {e}"}
         return {"error": "Unknown console action"}

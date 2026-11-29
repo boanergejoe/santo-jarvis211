@@ -51,6 +51,25 @@ DEFAULT_SETTINGS = {
         "palm_hover": "play_pause",
         "double_wave": "screenshot",
         "double": "screenshot",
+        # HOLO-style scene events are mapped to nothing until the user asks for
+        # one of the allow-listed actions. The scene itself still runs locally.
+        "grab": "none",
+        "tap": "none",
+        "double_pinch": "none",
+        "open_folder": "none",
+        "close_folder": "none",
+        "open_note": "none",
+        "fling": "none",
+        "dismiss": "none",
+        "dock": "none",
+        "zoom": "none",
+        "rotate": "none",
+        "peace": "none",
+        "reset": "none",
+        "tidy": "none",
+        "summarize": "none",
+        "explode": "none",
+        "assemble": "none",
     },
 }
 
@@ -682,6 +701,7 @@ def snapshot() -> dict:
         "artifacts": artifacts(),
         "work_log": work_log(),
         "gestures": gesture_status(),
+        "gesture_scene": gesture_scene(),
         "server_time": time.time(),
     }
 
@@ -695,6 +715,43 @@ _GESTURE_STATE = {
     "message": "Gestures offline",
     "at": 0.0,
 }
+# A read-only copy of the worker-thread gesture scene. It is deliberately a
+# small JSON shape: the Qt stage, PWA and assistant can all show it without
+# importing the gesture engine or touching a camera frame.
+_GESTURE_SCENE: dict = {}
+
+
+def gesture_scene() -> dict:
+    with _LOCK:
+        return dict(_GESTURE_SCENE)
+
+
+def set_gesture_scene(snapshot: dict | None) -> dict:
+    """Publish a thin copy of the live gesture scene; never holds Qt or frames."""
+    with _LOCK:
+        _GESTURE_SCENE.clear()
+        if isinstance(snapshot, dict):
+            cards = [dict(c) for c in (snapshot.get("cards") or [])[:40]
+                     if isinstance(c, dict)]
+            hands = [dict(h) for h in (snapshot.get("hands") or [])[:2]
+                     if isinstance(h, dict)]
+            events = [dict(e) for e in (snapshot.get("events") or [])[-12:]
+                      if isinstance(e, dict)]
+            counts = {str(k): int(v) for k, v in
+                      (snapshot.get("counts") or {}).items()
+                      if isinstance(v, (int, float))}
+            _GESTURE_SCENE.update({
+                "cards": cards,
+                "hands": hands,
+                "events": events,
+                "counts": counts,
+                "drag": str(snapshot.get("drag") or ""),
+                "world": dict(snapshot.get("world")) if isinstance(snapshot.get("world"), dict) else None,
+                "reader": dict(snapshot.get("reader")) if isinstance(snapshot.get("reader"), dict) else None,
+                "summary": dict(snapshot.get("summary")) if isinstance(snapshot.get("summary"), dict) else None,
+                "at": time.time(),
+            })
+        return dict(_GESTURE_SCENE)
 
 
 def gesture_status() -> dict:
@@ -762,6 +819,8 @@ class ConsoleStore:
     def gesture_status(self): return gesture_status()
     def set_gesture_status(self, **kw): return set_gesture_status(**kw)
     def note_gesture(self, gesture, action=""): return note_gesture(gesture, action)
+    def gesture_scene(self): return gesture_scene()
+    def set_gesture_scene(self, snapshot=None): return set_gesture_scene(snapshot)
 
 
 def store() -> ConsoleStore:

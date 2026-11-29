@@ -341,6 +341,14 @@ class JarvisUI:
         """Thread-safe: push a fresh console snapshot to an open desktop console."""
         self._win._console_sig.emit(dict(state or {}))
 
+    def show_gesture_stage(self, snapshot: dict | None = None) -> None:
+        """Thread-safe: draw the latest HOLO-style gesture scene on the Qt thread."""
+        snap = dict(snapshot or {})
+        try:
+            self._win._gesture_scene_sig.emit(snap)
+        except Exception:
+            pass  # an older window or a closing app must never break the camera
+
     def console_action(self, action: str, payload: dict | None = None) -> None:
         """Thread-safe: ask main.py to carry out a live console action.
 

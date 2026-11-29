@@ -10,6 +10,7 @@ On a machine without PyQt6 the test is skipped, so the stdlib suite still runs.
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -81,6 +82,26 @@ class DesktopConsoleTests(unittest.TestCase):
         if rendered is not None:
             self.assertTrue(any(n["title"] == "Browser note"
                                 for n in rendered.get("notes", [])))
+
+    def test_gesture_stage_accepts_snapshot_from_a_worker_thread(self):
+        from core.gesture_space import GestureSpace
+        snapshot = GestureSpace().snapshot()
+        errors = []
+
+        def worker():
+            try:
+                self.ui.show_gesture_stage(snapshot)
+            except Exception as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        thread.join(timeout=5)
+        self.app.processEvents()
+        self.assertEqual(errors, [])
+        self.assertEqual(self.panel._gesture_stage._snapshot["width"],
+                         snapshot["width"])
+        self.panel.hide()
 
     def test_work_log_is_visible_and_explained(self):
         console.log_work("Tool · fake_search", "Search the web",
