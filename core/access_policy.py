@@ -26,6 +26,7 @@ NO QT, NO MODEL, NO NETWORK
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 import time
 from contextlib import contextmanager
@@ -267,7 +268,10 @@ def guard(source: str, tool: str, parameters: dict | None = None,
             tool or "tool", "not allowed: " + decision.reason,
             source=decision.source, rule=decision.action), decision)
 
-    key = f"policy:{time.monotonic_ns()}"
+    # Windows' monotonic clock has only millisecond resolution here, so two
+    # prompts in one tick used to share a key. The random suffix keeps every
+    # approval token distinct and unguessable on every OS.
+    key = f"policy:{time.monotonic_ns()}-{secrets.token_hex(8)}"
     detail = f"{decision.source} → {decision.tool} ({decision.action}). {decision.reason}"
     try:
         response = confirm.request(

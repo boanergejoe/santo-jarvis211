@@ -134,7 +134,14 @@ jobs:
           set -euo pipefail
           cd android
           chmod +x gradlew
-          SANTO_VERSION_NAME="${TAG#v}" ./gradlew --no-daemon assembleRelease
+          # Maven Central can rate-limit a fresh runner with HTTP 429. Retry
+          # dependency resolution instead of failing a signed release build.
+          for attempt in 1 2 3; do
+            if SANTO_VERSION_NAME="${TAG#v}" ./gradlew --no-daemon assembleRelease; then break; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Gradle failed on attempt $attempt; retrying in 20s"
+            sleep 20
+          done
           cp app/build/outputs/apk/release/app-release.apk "../dist/santo-remote-$TAG.apk"
           cd ..
           sha256sum "dist/santo-remote-$TAG.apk" >> dist/SHA256SUMS.txt

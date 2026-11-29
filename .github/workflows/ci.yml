@@ -102,7 +102,14 @@ jobs:
           set -euo pipefail
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          # Maven Central occasionally answers 429 to a fresh runner. Retry a
+          # transient dependency-resolution failure before failing the build.
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon assembleDebug; then break; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Gradle failed on attempt $attempt; retrying in 20s"
+            sleep 20
+          done
 
       - name: Confirm the APK was produced
         shell: bash
