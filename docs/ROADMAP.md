@@ -236,3 +236,50 @@ thread-safe signals.
   remain **pending** and are recorded as such in the report.
 - Local commit only; push/tag/release need explicit approval. No new tag was
   created and `v1.1.13`–`v1.1.16` were not touched.
+
+## Phase 12 — Engineering and holographic expansion (planned)
+
+**Depends on:** Phases 1–11, explicit user decisions for this expansion.
+
+Dependency decision: **existing libraries only**. `requirements.txt` stays
+unchanged. Build123D, OpenCascade/OCP and Three.js are not installed or bundled.
+The equivalent local implementation is:
+
+- deterministic parametric primitives and assemblies in pure Python/numpy;
+- STL, 3MF and SVG writers using the standard library plus already-declared
+  Pillow/numpy where useful;
+- a bounded STEP AP203 faceted B-rep writer for generated models. It is a real
+  faceted STEP artifact, not a full NURBS/kernel export and not OpenCascade
+  parity; the limitation is documented in the acceptance report;
+- dependency-free Canvas2D interactive previews on desktop and mobile, with a
+  Three.js-style orbit/pan/zoom interaction model implemented locally.
+
+Stages, in dependency order. Each green stage gets one local commit; nothing is
+pushed, tagged or released without explicit approval.
+
+1. **Project Lab foundation and CAD core (done in this branch)** — persistent
+   project documents with brief, plan, parts, files, ideas, models, code, notes,
+   tests and version history; deterministic parametric primitives; validation;
+   BOM; STL/3MF/SVG/STEP exporters; seven offline tests. No new memory store or
+   orchestrator: project artifacts live under `memory/project_lab` using the
+   atomic task-store helpers, and long work stays on `core.tasks`. The action
+   is auto-discovered, so no central registry edit is needed.
+2. **Voice/natural-language integration** — an auto-discovered action/tool that
+   creates and modifies projects through `core.gemini`, keeps sensitive writes
+   behind the existing confirm/policy gates, and returns short spoken results.
+3. **Holographic state machine and engineering surface** — explicit
+   `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `RESEARCHING`, `ENGINEERING`,
+   `EXECUTING` and `ERROR` states in the Qt HUD and mobile Canvas2D twin; a
+   thread-safe project/3D preview panel with interactive orbit/zoom/pan,
+   exploded view and version comparison.
+4. **Branding and responsive assets** — SVG master plus platform-specific PNG,
+   ICO, ICNS and Android assets generated with Pillow/Qt already in the stack;
+   serve correctly on desktop, PWA and APK; update manifests, cache lists and
+   install checks.
+5. **Acceptance package** — end-to-end offline acceptance test for
+   spoken/requested engineering workflow → project → brief/plan → model →
+   modify → validate → export; docs and installation notes updated; final full
+   suite green before the final local commit.
+
+Physical-device sign-off, real webcam latency, external service credentials and
+full kernel-grade CAD parity remain honest gaps, not claimed by offline tests.

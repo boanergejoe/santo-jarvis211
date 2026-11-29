@@ -1,7 +1,9 @@
 # Dependency inventory
 
 `requirements.txt` was **not changed** by this work. No library was added for
-the audit fixes, policy context, WhatsApp refusal helper or Ollama manager.
+the audit fixes, policy context, WhatsApp refusal helper, Ollama manager or the
+Phase 12 engineering expansion. Build123D, OpenCascade/OCP and Three.js are
+deliberately **not** installed or vendored.
 
 | Area | Declared libraries | Used by |
 |---|---|---|
@@ -26,6 +28,10 @@ the audit fixes, policy context, WhatsApp refusal helper or Ollama manager.
 - **Event bus, policy, confirmation, Ollama manager:** standard library plus
   existing config manager. `core.ollama` uses `urllib`; `psutil` is optional.
 - **Second Brain:** Python stdlib JSON/regex; no vector database.
+- **Project Lab CAD core:** standard library plus already-declared numpy.
+  Parametric meshes, validation, STL/3MF/SVG and the faceted STEP writer are
+  local code; the interactive preview uses Canvas2D-style Qt drawing, not a new
+  3-D browser framework.
 
 ## Explicitly not bundled
 
