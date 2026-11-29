@@ -31,7 +31,7 @@ failed = []
 
 def preflight():
     missing = []
-    for module in ("fastapi", "uvicorn", "playwright", "cryptography"):
+    for module in ("fastapi", "uvicorn", "playwright", "cryptography", "telegram"):
         try:
             __import__(module)
         except Exception:
@@ -84,7 +84,8 @@ for script in ("test_confirm_gate.py", "test_shell_routes.py",
                "test_device_management.py", "test_dashboard_public_url.py",
                "test_hud_audio_triage.py", "test_stark_plugins.py", "test_console.py", "test_worklog.py",
                "test_hand_gestures.py", "test_desktop_console.py",
-               "test_reference_gaps.py", "test_hologram_portrait.py"):
+               "test_reference_gaps.py", "test_hologram_portrait.py",
+               "test_gateway_phase1.py", "test_gateway_phase2.py"):
     run(script, [sys.executable, str(TESTS / script)])
 
 if os.environ.get("SANTO_SKIP_BROWSER") == "1":

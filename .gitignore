@@ -62,3 +62,9 @@ android/app/build/
 *.jks
 *.keystore
 github-secrets.txt
+
+# ── Remote gateway local state and private contact lists ─────────────────────
+# The gateway writes its audit log and task checkpoints under the user's home
+# directory; the real contacts file will live here when Phase 3 needs it.
+config/contacts.private.json
+

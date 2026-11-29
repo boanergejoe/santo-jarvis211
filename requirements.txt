@@ -59,6 +59,11 @@ cryptography>=42,<50
 python-multipart>=0.0.9,<1
 qrcode[pil]>=7,<9
 
+# ── Telegram control gateway (Phase 1, polling; no public webhook) ────────────
+# Pinned: python-telegram-bot's async API changes between majors. This is the
+# only new dependency added for Phase 1; ask before adding any other library.
+python-telegram-bot==22.8
+
 # ── Plugin extras ─────────────────────────────────────────────────────────────
 # Plugins are downloaded one file at a time from the community, so their
 # dependencies are installed UP FRONT: dropping a .py into plugins/ should make
