@@ -12,7 +12,6 @@ action ever imports this module.
 """
 from __future__ import annotations
 
-import html
 import math
 
 from PyQt6.QtCore import QPoint, QRectF, Qt, QTimer, pyqtSignal
@@ -25,6 +24,7 @@ from PyQt6.QtWidgets import (
 
 from gui.style import hud_font, mono_font, with_alpha
 from gui.theme import C
+from gui.triage_html import render as render_triage_html
 
 
 class ArcBubbleOverlay(QWidget):
@@ -330,38 +330,9 @@ class ArcBubbleOverlay(QWidget):
 
     @staticmethod
     def _html(title: str, summary: str, findings, unclear=None) -> str:
-        """Escape every tool-supplied string — a review is untrusted content."""
-        out = ["<div style='font-family:monospace;font-size:11px;line-height:1.45;'>"]
-        if summary:
-            out.append(f"<div style='color:{C.WHITE};margin-bottom:10px;'>"
-                       f"{html.escape(summary)}</div>")
-        for item in list(findings or []):
-            if not isinstance(item, dict):
-                item = {"detail": str(item)}
-            sev = str(item.get("severity") or "note").lower()
-            sev_col = {"serious": C.RED, "caution": C.ACC2}.get(sev, C.PRI)
-            heading = str(item.get("heading") or "FINDING")
-            detail = str(item.get("detail") or "")
-            out.append(
-                f"<div style='margin:0 0 8px 0;padding-left:7px;"
-                f"border-left:2px solid {sev_col};'>"
-                f"<b style='color:{sev_col};'>{html.escape(heading.upper())}</b><br>"
-                f"<span style='color:{C.TEXT};'>{html.escape(detail)}</span>")
-            quote = str(item.get("quote") or "").strip()
-            if quote:
-                out.append(f"<br><i style='color:{C.TEXT_DIM};'>“"
-                           f"{html.escape(quote)}”</i>")
-            suggestion = str(item.get("suggestion") or "").strip()
-            if suggestion:
-                out.append(f"<br><span style='color:{C.TEXT_MED};'>→ "
-                           f"{html.escape(suggestion)}</span>")
-            out.append("</div>")
-        unclear = [str(u) for u in list(unclear or []) if str(u).strip()]
-        if unclear:
-            out.append(f"<div style='margin-top:10px;color:{C.TEXT_DIM};'>"
-                       f"UNCLEAR: {html.escape('; '.join(unclear))}</div>")
-        if not summary and not list(findings or []) and not unclear:
-            out.append(f"<div style='color:{C.TEXT_DIM};'>{html.escape(title)} — "
-                       "no findings were supplied.</div>")
-        out.append("</div>")
-        return "".join(out)
+        """Escape every tool-supplied string — a review is untrusted content.
+
+        The renderer itself is Qt-free; keep the wrapper so existing callers and
+        tests can still ask the overlay for its card document.
+        """
+        return render_triage_html(title, summary, findings, unclear)

@@ -5,6 +5,7 @@ WHAT A TASK GOES THROUGH
     running             a worker is taking it round by round
     waiting_quota       every model is out of quota or unreachable; it sleeps
                         and is picked up again, from where it stopped
+    paused              held by the user; the saved transcript is kept intact
     done / failed / cancelled
 
 ONE ROUND AT A TIME, AND EVERY ROUND IS SAVED
@@ -23,6 +24,8 @@ BUDGETS
 WHILE IT RUNS
     cancel(finish=True)  stop and write the report now
     cancel()             stop, no report
+    pause() / resume()   hold a task and pick it up again from its checkpoint
+    clear_transcript()   discard saved rounds while keeping the task itself
     steer(note)          a new instruction, delivered at the start of the next round
 
 Nothing in here knows about Qt, main.py or the cloud server. What a finished
@@ -256,6 +259,41 @@ class TaskEngine:
             return False
         self.store.mutate(tid, lambda x: x["notes_in"].append(note))
         self._event(tid, "note", note)
+        return True
+
+    def pause(self, tid: str) -> bool:
+        """Hold an active task without losing its checkpoint transcript.
+
+        A queued task is marked paused directly. A running task is also signalled
+        through its live flags: the worker finishes the round it is in, sees the
+        halt, and exits while leaving the saved turns on disk.
+        """
+        t = self.store.get(tid)
+        if not t or t["status"] not in ACTIVE:
+            return False
+        with self._lock:
+            flags = self._flags.get(tid)
+            if flags is not None:
+                flags["halt"] = True
+            self.store.update(tid, status="paused")
+        self._event(tid, "state", "paused")
+        return True
+
+    def resume(self, tid: str) -> bool:
+        t = self.store.get(tid)
+        if not t or t["status"] != "paused":
+            return False
+        self.store.update(tid, status="queued", not_before=0.0, quota_until=0.0)
+        self._event(tid, "state", "queued")
+        self._wake.set()
+        return True
+
+    def clear_transcript(self, tid: str) -> bool:
+        """Discard only the saved rounds; the task, budget and report stay."""
+        if self.store.get(tid) is None:
+            return False
+        self.store.save_turns(tid, [])
+        self._event(tid, "state", "transcript cleared")
         return True
 
     # ── scheduling ───────────────────────────────────────────────────────────

@@ -85,7 +85,8 @@ def background_tasks(parameters: dict, player=None) -> str:
     else:
         # No id: the task this most plausibly means — the latest still running,
         # or for a result, the latest at all.
-        pool = tasks if action == "result" else [t for t in tasks if t["status"] in ACTIVE]
+        actionable = set(ACTIVE) | {"paused"} if action in ("pause", "resume", "clear_transcript") else set(ACTIVE)
+        pool = tasks if action == "result" else [t for t in tasks if t["status"] in actionable]
         task = pool[0] if pool else None
     if task is None:
         return outcome.failed("background_tasks", "no such task" if tid else "there is no task to act on")
@@ -115,6 +116,19 @@ def background_tasks(parameters: dict, player=None) -> str:
         ok = eng.steer(task["id"], a.get("note") or "")
         return (outcome.done("background_tasks", task_id=task["id"], note_added=True)
                 if ok else outcome.failed("background_tasks", "needs a running task and a note"))
+    if action == "pause":
+        ok = eng.pause(task["id"])
+        return (outcome.done("background_tasks", task_id=task["id"], paused=True,
+                             note="the saved transcript is kept; resume continues from it")
+                if ok else outcome.failed("background_tasks", "that task is not active"))
+    if action == "resume":
+        ok = eng.resume(task["id"])
+        return (outcome.started("background_tasks", task_id=task["id"], resumed=True)
+                if ok else outcome.failed("background_tasks", "that task is not paused"))
+    if action in ("clear_transcript", "clear"):
+        ok = eng.clear_transcript(task["id"])
+        return (outcome.done("background_tasks", task_id=task["id"], transcript_cleared=True)
+                if ok else outcome.failed("background_tasks", "no such task"))
     return outcome.failed("background_tasks", f"unknown action '{action}'")
 
 
@@ -135,16 +149,19 @@ TOOL = {
         "announced by itself when done. "
         "list = the tasks and their state; status = how one is going; result = a finished task's "
         "result; finish = stop now and write up what was found; cancel = stop without a result; "
-        "steer = add an instruction to a running task (note); agents = the available agents. "
+        "steer = add an instruction to a running task (note); pause = hold a task without losing "
+        "its transcript; resume = continue a paused task from its checkpoint; clear_transcript = "
+        "discard saved rounds while keeping the task; agents = the available agents. "
         "task_id may be left empty to mean the latest task."),
-    "brief": "Hands long work (research, reports) to a background agent: start, list, status, "
-             "result, finish, cancel, steer.",
+    "brief": "Hands long work to a background agent: start, list, status, result, finish, cancel, "
+             "steer, pause, resume, clear_transcript.",
     "tier": "core",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "enum": ["start", "list", "status", "result", "finish", "cancel", "steer", "agents"]},
+                       "enum": ["start", "list", "status", "result", "finish", "cancel", "steer",
+                                "pause", "resume", "clear_transcript", "agents"]},
             "task": {"type": "STRING", "description": "for start: the whole task, self-contained"},
             "agent": {"type": "STRING", "description": "for start: researcher | general"},
             "minutes": {"type": "INTEGER", "description": "for start: time budget in minutes"},

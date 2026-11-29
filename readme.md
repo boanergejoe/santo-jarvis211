@@ -104,6 +104,7 @@ It's not just an assistant — it's an extension of your digital life.
 | 🔗 Session Continuity | A dropped connection, a voice change or a device change no longer wipes the conversation |
 | 🧩 Plugin System | Drop a single `.py` file into `plugins/` — S.A.N.T.O learns a new skill on next launch |
 | 🌐 Stark Toolset | Polyglot translation, brain-dump triage, real local network audit, real system triage, live airspace radar and screen-symbol solving — ported as ordinary plugins, with invented reference telemetry deliberately left out |
+| 🧰 Reference Coverage Set | Local todos and notes, configured Home Assistant control, pasted-email triage, consent-gated skill replay, observed screen time, real-value form filling, turn-based interpreter, live commute routes, allow-listed Telegram questions, review-only context proposals, explicit summaries and CoinGecko quotes — 19 auto-discovered plugins in total |
 | 📺 Video on the HUD | Plays YouTube, a local file or any video URL **where the avatar sits** — starts muted, sound on request |
 | 🪜 Model Ladder | Every Gemini model the key can reach, in one measured order — a quota, a timeout, an outage or a retired model steps to the next rung instead of failing |
 | 🔌 Choose Your Engine | Gemini Live, or your own STT + LLM + TTS — picked in the UI, no file editing |
@@ -890,6 +891,94 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 * A rejected session-resumption handle is dropped after one attempt, so an expired handle can never be replayed on every retry and prevent the reconnect it exists to protect.
 
 
+
+---
+
+## 🔎 Reference capability coverage (v1.1.12)
+
+S.A.N.T.O was checked capability by capability against the reference Jarvis
+repository at commit `c1f5fb51e1752db9e0465c05afcf2690986f742b`. Every
+reference service was placed in one of five groups. "Ported" means the real
+capability exists here, not that the reference's file or UI was copied.
+
+### Ported into S.A.N.T.O
+
+| Capability | Where it lives now | Honest boundary |
+|---|---|---|
+| Todo CRUD, priorities, spoken pending list | `plugins/todo_list.py` | Local entries only; one-shot reminders stay in `actions/reminder.py` |
+| Notes / small knowledge base | `plugins/notes_knowledge.py` | Local notes; long-term conversational memory remains its own tool |
+| Home Assistant control | `plugins/smart_home.py` | Real REST discovery/control only; no demo entities and no token in the UI |
+| Email triage and reply drafting | `plugins/email_triage.py` | Works on pasted text or a local text file; reads no inbox and sends nothing |
+| Macro/skill recording and replay | `plugins/skill_recorder.py` | Real user-supplied steps, optional verified frame digest; replay is a plan for approval, never a silent action |
+| Persistent skill outcomes | `plugins/skill_recorder.py` | Outcomes are what the user reports, never invented success counts |
+| Screen-time ledger | `plugins/screen_time.py` | Samples real foreground-window titles; reports no duration when no samples exist |
+| Semantic form filling | `plugins/form_filler.py` | Only values supplied by the user or found in stored memory; missing fields are asked for |
+| Two-way interpreter | `plugins/interpreter.py` | Turn-based through the existing voice session; locale voices are suggestions, not claimed capabilities |
+| Task pause / resume / clear transcript | `core/tasks/engine.py`, `actions/background_tasks.py` | Checkpoint and saved rounds are kept; clear removes rounds only |
+| Commute / traffic briefing | `plugins/commute_traffic.py` | Live Nominatim + OSRM result; no canned minutes or kilometres |
+| Telegram question bridge | `plugins/telegram_bridge.py` | Hard chat-ID allow-list and questions only; no remote computer control |
+| Context-file evolution | `plugins/context_evolution.py` | Proposals are reviewed and saved as `.proposed.md`; `AGENTS.md` and the live prompt are never silently rewritten |
+| Screen / article summarizer | `plugins/screen_summarizer.py` | Real screenshot or fetched page only; no source means no summary |
+| Crypto / finance quote | `plugins/crypto_quote.py` | Direct CoinGecko `simple/price` fields with source attribution |
+| Airspace radar · network audit · system triage · optical solver · one-shot translation · brain dump · Arc Bubble triage | `plugins/` and `gui/system_overlay.py` | Ported in the previous commit; reference fake telemetry, fake scores and fake success fallbacks were left out |
+
+### Already present in S.A.N.T.O
+
+| Capability | S.A.N.T.O equivalent |
+|---|---|
+| LLM providers, chat, streaming, multimodal and intent routing | `core/gemini.py`, `providers/`, with a broader provider list than the reference |
+| Voice loop, wake modes and command routing | `main.py`, `core/wake_word.py`, `core/stt.py` |
+| Neural / system TTS | `core/tts.py`, `providers/tts_system.py`, `providers/tts_piper.py` |
+| Conversational memory and implicit facts | `memory/memory_manager.py`, with an editable memory panel |
+| Proactive agent | `actions/proactive.py`, `core/routines/desktop.py` |
+| Routines and learned workflows | `core/routines/`, `actions/routines.py` |
+| Screen automation | `core/screenview.py`, `core/screenact.py` (desktop accessibility, not the Android service) |
+| Vision / camera perception | `actions/screen_processor.py` and the main Gemini Live session |
+| News, web search and sports | `actions/web_search.py`, `actions/youtube_video.py` |
+| Weather · app launching · calendar/reminders · local files | `actions/weather_report.py`, `actions/open_app.py`, `actions/reminder.py`, `actions/file_controller.py` |
+| Device volume, brightness, media and screenshot controls | `actions/computer_settings.py` |
+| Current date and time | Python system clock in the task/runtime context |
+| Themes and live re-theming | `gui/theme.py`, `gui/palette.py`, `gui/window.py` |
+| HUD animation and reactive aura | `gui/hud.py`, `gui/reactor.py`, driven by the real audio level |
+
+### Partly covered
+
+| Capability | What remains different |
+|---|---|
+| Personality / persona shaping | Config exists; no dedicated archetype/formality wizard |
+| Risk confirmation | Confirmation gate exists; external alert dispatch needs explicit configuration |
+| Task history and transcript panels | Pause/resume/clear are now real engine operations; dedicated history screens are not a 1:1 copy |
+| Recovery / self-healing | Repeated-call detection and screen digests exist; no separate recovery policy UI |
+| Message drafting / sending | Real desktop UI sends for several apps; no native SMS dispatcher on desktop |
+| Native phone controls | Torch, alarm, contacts, dial and camera live in the permission-gated Android app; Shizuku has no equivalent |
+| Settings and onboarding | Provider/engine/plugin panels exist; one consolidated desktop setup wizard is not present |
+| Android permission audit | Standalone permissions are gated in the Kotlin app; desktop has no fake permission screen |
+| Music identification | Search from a supplied hint works; there is no audio-fingerprint path |
+
+### Platform-incompatible by design
+
+These belong to Android's native surface and are not faked on desktop: Flutter
+MethodChannels, proximity-sensor air gestures, BatteryManager charging
+telemetry (only real battery percentage/state is exposed), the Sentry
+anti-theft watchdog, Android notification/SMS inbox capture, native
+calendar-insert intents, and a second floating-overlay isolate. The Qt Arc
+Reactor Bubble is S.A.N.T.O's portable equivalent of the overlay. The Telegram
+bridge answers allow-listed questions; it does not upload arbitrary screenshots
+or expose computer tools.
+
+### Deliberately excluded fake data
+
+The reference contained fallbacks that presented invented values as real. They
+are excluded here: fake flights and ISS positions, invented network scores /
+vendors / security claims, sound level relabelled as dB, canned charging volts,
+amps, wattage and temperature, Code Black's deceptive lockout with fake logs,
+fake smart-home demo entities, the Alex Stark form profile, offline commute
+numbers, optical-solver fake success, co-pilot catch-all analysis, mock macro
+events, and any fabricated crypto or hardware reading. Where a real source is
+unavailable, S.A.N.T.O says so.
+
+Reference widgets, dialogs, models and history screens were **not** counted as
+separate capabilities; they are presentation over the services above.
 
 ---
 

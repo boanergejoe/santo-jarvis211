@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core import audio_devices
-from gui.system_overlay import ArcBubbleOverlay
+from gui.triage_html import render as render_triage_html
 from memory import config_manager
 
 
@@ -70,7 +70,7 @@ class MicGainTests(unittest.TestCase):
 
 class TriagePayloadTests(unittest.TestCase):
     def test_tool_supplied_html_is_escaped(self):
-        rendered = ArcBubbleOverlay._html(
+        rendered = render_triage_html(
             "TRIAGE", "<b>summary</b>",
             [{"heading": "<script>", "detail": "a & b", "severity": "caution",
               "suggestion": "try <this>"}],
@@ -83,7 +83,7 @@ class TriagePayloadTests(unittest.TestCase):
         self.assertIn("a &amp; b", rendered)
 
     def test_empty_payload_says_so_instead_of_looking_broken(self):
-        rendered = ArcBubbleOverlay._html("EMPTY", "", [], [])
+        rendered = render_triage_html("EMPTY", "", [], [])
         self.assertIn("no findings were supplied", rendered)
 
 
