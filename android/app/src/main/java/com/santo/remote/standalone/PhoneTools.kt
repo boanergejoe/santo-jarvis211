@@ -19,15 +19,23 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.SmsManager
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.ArrayDeque
 import kotlin.math.roundToInt
 
 /**
@@ -37,8 +45,11 @@ import kotlin.math.roundToInt
  * a tool that needs a runtime permission refuses to run while that permission
  * is off, and the two special Android switches (write settings and
  * notification policy) can only be enabled by the user in system settings.
- * File tools are sandboxed to the app's own `santo` folder because that is the
- * boundary Android gives a normal app without a storage permission.
+ * File tools start sandboxed to the app's own `santo` folder. If the user turns
+ * on All files access in Settings → Phone access, the same tools accept full
+ * shared-storage paths: Downloads, Documents, DCIM, Music and so on. Android
+ * still forbids other apps' private directories and system partitions; no app
+ * can read those, and this one never pretends otherwise.
  */
 class PhoneTools(private val activity: Activity) {
     private val app = activity.applicationContext
@@ -101,16 +112,51 @@ class PhoneTools(private val activity: Activity) {
     fun summary(name: String, args: JSONObject): String = when (name) {
         "send_sms" -> "Send to ${args.optString("to").take(60)}: ${args.optString("message").take(160)}"
         "make_call" -> "Call ${args.optString("to").take(60)}"
-        "delete_file" -> "Delete the file ${args.optString("name").take(80)}"
+        "delete_file" -> "Delete ${fileArg(args).take(120)}"
+        "write_file" -> "Write ${fileArg(args).take(120)}"
+        "read_file" -> "Read ${fileArg(args).take(120)}"
+        "list_files" -> "List ${args.optString("path").take(120).ifEmpty { "the S.A.N.T.O folder" }}"
+        "find_files" -> "Find ${args.optString("query").take(80)}"
+        "open_file" -> "Open ${args.optString("path").take(120)}"
+        "play_youtube" -> "Play ${args.optString("query").take(100)} on YouTube"
         "close_app" -> "Stop ${args.optString("app").take(60)}"
         "set_wifi" -> "Turn Wi-Fi ${args.optString("action")}"
         else -> label(name)
     }
 
+    private fun fileArg(args: JSONObject): String =
+        args.optString("path").ifEmpty { args.optString("name") }
+
     /** Returns false when the name is unknown or cannot be requested on this phone. */
     fun requestPermission(key: String): Boolean {
         val spec = PERMISSIONS[key] ?: return false
         when (spec.special) {
+            "all_files" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                        .setData(Uri.parse("package:${activity.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    return try {
+                        activity.startActivity(intent)
+                        true
+                    } catch (_: Exception) {
+                        try {
+                            activity.startActivity(Intent(
+                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                }
+                val needed = mutableListOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                    needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+                activity.requestPermissions(needed.toTypedArray(), REQ_TOOL)
+                return true
+            }
             "write_settings" -> {
                 val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
                     .setData(Uri.parse("package:${activity.packageName}"))
@@ -166,7 +212,8 @@ class PhoneTools(private val activity: Activity) {
         val events = JSONArray()
         for (i in permissions.indices) {
             val key = PERMISSIONS.entries.firstOrNull { it.value.permission == permissions[i] }?.key
-                ?: permissions[i]
+                ?: if (permissions[i] == Manifest.permission.WRITE_EXTERNAL_STORAGE) "all_files"
+                else permissions[i]
             events.put(JSONObject()
                 .put("key", key)
                 .put("granted", grants.getOrNull(i) == PackageManager.PERMISSION_GRANTED))
@@ -196,6 +243,7 @@ class PhoneTools(private val activity: Activity) {
         "list_apps" -> listApps(args.optString("query"))
         "close_app" -> closeApp(args.optString("app"))
         "open_url" -> openUrl(args.optString("url"))
+        "play_youtube" -> playYoutube(args.optString("query"))
         "share_text" -> shareText(args.optString("text"))
         "set_volume" -> setVolume(args)
         "set_brightness" -> setBrightness(args)
@@ -207,10 +255,12 @@ class PhoneTools(private val activity: Activity) {
         "make_call" -> makeCall(args.optString("to"))
         "set_clipboard" -> setClipboard(args.optString("text"))
         "get_clipboard" -> getClipboard()
-        "write_file" -> writeFile(args.optString("name"), args.optString("content"))
-        "read_file" -> readFile(args.optString("name"))
-        "list_files" -> listFiles()
-        "delete_file" -> deleteFile(args.optString("name"))
+        "write_file" -> writeFile(args)
+        "read_file" -> readFile(args)
+        "list_files" -> listFiles(args)
+        "delete_file" -> deleteFile(args)
+        "find_files" -> findFiles(args)
+        "open_file" -> openFile(args.optString("path"))
         "device_status" -> deviceStatus()
         "notify" -> notify(args.optString("title"), args.optString("message"))
         "open_camera" -> openCamera()
@@ -281,6 +331,68 @@ class PhoneTools(private val activity: Activity) {
         activity.startActivity(intent)
         return ok("Opened ${uri.host} in the browser.")
     }
+
+    /** Search YouTube, resolve the first real video, then start it playing. */
+    private fun playYoutube(query: String): JSONObject {
+        val wanted = query.trim()
+        if (wanted.isEmpty()) return fail("Tell me the song or video to play on YouTube.")
+        val videoId = resolveYoutubeId(wanted)
+        val target = if (videoId.isNullOrBlank()) {
+            "https://www.youtube.com/results?search_query=${encodeUrl(wanted)}&$YOUTUBE_VIDEO_FILTER"
+        } else {
+            "https://www.youtube.com/watch?v=$videoId"
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(app.packageManager) == null) {
+            return fail("No app on this phone can open a YouTube link.")
+        }
+        return try {
+            activity.startActivity(intent)
+            if (videoId.isNullOrBlank()) {
+                ok("I could not pick a video automatically, so I opened the YouTube search for $wanted.")
+            } else {
+                ok("Playing on YouTube: $wanted")
+            }
+        } catch (e: Exception) {
+            fail("YouTube could not be opened: ${e.message ?: "Android refused"}")
+        }
+    }
+
+    /**
+     * Pull the first non-Shorts result from YouTube's own search page. When the
+     * page cannot be read (consent screen, offline, changed markup) the caller
+     * still opens the real search page and says it could not auto-pick — it
+     * never claims a video was playing when only a search was opened.
+     */
+    private fun resolveYoutubeId(query: String): String? {
+        val direct = Regex("(?:v=|youtu\\.be/|/shorts/)([A-Za-z0-9_-]{11})")
+            .find(query)?.groupValues?.getOrNull(1)
+        if (!direct.isNullOrBlank()) return direct
+        return try {
+            val url = "https://www.youtube.com/results?search_query=${encodeUrl(query)}&$YOUTUBE_VIDEO_FILTER"
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = YOUTUBE_CONNECT_MS
+            connection.readTimeout = YOUTUBE_READ_MS
+            connection.setRequestProperty("User-Agent", YOUTUBE_USER_AGENT)
+            connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+            val html = try {
+                if (connection.responseCode !in 200..299) return null
+                connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            } finally {
+                connection.disconnect()
+            }
+            val ids = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
+                .findAll(html).map { it.groupValues[1] }.distinct().toList()
+            ids.firstOrNull { !html.contains("/shorts/$it") && !html.contains("shorts/$it\"") }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun encodeUrl(value: String): String =
+        URLEncoder.encode(value.take(200), StandardCharsets.UTF_8.name())
 
     private fun shareText(text: String): JSONObject {
         if (text.isBlank()) return fail("Tell me what to share.")
@@ -433,30 +545,149 @@ class PhoneTools(private val activity: Activity) {
         return File(filesDir, clean)
     }
 
-    private fun writeFile(name: String, content: String): JSONObject {
-        val file = safeFile(name) ?: return fail("Use a plain file name, not a path.")
-        file.writeText(content.take(MAX_FILE_CHARS))
-        return ok("Wrote ${file.name} (${file.length()} bytes) in the S.A.N.T.O folder.")
+    private fun allFilesGranted(): Boolean = granted("all_files")
+
+    private fun sharedRoot(): File = Environment.getExternalStorageDirectory()
+
+    /**
+     * Resolve a user-named file. With All files access on, absolute paths and
+     * paths relative to shared storage are accepted; without it, only a plain
+     * name inside the app's own S.A.N.T.O folder works. The canonical-path check
+     * stops `..` and symlinks from reaching outside shared storage.
+     */
+    private fun resolveFile(value: String): File? {
+        val raw = value.trim().replace('\\', '/')
+        if (raw.isBlank()) return null
+        if (!allFilesGranted()) return safeFile(raw)
+        val root = try { sharedRoot().canonicalFile } catch (_: Exception) { return null }
+        val candidate = File(if (raw.startsWith("/")) raw else File(root, raw).path)
+        val target = try { candidate.canonicalFile } catch (_: Exception) { return null }
+        if (target != root && !target.path.startsWith(root.path + File.separator)) return null
+        return target
     }
 
-    private fun readFile(name: String): JSONObject {
-        val file = safeFile(name) ?: return fail("Use a plain file name, not a path.")
-        if (!file.exists()) return fail("There is no file called ${file.name} in the S.A.N.T.O folder.")
-        return ok("${file.name}: ${file.readText().take(MAX_READ_CHARS)}")
+    private fun relativeLabel(root: File, file: File): String =
+        if (file.path.startsWith(root.path)) {
+            file.path.removePrefix(root.path).trimStart('/', '\\').ifEmpty { "." }
+        } else file.path
+
+    private fun readableSize(bytes: Long): String = when {
+        bytes < 1_024 -> "$bytes B"
+        bytes < 1_048_576 -> "${bytes / 1_024} KB"
+        bytes < 1_073_741_824 -> "${bytes / 1_048_576} MB"
+        else -> "${bytes / 1_073_741_824} GB"
     }
 
-    private fun listFiles(): JSONObject {
-        val names = filesDir.listFiles()?.filter { it.isFile }
-            ?.map { "${it.name} (${it.length()} bytes)" }?.sorted().orEmpty()
-        return if (names.isEmpty()) ok("The S.A.N.T.O file folder is empty.")
-        else ok("Files: ${names.joinToString(", ")}")
+    private fun writeFile(args: JSONObject): JSONObject {
+        val target = resolveFile(fileArg(args))
+            ?: return fail("Give a plain file name, or turn on All files access and give a full path.")
+        if (target.isDirectory) return fail("${relativeLabel(sharedRoot(), target)} is a folder, not a file.")
+        val parent = target.parentFile
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            return fail("Android would not create the folder for ${relativeLabel(sharedRoot(), target)}.")
+        }
+        return try {
+            target.writeText(args.optString("content").take(MAX_FILE_CHARS), Charsets.UTF_8)
+            ok("Wrote ${relativeLabel(sharedRoot(), target)} (${readableSize(target.length())}).")
+        } catch (e: Exception) {
+            fail("Could not write ${relativeLabel(sharedRoot(), target)}: ${e.message ?: "Android refused"}")
+        }
     }
 
-    private fun deleteFile(name: String): JSONObject {
-        val file = safeFile(name) ?: return fail("Use a plain file name, not a path.")
-        if (!file.exists()) return fail("There is no file called ${file.name}.")
-        return if (file.delete()) ok("Deleted ${file.name}.")
-        else fail("Android would not delete ${file.name}.")
+    private fun readFile(args: JSONObject): JSONObject {
+        val target = resolveFile(fileArg(args))
+            ?: return fail("Give a plain file name, or turn on All files access and give a full path.")
+        if (!target.exists() || !target.isFile) {
+            return fail("There is no file at ${relativeLabel(sharedRoot(), target)}.")
+        }
+        return try {
+            val buffer = ByteArray(MAX_READ_CHARS * 4)
+            val count = target.inputStream().use { it.read(buffer) }
+            val bytes = buffer.copyOf(count.coerceAtLeast(0))
+            if (bytes.any { it == 0.toByte() }) {
+                return fail("That file is not text. Ask me to open it with an app instead.")
+            }
+            ok("${target.name}: ${String(bytes, Charsets.UTF_8).take(MAX_READ_CHARS)}")
+        } catch (e: Exception) {
+            fail("Could not read ${relativeLabel(sharedRoot(), target)}: ${e.message ?: "Android refused"}")
+        }
+    }
+
+    private fun listFiles(args: JSONObject): JSONObject {
+        val root = if (allFilesGranted()) sharedRoot() else filesDir
+        val dir = args.optString("path").takeIf { it.isNotBlank() }
+            ?.let { resolveFile(it) ?: return fail("That folder is outside shared storage.") }
+            ?: root
+        if (!dir.exists() || !dir.isDirectory) return fail("That is not a folder on this phone.")
+        val names = dir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+            ?.take(MAX_LIST_ITEMS)
+            ?.map {
+                val kind = if (it.isDirectory) "/" else " (${readableSize(it.length())})"
+                "${it.name}$kind"
+            }.orEmpty()
+        return if (names.isEmpty()) ok("The folder ${relativeLabel(root, dir)} is empty.")
+        else ok("In ${relativeLabel(root, dir)}: ${names.joinToString(", ")}")
+    }
+
+    private fun deleteFile(args: JSONObject): JSONObject {
+        val target = resolveFile(fileArg(args))
+            ?: return fail("Give a plain file name, or turn on All files access and give a full path.")
+        if (!target.exists() || !target.isFile) {
+            return fail("There is no file at ${relativeLabel(sharedRoot(), target)}.")
+        }
+        return if (target.delete()) ok("Deleted ${relativeLabel(sharedRoot(), target)}.")
+        else fail("Android would not delete ${relativeLabel(sharedRoot(), target)}.")
+    }
+
+    /** Find files by name under a folder, without walking another app's data. */
+    private fun findFiles(args: JSONObject): JSONObject {
+        val query = args.optString("query").trim()
+        if (query.isBlank()) return fail("Tell me the name or part of the name to look for.")
+        val root = args.optString("path").takeIf { it.isNotBlank() }
+            ?.let { resolveFile(it) ?: return fail("That folder is outside shared storage.") }
+            ?: if (allFilesGranted()) sharedRoot() else filesDir
+        if (!root.isDirectory) return fail("That is not a folder on this phone.")
+        val limit = args.optInt("limit", 40).coerceIn(1, MAX_LIST_ITEMS)
+        val queue = ArrayDeque<Pair<File, Int>>()
+        queue.addLast(root to 0)
+        val visited = HashSet<String>()
+        val found = mutableListOf<File>()
+        while (queue.isNotEmpty() && visited.size < MAX_FIND_VISITS && found.size < limit) {
+            val (dir, depth) = queue.removeFirst()
+            val canonical = try { dir.canonicalPath } catch (_: Exception) { continue }
+            if (!visited.add(canonical)) continue
+            val children = try { dir.listFiles() } catch (_: Exception) { null } ?: continue
+            for (child in children) {
+                if (child.name.contains(query, true)) {
+                    found.add(child)
+                    if (found.size >= limit) break
+                }
+                if (child.isDirectory && depth < MAX_FIND_DEPTH) queue.addLast(child to depth + 1)
+            }
+        }
+        if (found.isEmpty()) return fail("No file name matched ${query.take(80)} under ${relativeLabel(root, root)}.")
+        return ok("Found: ${found.joinToString(", ") { relativeLabel(root, it) }}")
+    }
+
+    /** Hand a file to an installed app through a short-lived content permission. */
+    private fun openFile(path: String): JSONObject {
+        val target = resolveFile(path)
+            ?: return fail("Give a plain file name, or turn on All files access and give a full path.")
+        if (!target.exists() || !target.isFile) return fail("There is no file at ${relativeLabel(sharedRoot(), target)}.")
+        return try {
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", target)
+            val extension = target.name.substringAfterLast('.', "").lowercase()
+            val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "*/*"
+            val view = Intent(Intent.ACTION_VIEW, uri).apply {
+                setDataAndType(uri, type)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(Intent.createChooser(view, "Open with")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            ok("Opened ${target.name} with an installed app.")
+        } catch (e: Exception) {
+            fail("No installed app could open ${target.name}: ${e.message ?: "Android refused"}")
+        }
     }
 
     private fun deviceStatus(): JSONObject {
@@ -547,6 +778,12 @@ class PhoneTools(private val activity: Activity) {
     private fun granted(key: String): Boolean {
         val spec = PERMISSIONS[key] ?: return false
         return when (spec.special) {
+            "all_files" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
+            } else {
+                app.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
             "write_settings" -> Settings.System.canWrite(app)
             "notification_policy" -> (app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
                 ?.isNotificationPolicyAccessGranted == true
@@ -598,6 +835,14 @@ class PhoneTools(private val activity: Activity) {
         const val REQ_TOOL = 2205
         private const val MAX_FILE_CHARS = 200_000
         private const val MAX_READ_CHARS = 20_000
+        private const val MAX_LIST_ITEMS = 200
+        private const val MAX_FIND_VISITS = 20_000
+        private const val MAX_FIND_DEPTH = 12
+        private const val YOUTUBE_VIDEO_FILTER = "sp=EgIQAQ%3D%3D"
+        private const val YOUTUBE_CONNECT_MS = 8_000
+        private const val YOUTUBE_READ_MS = 12_000
+        private const val YOUTUBE_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
         private const val NOTIFICATION_ID = 7421
 
         val PERMISSIONS = linkedMapOf(
@@ -608,6 +853,7 @@ class PhoneTools(private val activity: Activity) {
             "vibrate" to PermissionSpec(Manifest.permission.VIBRATE, "Vibrate"),
             "stop_apps" to PermissionSpec(Manifest.permission.KILL_BACKGROUND_PROCESSES, "Stop apps"),
             "notifications" to PermissionSpec(Manifest.permission.POST_NOTIFICATIONS, "Post notifications"),
+            "all_files" to PermissionSpec(null, "All files on this phone (shared storage)", "all_files"),
             "screen" to PermissionSpec(null, "Read what's on screen (Android accessibility)", "accessibility"),
             "background" to PermissionSpec(Manifest.permission.POST_NOTIFICATIONS,
                 "Run behind other apps (notification)", "app_notifications"),
@@ -647,6 +893,12 @@ class PhoneTools(private val activity: Activity) {
                 confirm = true, label = "Stop app"),
             Tool("open_url", "Open a web address in the phone's browser.",
                 schema(mapOf("url" to text("Full http or https address.")), listOf("url")), label = "Open link"),
+            Tool("play_youtube", "Search YouTube for a named song or video and start playing the "
+                + "first real result on this phone. Use this whenever the user asks to play a "
+                + "song, artist or video on YouTube; pass the exact name they said, including "
+                + "the singer. Never use open_url with a search page for this.",
+                schema(mapOf("query" to text("Song and singer, or video title, to play on YouTube.")),
+                    listOf("query")), label = "Play on YouTube"),
             Tool("share_text", "Open the Android share sheet with some text.",
                 schema(mapOf("text" to text("Text to share.")), listOf("text")), label = "Share text"),
             Tool("set_volume", "Set or change the phone's volume and read it back.",
@@ -687,16 +939,42 @@ class PhoneTools(private val activity: Activity) {
                 schema(mapOf("text" to text("Text to copy.")), listOf("text")), label = "Copy to clipboard"),
             Tool("get_clipboard", "Read the phone's clipboard.",
                 schema(emptyMap(), emptyList()), label = "Read clipboard"),
-            Tool("write_file", "Write a text file in the S.A.N.T.O folder on this phone.",
-                schema(mapOf("name" to text("Plain file name."), "content" to text("Text to write.")),
-                    listOf("name", "content")), label = "Write file"),
-            Tool("read_file", "Read a text file from the S.A.N.T.O folder.",
-                schema(mapOf("name" to text("Plain file name.")), listOf("name")), label = "Read file"),
-            Tool("list_files", "List files in the S.A.N.T.O folder.",
-                schema(emptyMap(), emptyList()), label = "List files"),
-            Tool("delete_file", "Delete a file in the S.A.N.T.O folder. The user must approve it.",
-                schema(mapOf("name" to text("Plain file name.")), listOf("name")),
-                confirm = true, label = "Delete file"),
+            Tool("write_file", "Write a text file on this phone. With All files access on, "
+                + "path may be any shared-storage path; otherwise use a plain name in the "
+                + "S.A.N.T.O folder.",
+                schema(mapOf(
+                    "path" to text("Full path or path relative to shared storage, for example Downloads/note.txt."),
+                    "name" to text("Plain file name in the S.A.N.T.O folder (alternative to path)."),
+                    "content" to text("Text to write.")),
+                    listOf("content")), label = "Write file"),
+            Tool("read_file", "Read a text file on this phone. With All files access on, "
+                + "path may be any shared-storage path; otherwise use a plain name in the "
+                + "S.A.N.T.O folder.",
+                schema(mapOf(
+                    "path" to text("Full path or path relative to shared storage."),
+                    "name" to text("Plain file name in the S.A.N.T.O folder (alternative to path).")),
+                    emptyList()), label = "Read file"),
+            Tool("list_files", "List a folder on this phone. With All files access on, any "
+                + "shared-storage folder can be listed; otherwise only the S.A.N.T.O folder.",
+                schema(mapOf("path" to text("Folder path, or empty for shared storage / the S.A.N.T.O folder.")),
+                    emptyList()), label = "List files"),
+            Tool("delete_file", "Delete a file on this phone. The user must approve it. "
+                + "Full shared-storage paths need All files access.",
+                schema(mapOf(
+                    "path" to text("Full path or path relative to shared storage."),
+                    "name" to text("Plain file name in the S.A.N.T.O folder (alternative to path).")),
+                    emptyList()), confirm = true, label = "Delete file"),
+            Tool("find_files", "Find files by name on this phone. With All files access on it "
+                + "searches shared storage; otherwise only the S.A.N.T.O folder.",
+                schema(mapOf(
+                    "query" to text("File name or part of a name to look for."),
+                    "path" to text("Folder to search, or empty for shared storage / the S.A.N.T.O folder."),
+                    "limit" to number("Maximum results, 1-200 (default 40).")),
+                    listOf("query")), label = "Find files"),
+            Tool("open_file", "Open a file on this phone with an installed app. Full "
+                + "shared-storage paths need All files access.",
+                schema(mapOf("path" to text("Full path or path relative to shared storage.")),
+                    listOf("path")), label = "Open file"),
             Tool("device_status", "Report phone model, Android version and battery level.",
                 schema(emptyMap(), emptyList()), label = "Device status"),
             Tool("notify", "Post a notification on this phone.",

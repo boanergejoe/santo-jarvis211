@@ -4,7 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Two quiet arcs give the mark depth without relying on raster shading.
+         They stay inside the adaptive icon's circular safe zone. -->
+    <path
+        android:pathData="M27,39 C33,29 44,24 55,24 C66,24 76,29 82,38"
+        android:strokeColor="#0E7490"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
+    <path
+        android:pathData="M81,70 C75,80 64,86 52,85 C41,84 31,79 26,70"
+        android:strokeColor="#67E8F9"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
+    <!-- Shadow, cyan body, then a short highlight: three clean vector layers
+         stay crisp at every launcher density and survive the circular mask. -->
+    <path
+        android:fillColor="#075985"
+        android:pathData="M65,30 L39,67 H54 L49,83 L76,42 H60 Z" />
     <path
         android:fillColor="#22D3EE"
-        android:pathData="M62,20 L34,62 h18 l-5,26 27,-44 H56 z" />
+        android:pathData="M62,27 L36,64 H51 L46,80 L73,39 H57 Z" />
+    <path
+        android:fillColor="#A5F3FC"
+        android:pathData="M59,34 L42,61 H54 L50,72 L67,44 H55 Z" />
 </vector>

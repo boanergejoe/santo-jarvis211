@@ -7,6 +7,13 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+- `v1.1.11` is **prepared and awaiting release**. It adds a native search-then-play
+  `play_youtube` tool for named songs and videos, opt-in All files access to Android
+  shared storage (Downloads, Documents, DCIM, Music and similar folders), `find_files`
+  and `open_file`, and a refined cyan legacy/adaptive/round launcher icon. The Gemini
+  key auto-save, visible rejection reason and redaction behavior from `v1.1.9`–`v1.1.10`
+  are unchanged. This section will record the tag, CI run and verified APK hash after
+  publication.
 - `v1.1.10` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.10>. It was
   tagged at `c603876`, whose full CI matrix passed, and Release run
@@ -211,9 +218,11 @@ Kotlin WebView wrapper.
   Keystore RSA key, and is never returned to WebView JavaScript or written to logs.
 - The narrow `SantoBridge` exposes only status, history, key set/delete, model,
   mute, prompts, voice, speech, clear-chat and opening the remote setup. It cannot
-  open arbitrary URLs, read files or start desktop transport.
+  open arbitrary URLs or start desktop transport; phone actions are separate
+  native tools with their own Android permission checks.
 - Standalone is **not offline**: model replies need internet and a valid key. It
-  cannot control a computer, files or other apps; that is what remote mode is for.
+  controls the phone it runs on, not a computer; desktop files and desktop
+  confirmations belong to remote mode.
 - All model calls have finite timeouts and a small fallback ladder, with errors
   redacted so a key cannot leak into the chat view. From `v1.1.8` a model name
   discovered by the live check is also used for answers, not just stored.
@@ -221,6 +230,17 @@ Kotlin WebView wrapper.
   failed check leaves the key visible with the provider's reason instead of
   clearing the field. From `v1.1.10` storage steps down through Keystore AES and
   device-local AES when the phone's Keystore has no RSA, with on-screen disclosure.
+- From `v1.1.11`, a named song or video uses the native `play_youtube` tool: it
+  resolves the first non-Shorts video from YouTube's search page and opens the
+  watch URL so playback starts on the phone. If auto-pick fails, it opens the
+  filtered search page and says manual selection is needed; it never reports a
+  search as completed playback. `find_files` and `open_file` join the file tools,
+  and opt-in All files access covers Android shared storage such as Downloads,
+  Documents, DCIM and Music. Paths are canonical-checked against external storage,
+  `open_file` shares through a `FileProvider`, and other apps' private data and
+  system partitions remain blocked by Android.
+- From `v1.1.11`, the launcher art is a refined cyan vector identity with legacy,
+  adaptive and round resources instead of the earlier flat bolt.
 - From `v1.1.7`, screen text is available only through an Android accessibility
   service the user enables in system settings; it reads visible text on request,
   excludes password fields and S.A.N.T.O's own settings from `v1.1.8`, and is

@@ -71,6 +71,43 @@ def source_checks():
     check("ACTION_MANAGE_WRITE_SETTINGS" in tools and "ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS" in tools,
           "special permissions open Android settings instead of being bypassed")
     check("safeFile" in tools, "file tools are sandboxed to the app folder")
+    tool_names = re.findall(r'Tool\("([^"]+)"', tools)
+    check(len(tool_names) == 27 and len(set(tool_names)) == 27,
+          "all 27 native tools are declared exactly once")
+    check("android.permission.MANAGE_EXTERNAL_STORAGE" in manifest
+          and "android.permission.READ_EXTERNAL_STORAGE" in manifest
+          and 'android:requestLegacyExternalStorage="true"' in manifest,
+          "manifest declares opt-in shared-storage access for legacy and modern Android")
+    check("Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION" in tools
+          and "Environment.isExternalStorageManager()" in tools
+          and '"all_files" to PermissionSpec' in tools,
+          "All files access is a user-opened Android setting, not a silent grant")
+    provider_paths = (ROOT / "android" / "app" / "src" / "main" / "res" /
+                      "xml" / "provider_paths.xml").read_text(encoding="utf-8")
+    check('android:name="androidx.core.content.FileProvider"' in manifest
+          and "@xml/provider_paths" in manifest
+          and '<external-path name="shared" path="." />' in provider_paths,
+          "open_file shares only user files under external storage")
+    check('"play_youtube"' in tools and "resolveYoutubeId" in tools
+          and "watch?v=$videoId" in tools and "play_youtube" in client
+          and "including the singer" in client,
+          "named YouTube requests use a native search-then-play tool")
+    check('"find_files"' in tools and '"open_file"' in tools
+          and "FileProvider.getUriForFile" in tools and "canonicalFile" in tools
+          and "startsWith(root.path + File.separator)" in tools,
+          "shared-storage tools can find and open files inside a verified root")
+    res = ROOT / "android" / "app" / "src" / "main" / "res"
+    foreground = (res / "drawable" / "ic_launcher_foreground.xml").read_text(encoding="utf-8")
+    background = (res / "drawable" / "ic_launcher_background.xml").read_text(encoding="utf-8")
+    legacy_icon = (res / "mipmap-anydpi" / "ic_launcher.xml").read_text(encoding="utf-8")
+    adaptive_icon = (res / "mipmap-anydpi-v26" / "ic_launcher.xml").read_text(encoding="utf-8")
+    round_icon = (res / "mipmap-anydpi-v26" / "ic_launcher_round.xml").read_text(encoding="utf-8")
+    check("#22D3EE" in foreground and "#A5F3FC" in foreground
+          and "#075985" in foreground and "@color/ic_launcher_background" in background
+          and "#22D3EE" in legacy_icon and "@drawable/ic_launcher_foreground" in adaptive_icon
+          and "@drawable/ic_launcher_foreground" in round_icon
+          and 'android:roundIcon="@mipmap/ic_launcher_round"' in manifest,
+          "the refined cyan identity ships as legacy, adaptive and round launcher art")
     check("functionDeclarations" in client and "functionResponse" in client,
           "Gemini client performs native tool calling")
     check("fun validate" in client and "checkKey" in kotlin,
@@ -187,12 +224,13 @@ FAKE_BRIDGE = r"""
     sms: { label: "Send text messages", granted: false, special: false },
     call: { label: "Make phone calls", granted: false, special: false },
     camera: { label: "Camera and flashlight", granted: false, special: false },
+    all_files: { label: "All files on this phone (shared storage)", granted: false, special: true },
     brightness: { label: "Change brightness", granted: false, special: true }
   };
   window.SantoBridge = {
     status: () => JSON.stringify({ ok: true, state: {
       hasKey: hasKey, model: models[0], muted: false, models: models,
-      permissions: perms, toolCount: 23, standalone: true
+      permissions: perms, toolCount: 27, standalone: true
     }}),
     history: () => JSON.stringify(history),
     checkKey: (value, id) => {
@@ -297,8 +335,10 @@ def browser_check():
                   "no-key state opens BYOK settings")
             check("No desktop is needed" in page.locator("#feed").inner_text(),
                   "standalone shell says no desktop is needed")
-            check(page.locator("#permissions .perm").count() == 4,
+            check(page.locator("#permissions .perm").count() == 5,
                   "phone permissions are listed in settings")
+            check("All files on this phone" in page.locator("#permissions").inner_text(),
+                  "shared-storage access is disclosed in Phone access")
 
             # A rejected key stays visible with the reason; the field is never
             # silently cleared and a placeholder is never stored.
@@ -408,7 +448,7 @@ def browser_check():
                   "Wi-Fi approval is returned to the native tool gate")
 
             page.click("#settings-btn")
-            check(page.locator("#permissions .perm").count() == 4,
+            check(page.locator("#permissions .perm").count() == 5,
                   "permissions stay visible after chat starts")
             page.locator("#permissions button").filter(has_text="GRANT").first.click()
             page.wait_for_function(

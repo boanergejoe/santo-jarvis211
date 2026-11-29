@@ -10,14 +10,16 @@ it with **Add to Home Screen** / **Install app**, after which it opens full-scre
 like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
-`v1.0.0` was source-only: a zip and tar.gz with checksums. The current release,
-`v1.1.10`, is **published and downloadable** from
+`v1.0.0` was source-only: a zip and tar.gz with checksums. The current published
+release, `v1.1.10`, is **downloadable** from
 [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.10):
 it includes a signed Android APK with standalone and desktop-remote modes,
 source archives and `SHA256SUMS.txt`, saves a pasted Gemini key on the phone
-immediately, and also works on phones whose Keystore has no RSA. Windows, macOS
-and Linux installers are not built; `python setup.py` is the supported desktop
-install path.
+immediately, and also works on phones whose Keystore has no RSA. `v1.1.11` is
+prepared with search-and-play YouTube requests, opt-in shared-storage access and
+a refined cyan icon; its link will be added here after publication. Windows,
+macOS and Linux installers are not built; `python setup.py` is the supported
+desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
@@ -178,7 +180,9 @@ The phone is a real voice endpoint, not just a text dashboard:
 Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access and
-background tasks described below are all in the published `v1.1.10` APK.
+background tasks described below are in the published `v1.1.10` APK; YouTube
+playback, opt-in shared-storage tools and the refined cyan icon are prepared for
+`v1.1.11`.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
@@ -196,36 +200,50 @@ background tasks described below are all in the published `v1.1.10` APK.
    direct HTTPS requests to Gemini.
 2. Pick a model, then type a message or tap the microphone. Ask it to *open an
    app*, *set the volume to 40*, *turn on the flashlight*, *copy this to the
-   clipboard*, *show my battery*, *send a text*, *write a note* and so on. Replies
-   are spoken through the phone's speaker unless you mute the 🔊 button or
-   untick **Speak replies aloud**. Chat history is stored locally and **CLEAR
-   CHAT** removes it.
+   clipboard*, *show my battery*, *send a text*, *write a note* or *play a named
+   song on YouTube* and so on. Replies are spoken through the phone's speaker
+   unless you mute the 🔊 button or untick **Speak replies aloud**. Chat history
+   is stored locally and **CLEAR CHAT** removes it.
 3. In **Settings → Phone access**, grant the Android permissions for the tools
    you want. Each row shows ON/OFF; normal permissions open Android's grant
-   dialog, while **Change brightness**, **Silent mode / Do Not Disturb**,
-   **Run behind other apps** and **Read what's on screen** open the matching
-   Android settings screen because Android does not let an app grant itself
-   those. A tool whose permission is off refuses to run and says so — it never
-   silently succeeds. Sending a text, making a call, stopping an app, changing
-   Wi-Fi and deleting a file also show an **ALLOW / DENY** dialog on the phone
-   before they happen. If the app is behind another app when approval is
-   needed, the action is refused rather than approved invisibly.
-4. To let a task finish while you use other apps, keep **Run behind other apps**
+   dialog, while **All files on this phone**, **Change brightness**, **Silent
+   mode / Do Not Disturb**, **Run behind other apps** and **Read what's on
+   screen** open the matching Android settings screen because Android does not
+   let an app grant itself those. A tool whose permission is off refuses to run
+   and says so — it never silently succeeds. Sending a text, making a call,
+   stopping an app, changing Wi-Fi and deleting a file also show an **ALLOW /
+   DENY** dialog on the phone before they happen. If the app is behind another
+   app when approval is needed, the action is refused rather than approved
+   invisibly.
+4. Say the song and singer, for example *play "Suggested Song" by the Singer on
+   YouTube*. S.A.N.T.O searches YouTube, opens the first real non-Shorts result
+   and starts playback in the phone's YouTube app or browser. If it cannot pick a
+   video automatically, it opens the filtered search page and says plainly that
+   manual selection is needed.
+5. For files, turn on **All files on this phone** in **Settings → Phone access**.
+   Then ask it to *find my receipt in Downloads*, *read Downloads/note.txt* or
+   *open this PDF*. Shared folders such as Downloads, Documents, DCIM and Music
+   are supported; any path that escapes shared storage is refused. With the
+   switch off, file tools stay inside the app's own `S.A.N.T.O` folder. Android
+   still blocks other apps' private data and system partitions.
+6. To let a task finish while you use other apps, keep **Run behind other apps**
    on. A task shows a persistent "S.A.N.T.O is working" notification with a tap
    to return, and the indicator disappears when the task finishes. To let the
    assistant answer questions about what is on your phone, switch **Read what's
    on screen** on in Android Accessibility. It reads visible text only when you
    ask about the screen, keeps no history and is listed by Android so you can
    turn it off at any time. See [SECURITY.md](SECURITY.md) for the boundaries.
-5. **REMOVE** deletes the saved key from the device. **DESKTOP REMOTE** switches
+7. **REMOVE** deletes the saved key from the device. **DESKTOP REMOTE** switches
    to the original mode without reinstalling.
 
 Standalone is **not offline**: without internet there are no model replies, and
 a valid key with an available model is required. There is no on-device model. It
 controls **the phone it runs on**, not a computer: desktop commands, computer
 files and desktop confirmations belong to the separate Desktop remote mode.
-File tools are sandboxed to a `S.A.N.T.O` folder inside the app's own storage —
-Android does not give a normal app unrestricted access to every folder.
+File tools start in a `S.A.N.T.O` folder inside the app's own storage. From
+`v1.1.11`, the user can enable **All files on this phone** to reach Android shared
+storage; even then Android does not give any app another app's private data or
+system partitions.
 Standalone background tasks use the APK's visible foreground-service
 notification, not the browser's best-effort background behaviour. Speech
 recognition still depends on the engines installed on the phone.

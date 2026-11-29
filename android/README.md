@@ -14,7 +14,11 @@ The APK opens a chooser with two modes:
   an on-screen Allow/Deny that is refused while the app is in the background.
   Screen text is read only through a user-enabled accessibility service, and
   tasks can continue behind other apps under a visible foreground notification.
-  Files are confined to the app's own `S.A.N.T.O` folder.
+  A named song or video is searched on YouTube and opened as the first real
+  result. Files start in the app's own `S.A.N.T.O` folder; when the user enables
+  All files access, `find_files` and `open_file` can reach Android shared storage
+  inside a canonical-path check, never another app's private data. The launcher
+  uses a refined cyan vector identity with legacy, adaptive and round resources.
 - **Desktop remote** is the WebView wrapper around the phone PWA described
   below. The desktop app must be running and reachable over HTTPS.
 

@@ -98,8 +98,9 @@ the key itself (HTTP 401/403) prevents the save.
 The assistant can act on the phone through native tools: open, list and stop
 apps, set volume, brightness, ringer mode and Wi-Fi, use the camera flashlight,
 vibrate, send texts, start calls, read/write the clipboard, write/read/delete
-files in the app's own `S.A.N.T.O` folder, post notifications, open the camera
-and set a reminder. Each tool declares what it needs:
+files, find and open files, search-and-play a named YouTube video, post
+notifications, open the camera and set a reminder. Each tool declares what it
+needs:
 
 - **Android permissions are the gate.** A tool checks the OS permission at the
   moment it runs and returns a clear error while that permission is off. Nothing
@@ -109,9 +110,19 @@ and set a reminder. Each tool declares what it needs:
 - **Irreversible actions ask again.** Texts, calls, stopping apps, Wi-Fi changes
   and file deletion wait for an on-screen **ALLOW / DENY**. A denial is reported
   back to the model and spoken as a denial, never as a success.
-- **Files stay in the app's sandbox.** The tool refuses path-like names and
-  confines reads, writes and deletes to one folder in the app's own storage.
-  Standalone cannot read arbitrary phone storage or a computer's files.
+- **Files start in the app's sandbox.** Without All files access, the tool
+  refuses path-like names and confines reads, writes and deletes to one folder in
+  the app's own storage. From `v1.1.11`, the user can turn on **All files on this
+  phone** in Settings, after which absolute and shared-storage-relative paths are
+  accepted only after a canonical-path check keeps them inside external storage.
+  `open_file` uses a `FileProvider` with a short-lived read grant. Other apps'
+  private directories, Android system partitions and a computer's files remain
+  outside this app's reach.
+- **YouTube playback follows the user's words.** `play_youtube` resolves the
+  first non-Shorts result from YouTube's own search page and opens the watch URL
+  in an installed app. If that resolution fails, it opens the filtered search
+  page and reports that manual selection is needed; it never claims playback it
+  did not start.
 - **Every result is evidence.** Gemini receives the real `{ok, text}` result of
   a tool call and is told never to claim success when `ok` is false; the shell
   shows the same result in the chat log.

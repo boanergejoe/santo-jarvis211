@@ -70,6 +70,19 @@ Standalone mode on Android has no desktop and no pairing token:
   key is never stored at any tier.
 - Chat text and history stay on the phone. Assistant replies come directly from
   Gemini; there is no S.A.N.T.O server in the path.
+- **YouTube playback** is opt-in by command. A named song or video is searched on
+  `youtube.com` from the phone, and the first real non-Shorts result is opened in
+  the phone's YouTube app or browser. If auto-pick fails, only the filtered search
+  page opens and the assistant says so. The search phrase leaves the phone only to
+  YouTube; S.A.N.T.O does not run a playback service.
+- **Shared files** stay private until you enable **All files on this phone** in
+  Settings → Phone access. With it on, the assistant can list, find, read, write,
+  delete or open files in Android shared storage such as Downloads, Documents,
+  DCIM and Music. A file's text or file name is included in the tool result sent to
+  Gemini when you ask about it; opening a file uses an installed app through a
+  short-lived Android content permission. Other apps' private data and Android
+  system partitions remain blocked by the OS. With the switch off, file tools stay
+  inside the app's own `S.A.N.T.O` folder.
 - **Screen access** is off until you enable it in Android's Accessibility
   settings. Only when you ask about your screen can a tool read one in-memory
   snapshot of the current window's text (labels and content descriptions).
