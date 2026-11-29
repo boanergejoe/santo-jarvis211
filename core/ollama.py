@@ -194,7 +194,10 @@ def _request(path: str, method: str = "GET", payload: dict | None = None,
     except urllib.error.HTTPError as e:
         detail = ""
         try:
-            detail = e.read().decode("utf-8", "replace")[:200]
+            try:
+                detail = e.read().decode("utf-8", "replace")[:200]
+            finally:
+                e.close()  # HTTPError owns a socket-backed fp; release it.
         except Exception:
             pass
         raise OllamaError(f"Ollama returned HTTP {e.code}: {detail}") from None
@@ -245,6 +248,45 @@ def models() -> list[dict]:
 def show(name: str) -> dict:
     """Native ``/api/show`` information for one installed model."""
     return _request("/api/show", method="POST", payload={"name": _valid_model(name)})
+
+
+def embed(texts, model: str = "") -> dict:
+    """Embeddings from the configured local model; raises OllamaError on failure.
+
+    ``/api/embed`` is the current endpoint. Older Ollama builds only have
+    ``/api/embeddings`` with one ``prompt`` per call, so a 404 falls back to that
+    route rather than failing the whole index. The caller decides what to do
+    when neither works; this function never pretends an embedding happened.
+    """
+    values = [str(v) for v in (texts or []) if str(v or "").strip()]
+    if not values:
+        return {"embeddings": [], "model": "", "backend": ""}
+    chosen = str(model or config()["defaults"].get("embeddings") or "").strip()
+    if not chosen:
+        raise OllamaError("no embedding model is configured")
+    chosen = _valid_model(chosen)
+    try:
+        data = _request("/api/embed", method="POST",
+                        payload={"model": chosen, "input": values}, timeout=10.0)
+        rows = data.get("embeddings")
+        if not isinstance(rows, list):
+            raise OllamaError("Ollama returned no embeddings")
+        return {"embeddings": rows, "model": str(data.get("model") or chosen),
+                "backend": "ollama"}
+    except OllamaError as primary:
+        # Only an explicit 404 means "route missing". Other failures (offline,
+        # bad model, timeout) must stay visible instead of being retried.
+        if "HTTP 404" not in str(primary):
+            raise
+        rows = []
+        for value in values:
+            data = _request("/api/embeddings", method="POST",
+                            payload={"model": chosen, "prompt": value}, timeout=10.0)
+            vector = data.get("embedding")
+            if not isinstance(vector, list):
+                raise OllamaError("Ollama returned no embedding")
+            rows.append(vector)
+        return {"embeddings": rows, "model": chosen, "backend": "ollama"}
 
 
 def capabilities(name: str) -> dict:

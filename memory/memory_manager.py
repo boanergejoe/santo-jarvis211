@@ -1,6 +1,8 @@
 import json
+import os
 import re
 import secrets
+import tempfile
 from datetime import datetime
 from threading import Lock
 from pathlib import Path
@@ -54,6 +56,12 @@ def _empty_memory() -> dict:
         "wishes":        {},
         "notes":         {},
     }
+
+# The six fact categories a person can inspect or correct. `sessions` is chat
+# history and is handled separately by the session helpers below.
+MEMORY_CATEGORIES = ("identity", "preferences", "projects",
+                     "relationships", "wishes", "notes")
+
 
 def load_memory() -> dict:
     if not MEMORY_PATH.exists():
@@ -422,6 +430,158 @@ def forget(key: str, category: str = "notes") -> str:
 
 
 forget_memory = forget
+
+
+# ── Inspect, correct, delete and export ────────────────────────────────────────
+# A memory that cannot be read back is a memory nobody can trust. These four
+# helpers are the local, synchronous surface used by the voice plugin and the
+# memory panel. They never contact a model or a network, and a write either
+# lands atomically or reports why it did not.
+
+def _check_category(category) -> tuple[str, str]:
+    value = str(category or "").strip().lower()
+    if value not in MEMORY_CATEGORIES:
+        return "", f"unknown category; choose one of {', '.join(MEMORY_CATEGORIES)}"
+    return value, ""
+
+
+def _check_key(key) -> tuple[str, str]:
+    value = str(key or "").strip()
+    if not value or len(value) > 80:
+        return "", "a key must be 1-80 characters"
+    if any(ch in value for ch in "{}[]\n\r\t"):
+        return "", "a key cannot contain braces or line breaks"
+    return value, ""
+
+
+def inspect_memory(category="", query="", limit=20) -> dict:
+    """List stored facts with their category and date, newest first.
+
+    `query` is a plain substring filter over key and value; it is deliberately
+    not a model call. Empty query means "show me everything".
+    """
+    rows = all_entries_for_ui()
+    cat, error = _check_category(category)
+    if error and str(category or "").strip().lower() not in ("", "all"):
+        return {"ok": False, "error": error, "rows": [], "total": 0}
+    if cat:
+        rows = [r for r in rows if r["category"] == cat]
+    needle = " ".join(str(query or "").split()).lower()
+    if needle:
+        rows = [r for r in rows
+                if needle in r["key"].lower() or needle in r["value"].lower()]
+    try:
+        amount = max(1, min(100, int(limit)))
+    except (TypeError, ValueError):
+        amount = 20
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row["category"]] = counts.get(row["category"], 0) + 1
+    return {"ok": True, "rows": rows[:amount], "total": len(rows),
+            "shown": len(rows[:amount]), "categories": counts}
+
+
+def correct_memory(category, key, value) -> dict:
+    """Change an existing fact. A typo must not silently create a new person."""
+    cat, error = _check_category(category)
+    if error:
+        return {"ok": False, "error": error}
+    name, error = _check_key(key)
+    if error:
+        return {"ok": False, "error": error}
+    replacement = str(value or "").strip()
+    if not replacement:
+        return {"ok": False, "error": "a correction cannot be empty; use forget to delete"}
+    memory = load_memory()
+    existing = (memory.get(cat) or {}).get(name)
+    if existing is None:
+        return {"ok": False, "error": f"{cat}/{name} is not stored; nothing was changed"}
+    before = _entry_value(existing)
+    changed = update_memory({cat: {name: {"value": replacement}}})
+    after = _entry_value((load_memory().get(cat) or {}).get(name))
+    if changed and after:
+        print(f"[Memory] ✏️  Corrected {cat}/{name}")
+    return {"ok": bool(changed and after), "category": cat, "key": name,
+            "before": before, "after": after}
+
+
+def delete_memory(category, key) -> dict:
+    """Forget one named fact. The file itself is rewritten atomically."""
+    cat, error = _check_category(category)
+    if error:
+        return {"ok": False, "error": error}
+    name, error = _check_key(key)
+    if error:
+        return {"ok": False, "error": error}
+    return {"ok": "Forgotten" in forget(name, cat), "category": cat, "key": name}
+
+
+def export_memory(destination="", categories=None, include_sessions=False) -> dict:
+    """Export facts as JSON. No network, no overwrite, no silent destination.
+
+    With no destination the payload is returned in `json` only. With one, it is
+    written atomically to that local path; an existing file is refused so a
+    model-supplied path cannot quietly destroy something.
+    """
+    memory = load_memory()
+    wanted = categories
+    if isinstance(wanted, str):
+        wanted = [wanted] if wanted.strip().lower() not in ("", "all") else None
+    if wanted is None:
+        cats = list(MEMORY_CATEGORIES)
+    else:
+        cats = []
+        for item in wanted:
+            cat, error = _check_category(item)
+            if error:
+                return {"ok": False, "error": error}
+            if cat not in cats:
+                cats.append(cat)
+    selected = {cat: memory.get(cat, {}) for cat in cats}
+    if include_sessions:
+        selected["sessions"] = memory.get("sessions", [])
+    payload = {
+        "version": 1,
+        "exported_at": datetime.now().isoformat(timespec="seconds"),
+        "categories": cats,
+        "memory": selected,
+    }
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    result = {
+        "ok": True,
+        "path": "",
+        "bytes": len(text.encode("utf-8")),
+        "entries": sum(len(v) for v in selected.values() if isinstance(v, dict)),
+        "json": text,
+    }
+    target = str(destination or "").strip()
+    if not target:
+        return result
+    path = Path(target).expanduser().resolve()
+    if path.exists():
+        return {"ok": False, "path": str(path),
+                "error": "that file already exists; choose a new name"}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp",
+                                   dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    except Exception as exc:
+        return {"ok": False, "path": str(path),
+                "error": f"could not write the export: {exc}"}
+    result["path"] = str(path)
+    return result
 
 
 # ── Session memory ─────────────────────────────────────────────────────────────

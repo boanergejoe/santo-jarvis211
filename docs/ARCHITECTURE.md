@@ -84,10 +84,10 @@ The user's original shape maps as follows:
 | 4 | Voice Processing Engine | working / external-bound | Whisper and Piper providers; VoiceStudio adapter with no bundled weights. Real VoiceStudio synthesis needs a configured external engine. |
 | 5 | Gesture Recognition Engine | partial | Hand landmarks, pinch/palm/flick/two-hand/rotation state machine and synthetic input exist. Full gesture-by-gesture accuracy/latency measurement and physical-device QA are pending. |
 | 6 | Holographic Visualization Engine | working / partial | Audio-reactive Arc/head/hub projections, drawers and gesture cards work. `gui/neural.py` adds a clickable animated module network as a fourth HUD style; `gui/panels.py` adds general move/resize/organise/minimise panels with launcher and read-only explorer content. Mobile Canvas2D twin and live model-load telemetry are still gaps. |
-| 7 | AI Second Brain | working | Local folder index and ranked lexical retrieval; no embeddings/vector DB. |
+| 7 | AI Second Brain | working | Local folder index with PDF/DOCX/XLSX/CSV/image extraction, Ollama-or-hash vectors, hybrid/keyword/semantic search, cited answers, document list/update/remove and a graph snapshot. Hash vectors are lexical, not semantic; `status()` names the backend. |
 | 8 | Computer Automation Agent | working | Element-only accessibility tree via `screenview`/`screenact`; no model-invented pixel coordinates. Personal messaging by blind typing is now refused. |
 | 9 | MCP Integration Gateway | working | Config-owned stdio servers, strict tool names, drained stderr; every call freshly confirm-gated. |
-| 10 | Memory Management Engine | working | JSON long-term memory, session summaries, bounded prompt injection. |
+| 10 | Memory Management Engine | working | JSON long-term memory, session summaries, bounded prompt injection, plus inspect/correct/delete/export workflows; every mutation is on-screen confirm-gated. |
 | 11 | Security & Permissions Engine | working | `access_policy` allow/confirm/deny with specificity rules, trusted source context, fresh keys; `confirm` ignores model `confirmed`. |
 | 12 | Workflow Automation Engine | working | Event bus, `Path.stat()` polling, event routines, background task engine with budgets/checkpoints. |
 

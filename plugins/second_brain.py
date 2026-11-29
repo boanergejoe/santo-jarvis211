@@ -1,11 +1,16 @@
 """Search and question-answer over the user's local knowledge folder.
 
 Everything except ``ask`` is local: configuring the folder, rebuilding the
-lexical index and searching it touch only core.second_brain and config_manager.
-No Qt objects are created here — the panel is shown through player's
-thread-safe method, and player may be None.
+index, searching it, listing/removing/updating documents and building the graph
+touch only core.second_brain and config_manager. Embeddings use the configured
+local Ollama endpoint or the built-in feature hash — no hosted service.
+
+No Qt objects are created here — panels are shown through player's thread-safe
+method, and player may be None.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 from core import second_brain
 from plugins import _store
@@ -16,19 +21,25 @@ PLUGIN = {
         "Search and ask questions about the user's personal knowledge folder "
         "(the 'second brain'). Use for 'search my knowledge', 'what do my "
         "notes/documents say about ...', 'ask my second brain', 'index my "
-        "knowledge folder' and 'where is my second brain pointed'. For a short "
-        "saved note, use notes_knowledge instead."
+        "knowledge folder', 'which documents are indexed', 'forget a document "
+        "from the index', 'refresh one document' and 'show my knowledge graph'. "
+        "For a short saved note, use notes_knowledge instead."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "description": "status, configure, index, search or ask"},
+                       "description": ("status, configure, index, search, ask, "
+                                       "documents, remove, update or graph")},
             "folder": {"type": "STRING",
                        "description": "Knowledge folder for 'configure' (must exist)."},
             "query": {"type": "STRING",
                       "description": "Question or search terms for 'search'/'ask'."},
             "limit": {"type": "STRING", "description": "Maximum excerpts to show."},
+            "mode": {"type": "STRING",
+                     "description": "Search mode: hybrid (default), keyword or semantic."},
+            "path": {"type": "STRING",
+                     "description": "Indexed document path for 'remove'/'update'."},
             "extensions": {"type": "STRING",
                            "description": "Optional comma-separated file types to index."},
             "max_file_kb": {"type": "STRING",
@@ -111,10 +122,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 limit = max(1, min(20, int(params.get("limit") or 6)))
             except (TypeError, ValueError):
                 limit = 6
-            hits = second_brain.search(query, limit=limit)
+            mode = str(params.get("mode") or "hybrid").strip().lower()
+            if mode not in second_brain.SEARCH_MODES:
+                return f"Sir, search mode must be hybrid, keyword or semantic, not '{_brief(mode, 20)}'."
+            hits = second_brain.search(query, limit=limit, mode=mode)
             if not hits:
                 return f"Sir, nothing in my second brain matched '{_brief(query, 80)}'."
-            lines = [f"[{i}] {h['path']} — {h['title']}\n{h['text']}"
+            lines = [f"[{i}] {h['path']} — {h['title']}  ({h['score']})\n{h['text']}"
                      for i, h in enumerate(hits, 1)]
             _panel(player, "SECOND BRAIN — SEARCH", "\n\n".join(lines))
             return (f"Sir, {len(hits)} excerpt(s) matched. "
@@ -126,9 +140,55 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             query = " ".join(str(query).split())
             if not query:
                 return "Sir, what should I ask my second brain?"
-            answer = second_brain.ask(query)
-            _panel(player, "SECOND BRAIN — ANSWER", answer)
-            return f"Sir, from my second brain: {_brief(answer, 300)}"
+            result = second_brain.answer(query)
+            body = result["answer"]
+            if result["citations"]:
+                sources = "\n\nSources:\n" + "\n".join(
+                    f"[{c['n']}] {c['path']}" +
+                    (" (used in the answer)" if c["cited"] else " (related)")
+                    for c in result["citations"])
+                body += sources
+            if not result["confident"]:
+                body += "\n\nNo model answer was available — excerpts only."
+            _panel(player, "SECOND BRAIN — ANSWER", body)
+            return f"Sir, from my second brain: {_brief(result['answer'], 300)}"
+
+        if action in ("documents", "files", "list"):
+            rows = second_brain.documents()
+            if not rows:
+                return "Sir, my second brain has no indexed documents yet."
+            lines = [f"{d['kind']} · {d['chunks']} chunk(s) · "
+                     f"{_brief(d['title'], 70)} — {d['path']}" for d in rows[:50]]
+            _panel(player, "SECOND BRAIN — DOCUMENTS", "\n".join(lines))
+            return f"Sir, {len(rows)} document(s) are indexed."
+
+        if action in ("remove", "forget_document", "delete_document"):
+            path = params.get("path") or params.get("file") or ""
+            result = second_brain.remove_document(str(path))
+            if not result["ok"]:
+                return (f"Sir, I could not remove that document: "
+                        f"{_brief(result.get('error'), 160)}")
+            return (f"Sir, removed {result['removed']} indexed chunk(s) for "
+                    f"{_brief(Path(path).name, 80)}. The file itself was not deleted.")
+
+        if action in ("update", "refresh_document", "reindex_one"):
+            path = params.get("path") or params.get("file") or ""
+            result = second_brain.update_document(str(path))
+            if not result["ok"]:
+                return (f"Sir, I could not refresh that document: "
+                        f"{_brief(result.get('error'), 160)}")
+            note = result.get("note") or ""
+            return (f"Sir, refreshed {_brief(Path(path).name, 80)} into "
+                    f"{result['chunks']} chunk(s)" +
+                    (f"; {_brief(note, 90)}" if note else "") + ".")
+
+        if action in ("graph", "network", "map"):
+            data = second_brain.graph()
+            lines = [f"[{n['kind']}] {n['label']}" for n in data["nodes"]]
+            _panel(player, "SECOND BRAIN — GRAPH", "\n".join(lines))
+            suffix = " (showing the first 24)" if data["truncated"] else ""
+            return (f"Sir, the knowledge graph has {data['documents']} document "
+                    f"node(s) and {len(data['edges'])} link(s){suffix}.")
 
         if action in ("status", "info", "where"):
             info = second_brain.status()
@@ -139,7 +199,12 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 line += f", index {info['index_size']} bytes"
             if info["index_timestamp"]:
                 line += f" at {info['index_timestamp']}"
-            _panel(player, "SECOND BRAIN", line + ".")
+            emb = info.get("embeddings") or {}
+            detail = (line + f"\nEmbeddings: {emb.get('backend', 'unknown')} "
+                             f"({info.get('vectors', 0)} vector(s)).\n"
+                             f"Search modes: {', '.join(info.get('search_modes', []))}.\n"
+                             f"{emb.get('note', '')}")
+            _panel(player, "SECOND BRAIN", detail)
             return f"Sir, {line}."
 
         return f"Sir, unknown second-brain action '{_brief(action, 40)}'."

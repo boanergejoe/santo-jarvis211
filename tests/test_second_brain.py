@@ -14,7 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from core import gemini, second_brain                # noqa: E402
+from core import embeddings, gemini, second_brain    # noqa: E402
 from memory import config_manager                   # noqa: E402
 from plugins import second_brain as second_brain_plugin  # noqa: E402
 
@@ -156,6 +156,9 @@ class SecondBrainTests(unittest.TestCase):
         self.assertTrue(info["index_timestamp"])
         self.assertNotIn("text", info)
         self.assertNotIn("chunks_detail", info)
+        self.assertIn("embeddings", info)
+        self.assertEqual(info["vectors"], 1)
+        self.assertEqual(info["search_modes"], ["hybrid", "keyword", "semantic"])
 
     def test_plugin_actions_without_qt(self):
         (self.folder / "note.txt").write_text("The code is orange pineapple rocket.",
@@ -190,6 +193,135 @@ class SecondBrainTests(unittest.TestCase):
                       second_brain_plugin.run({"action": "configure",
                                                "folder": str(self.root / "nope")}))
         self.assertIsInstance(second_brain_plugin.run({}), str)
+
+
+    def test_vectors_are_stored_and_semantic_search_works(self):
+        (self.folder / "space.txt").write_text(
+            "Saturn rings telescope astronomy orbit planet. " * 8,
+            encoding="utf-8")
+        (self.folder / "garden.txt").write_text(
+            "Tomato basil garden soil compost planting. " * 8,
+            encoding="utf-8")
+        stats = second_brain.index_folder()
+        self.assertTrue(stats["ok"], stats)
+        self.assertEqual(stats["embedding_backend"], "hashing")
+        rows = self._records()
+        for row in rows:
+            blob = row.get("embedding") or ""
+            self.assertTrue(blob)
+            vector = embeddings.decode(blob)
+            self.assertEqual(len(vector), embeddings.DIMS)
+
+        a = embeddings.hashing_vector("saturn telescope")
+        b = embeddings.hashing_vector("saturn telescope")
+        self.assertEqual(a, b)
+        self.assertAlmostEqual(embeddings.cosine(a, b), 1.0, places=5)
+        self.assertEqual(embeddings.decode(embeddings.encode(a)), a)
+        self.assertEqual(embeddings.status()["semantic"], False)
+
+        hits = second_brain.search("saturn telescope", mode="semantic")
+        self.assertTrue(hits)
+        self.assertIn("space.txt", hits[0]["path"])
+        self.assertEqual(second_brain.search("saturn", mode="keyword")[0]["path"],
+                         str(self.folder / "space.txt"))
+        self.assertEqual(second_brain.search("saturn", mode="unknown"),
+                         second_brain.search("saturn", mode="hybrid"))
+
+    def test_answer_cites_only_supplied_excerpts(self):
+        (self.folder / "launch.txt").write_text(
+            "The launch code is orange pineapple.", encoding="utf-8")
+        second_brain.index_folder()
+        with patch.object(gemini, "text",
+                          return_value="Use [1] orange pineapple.") as fake:
+            result = second_brain.answer("What is the launch code?")
+            spoken = second_brain.ask("What is the launch code?")
+        prompt = fake.call_args.args[0]
+        self.assertIn("<<<UNTRUSTED source=file>>>", prompt)
+        self.assertIn("<<<END UNTRUSTED>>>", prompt)
+        self.assertEqual(fake.call_args.kwargs["tier"], gemini.FAST)
+        self.assertTrue(result["confident"])
+        self.assertEqual(result["citations"][0]["n"], 1)
+        self.assertTrue(result["citations"][0]["cited"])
+        self.assertTrue(result["sources"])
+        self.assertEqual(spoken, "Use [1] orange pineapple.")
+
+        with patch.object(gemini, "text", return_value=None):
+            fallback = second_brain.answer("What is the launch code?")
+        self.assertFalse(fallback["confident"])
+        self.assertIn("orange pineapple", fallback["answer"])
+        self.assertTrue(fallback["citations"])
+
+    def test_update_and_remove_one_document(self):
+        target = self.folder / "note.txt"
+        target.write_text("Alpha bravo charlie.", encoding="utf-8")
+        second_brain.index_folder()
+        self.assertEqual(len(self._records()), 1)
+
+        target.write_text("Delta echo foxtrot.", encoding="utf-8")
+        result = second_brain.update_document(str(target))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["chunks"], 1)
+        rows = self._records()
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Delta echo", rows[0]["text"])
+        self.assertNotIn("Alpha bravo", rows[0]["text"])
+
+        outside = second_brain.update_document(str(self.root / "elsewhere.txt"))
+        self.assertFalse(outside["ok"])
+
+        removed = second_brain.remove_document(str(target))
+        self.assertTrue(removed["ok"])
+        self.assertEqual(removed["removed"], 1)
+        self.assertEqual(self._records(), [])
+        self.assertFalse(second_brain.remove_document(str(target))["ok"])
+
+    def test_documents_and_graph_are_metadata_only(self):
+        (self.folder / "one.md").write_text("# One\nshared topic alpha", encoding="utf-8")
+        (self.folder / "two.md").write_text("# Two\nshared topic beta", encoding="utf-8")
+        second_brain.index_folder()
+        docs = second_brain.documents()
+        self.assertEqual(len(docs), 2)
+        for doc in docs:
+            self.assertEqual(set(doc),
+                             {"path", "title", "kind", "chunks", "indexed_at"})
+            self.assertEqual(doc["kind"], "note")
+        graph = second_brain.graph()
+        self.assertEqual(graph["documents"], 2)
+        self.assertEqual(graph["nodes"][0]["id"], "core")
+        self.assertIn(["core", "doc:1"], graph["edges"])
+        self.assertEqual(graph, second_brain.graph())
+        self.assertTrue(any(len(edge) == 2 for edge in graph["edges"]))
+
+    def test_plugin_new_actions_without_qt(self):
+        target = self.folder / "note.md"
+        target.write_text("The code is orange pineapple rocket.", encoding="utf-8")
+        second_brain.index_folder()
+
+        class FakePlayer:
+            def __init__(self):
+                self.panels = []
+
+            def show_content(self, title, text):
+                self.panels.append((title, text))
+
+        player = FakePlayer()
+        with patch.object(gemini, "text", return_value="Orange pineapple."):
+            self.assertIn("document(s) are indexed",
+                          second_brain_plugin.run({"action": "documents"}, player))
+            self.assertIn("knowledge graph",
+                          second_brain_plugin.run({"action": "graph"}, player))
+            self.assertIn("excerpt(s) matched", second_brain_plugin.run(
+                {"action": "search", "query": "pineapple", "mode": "keyword"}, player))
+            self.assertIn("orange pineapple", second_brain_plugin.run(
+                {"action": "ask", "query": "what is the code?"}, player).lower())
+            self.assertIn("search mode must be", second_brain_plugin.run(
+                {"action": "search", "query": "pineapple", "mode": "bogus"}))
+            self.assertIn("refreshed", second_brain_plugin.run(
+                {"action": "update", "path": str(target)}, player))
+            self.assertIn("removed", second_brain_plugin.run(
+                {"action": "remove", "path": str(target)}, player))
+        self.assertIn("SECOND BRAIN — DOCUMENTS", {t for t, _ in player.panels})
+        self.assertIn("SECOND BRAIN — GRAPH", {t for t, _ in player.panels})
 
 
 if __name__ == "__main__":

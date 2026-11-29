@@ -137,14 +137,35 @@ are Python functions unless an HTTP path is named. Error outputs use
 
 ## 7. AI Second Brain
 
-- **Files:** `core/second_brain.py`, `plugins/second_brain.py`.
-- **Responsibilities:** index a user folder, rank local text by tokens, answer
-  from indexed snippets.
-- **I/O:** folder path → `memory/second_brain_index.json`; `index_folder`,
-  `search`, `ask`, `status`.
-- **Auth:** local filesystem only; no network/Qt.
-- **Errors:** corrupt index is treated as empty; no embeddings are implied.
-- **Tests:** `tests/test_second_brain.py`.
+- **Files:** `core/second_brain.py`, `core/embeddings.py`,
+  `plugins/second_brain.py`.
+- **Responsibilities:** index a user-authorised folder, extract text from
+  PDF/DOCX/XLSX/CSV/images with already-declared libraries, add compact vectors,
+  retrieve with hybrid/keyword/semantic search, answer from cited excerpts and
+  expose a document graph.
+- **APIs:** `index_folder()`, `search(query, limit, mode)`, `answer()`,
+  `ask()`, `documents()`, `update_document()`, `remove_document()`, `graph()`,
+  `status()`; `embeddings.embed()`, `encode()`, `decode()`, `cosine()`, `status()`.
+- **I/O:** folder path → `memory/second_brain_index.json`; atomic writes via
+  `os.replace`. The index keeps the old JSON shape and adds `embedding`,
+  `embedding_backend` and `kind` fields — no migration is needed and an old
+  index stays lexical-searchable.
+- **Auth/security:** local filesystem only; no Qt and no hosted embedding
+  provider. Vectors come from the configured local Ollama `/api/embed` endpoint
+  when an embedding model is set, otherwise from a deterministic 384-dimension
+  feature hash. The hash is lexical, not semantic, and `status()` says which
+  backend ran. Tesseract is required for image text; scanned-PDF OCR is not
+  available with the declared libraries. Document text is wrapped with
+  `core.outcome.untrusted("file", ...)` before it reaches a model, and citations
+  are built locally from the exact numbered excerpts supplied to it.
+- **Search contract:** `hybrid` (default) requires a lexical hit and uses the
+  vector only to reorder those hits; if nothing matched lexically it falls back
+  to vector ranking. `keyword` and `semantic` are explicit alternatives. An
+  unknown mode is treated as `hybrid`.
+- **Errors:** corrupt index is treated as empty; a failed embedding batch is
+  left without vectors; a missing model answer returns the excerpts themselves.
+- **Tests:** `tests/test_second_brain.py` (11 offline tests),
+  `tests/test_ollama_manager.py` (embedding-route tests).
 
 ## 8. Computer Automation Agent
 
@@ -172,15 +193,25 @@ are Python functions unless an HTTP path is named. Error outputs use
 
 ## 10. Memory Management Engine
 
-- **Files:** `memory/memory_manager.py`.
+- **Files:** `memory/memory_manager.py`, `plugins/memory_control.py`.
 - **Responsibilities:** long-term facts, bounded prompt formatting, session
-  summaries, recall/forget tools.
+  summaries, recall/forget tools, and the inspect/correct/delete/export
+  workflows exposed to voice and the panel.
+- **APIs:** `remember()`, `forget()`, `search_memory()`, `save_session_summary()`,
+  `inspect_memory()`, `correct_memory()`, `delete_memory()`, `export_memory()`,
+  `all_entries_for_ui()`.
 - **I/O:** category/key/value → `memory/long_term.json`; search strings in,
-  short snippets out.
-- **Auth:** local process only; content leaving the machine happens only when
-  the assistant is given a prompt and the user has chosen a cloud model.
-- **Errors:** corrupt JSON is treated as empty; writes are bounded in size.
-- **Tests:** `tests/test_reference_gaps.py` and session-summary checks.
+  short snippets out. `export_memory()` writes JSON atomically to a local path
+  chosen at request time and refuses to overwrite an existing file.
+- **Auth/security:** local process only; content leaving the machine happens
+  only when the assistant is given a prompt and the user has chosen a cloud
+  model. Correction, deletion and export go through `core.confirm.request` with
+  a fresh key; a model-written `confirmed` argument cannot bypass the on-screen
+  Yes and a headless call with no UI bound refuses rather than writing silently.
+- **Errors:** corrupt JSON is treated as empty; writes are atomic and bounded in
+  size; a missing or unknown category/key reports an error and changes nothing.
+- **Tests:** `tests/test_memory_workflows.py` (7 offline tests),
+  `tests/test_reference_gaps.py` and session-summary checks.
 
 ## 11. Security and Permissions Engine
 

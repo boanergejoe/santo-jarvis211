@@ -1,19 +1,21 @@
 # Dependency-aware roadmap
 
 Status is based on this branch. "Done" means code exists and has an offline
-test; it does not mean physical-device sign-off.
+test; it does not mean physical-device sign-off or user-owned configuration.
+Each done phase has one local commit. No push, tag or release without explicit
+approval; never retag `v1.1.13`–`v1.1.16`.
 
-## Phase 0 — Audit and foundation (done in this branch)
+## Phase 0 — Audit and foundation (done, commit `6ba8808`)
 
 1. Read-only audit of repository, UI, backend/AI and 12-module wiring.
 2. Fix `automation.attach()` preserving the routines host + regression test.
 3. Add safe `plugins/_whatsapp_core.py`; remove blind WhatsApp fallback + tests.
 4. Add trusted source context; propagate it from ingress to screen agent + tests.
 5. Add `core/ollama.py` and `plugins/ollama_manager.py` + offline tests.
-6. Produce this documentation package.
+6. Produce the documentation package.
 7. Run the full suite and commit locally (no push/tag/release).
 
-## Phase 1 — Local intelligence router (done)
+## Phase 1 — Local intelligence router (done, commit `4f0032a`)
 
 **Depends on:** Phase 0, existing provider registry.
 
@@ -24,14 +26,13 @@ test; it does not mean physical-device sign-off.
 - `plugins/model_router.py` exposes a read-only `status/plan/recommend` surface.
 - Tests: 12 offline tests in `tests/test_model_router.py`, including a provider
   without vision being skipped and defaults reaching both call sites.
-- Still open: HUD model-load status and latency display (Phase 2 UI work).
 
-## Phase 2 — Holographic workspace (done, with two gaps carried forward)
+## Phase 2 — Holographic workspace (done, commit `4464e9e`)
 
 **Depends on:** Phase 1 for live model/status panels.
 
 - `gui/neural.py` draws the twelve-module map as a fourth HUD style. Nodes are
-  clickable and explain their module; motion freezes under the new desktop
+  clickable and explain their module; motion freezes under the desktop
   reduced-motion switch (mobile CSS already honours `prefers-reduced-motion`).
 - `gui/panels.py` provides `FloatingPanel` and `PanelManager`: move, resize,
   organise, minimise, restore and close. Tools call `player.show_panel()` and
@@ -41,10 +42,81 @@ test; it does not mean physical-device sign-off.
   machine.
 - Tests: 10 offscreen Qt tests in `tests/test_hologram_ui.py` plus the existing
   `test_desktop_console.py` smoke test.
-- Still open: the mobile Canvas2D twin of the network, HUD model-load/latency
-  telemetry, and a dedicated Second Brain network panel (Phase 4).
+- Still open: the mobile Canvas2D twin of the network and HUD model-load/latency
+  telemetry.
 
-## Phase 3 — Gesture completeness
+## Phase 3 — Second Brain vectors and memory control (done in this branch)
+
+**Depends on:** Phase 0 config manager, Phase 1 Ollama routing, existing panel
+thread-safe signals.
+
+- `core/embeddings.py` uses the configured local Ollama `/api/embed` model when
+  available, otherwise a deterministic 384-dim feature hash. The hash is
+  explicitly lexical, not semantic; `status()` reports which backend ran.
+- `core/second_brain.py` extracts text from PDF/DOCX/XLSX/CSV/images with
+  already-declared libraries, stores compact base64 float32 vectors alongside
+  the old index shape, and offers `hybrid` (default), `keyword` and `semantic`
+  search. Hybrid requires a lexical hit and lets the vector only reorder those
+  hits. `answer()` returns locally built citations from the exact untrusted
+  excerpts given to the model; a missing model answer returns excerpts.
+- Document APIs: `documents()`, `update_document()`, `remove_document()` and a
+  deterministic `graph()` snapshot for `gui.neural.NeuralLayer.set_graph()`.
+- `memory/memory_manager.py` gains inspect/correct/delete/export workflows;
+  `plugins/memory_control.py` gate every mutation through `core.confirm`, so a
+  model-written `confirmed=yes` cannot replace or delete a fact.
+- Tests: 11 Second Brain tests, Ollama embedding-route tests and 7 memory
+  workflow tests, all offline.
+- Still open: scanned-PDF OCR (needs a declared library or an external tool),
+  user-owned Second Brain folder, and a wired Second Brain graph panel.
+
+## Phase 4 — VoiceStudio real integration (next)
+
+**Depends on:** Phase 3 memory/consent patterns and the real external service.
+
+- Correct `core/voice_studio.py` to the real endpoints and shapes: OpenAI
+  compatible `/v1/audio/speech`, STT `POST /v1/audio/transcriptions`,
+  ElevenLabs-compatible `/elevenlabs/v1/text-to-speech/{voice_id}` and
+  `/elevenlabs/v1/voices/add`, plus the native `voicestudio` CLI.
+- Raw PCM is 24 kHz 16-bit LE mono; speed is documented, pitch only via
+  `instruct`, volume is undocumented. Language belongs on the ElevenLabs/CLI
+  routes, not the OpenAI speech route.
+- Keep the service external: no bundled weights, no code vendoring (AGPL-3.0),
+  no secrets in the repo. Voice cloning keeps its own fresh on-screen Yes every
+  call.
+- Add VAD/interruption, spoken notifications and a text-only fallback. Test
+  offline with monkeypatched HTTP/CLI.
+
+## Phase 5 — Automation observe-plan-act-verify
+
+**Depends on:** Phase 0 event bus and task engine.
+
+- Add explicit observe → plan → act → verify steps, structured run logging and
+  bounded recovery for failed routines. Preserve the event/routine contract:
+  `tick()` does not poll event triggers.
+
+## Phase 6 — MCP discovery and dashboard
+
+**Depends on:** Phase 0 confirm gate and existing `core.mcp`.
+
+- Surface discovered servers/tools in the UI, add per-tool enablement and keep
+  every call confirm-gated. No server definitions are invented by the app.
+
+## Phase 7 — Security dashboard and credentials
+
+**Depends on:** Phase 0 access policy and device pairing.
+
+- Device revoke/credentials views already exist on the dashboard; verify and
+  document them, and make the permission-policy panel reflect live rules. No
+  secret value is written to the repo.
+
+## Phase 8 — Agent autonomy controls
+
+**Depends on:** Phase 5 task engine.
+
+- Pause/stop controls for long-running agents and background drafts; `/stop`
+  remains the text-only gateway's cancellation path.
+
+## Phase 9 — Gesture completeness
 
 **Depends on:** Phase 2 scene objects.
 
@@ -54,7 +126,7 @@ test; it does not mean physical-device sign-off.
 - Calibration and sensitivity controls; camera indicator and disable button.
 - Tests: each gesture alone, in combination and under cooldown.
 
-## Phase 4 — Cleanup and hardening
+## Phase 10 — Cleanup and hardening
 
 **Depends on:** explicit user approval for removals.
 
@@ -62,14 +134,16 @@ test; it does not mean physical-device sign-off.
   `core/tts.py`, dormant `Reactor3D`, legacy `core/avatar.py`,
   `plugins/telegram_bridge.py`.
 - Resolve central `confirm` asymmetry without losing async tool results.
-- Consider single pending confirmation per source instead of globally.
+- Consider a single pending confirmation per source instead of globally.
 - Fill user-owned placeholders (bot username, country, spending cap).
 
-## Phase 5 — Device QA and deployment
+## Phase 11 — Production testing, device QA and deployment
 
-**Depends on:** Phases 1–4.
+**Depends on:** Phases 1–10.
 
+- Full suite green before every local commit.
 - Physical Android remote and standalone sign-off; iPhone/iPad Safari sign-off.
 - Deployment docs and environment templates in `docs/DEPLOYMENT.md`.
-- Local commit only. Push, tag and release require explicit approval. Never
-  retag `v1.1.13`–`v1.1.16`.
+- Final acceptance report: completed, incomplete, limitations, security,
+  installation and deployment. Local commit only; push/tag/release need
+  explicit approval.

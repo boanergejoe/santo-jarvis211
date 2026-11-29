@@ -12,6 +12,7 @@ import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -146,6 +147,53 @@ class ApiTests(unittest.TestCase):
             ollama.set_default("general", "qwen3:8b")
         self.assertEqual(plugin["defaults"]["general"], "qwen3:8b")
         self.assertEqual(provider["model"], "qwen3:8b")
+
+
+class EmbeddingTests(unittest.TestCase):
+    def test_embed_batches_through_the_current_api(self):
+        body = json.dumps({"model": "nomic-embed-text",
+                           "embeddings": [[0.1, 0.2], [0.3, 0.4]]}).encode()
+        with patch.object(config_manager, "get_plugin_config",
+                          return_value={"defaults": {"embeddings": "nomic-embed-text"}}), \
+             patch.object(ollama, "_urlopen",
+                          fake_urlopen({("POST", "/api/embed"): body})):
+            result = ollama.embed(["first", "second"])
+        self.assertEqual(result["backend"], "ollama")
+        self.assertEqual(result["model"], "nomic-embed-text")
+        self.assertEqual(len(result["embeddings"]), 2)
+
+    def test_embed_falls_back_only_on_a_missing_route(self):
+        calls = []
+
+        def opener(req, timeout=None):
+            calls.append(req.full_url.rsplit("/", 1)[-1])
+            if req.full_url.endswith("/api/embed"):
+                raise HTTPError(req.full_url, 404, "missing", None, Response(b"{}"))
+            return Response(b'{"embedding":[1,0,0]}')
+
+        with patch.object(config_manager, "get_plugin_config",
+                          return_value={"defaults": {"embeddings": "nomic-embed-text"}}), \
+             patch.object(ollama, "_urlopen", opener):
+            result = ollama.embed(["first", "second"])
+        self.assertEqual(calls, ["embed", "embeddings", "embeddings"])
+        self.assertEqual(len(result["embeddings"]), 2)
+
+    def test_embed_without_a_model_fails_honestly(self):
+        with patch.object(config_manager, "get_plugin_config", return_value={}):
+            with self.assertRaises(ollama.OllamaError) as ctx:
+                ollama.embed(["first"])
+        self.assertIn("no embedding model", str(ctx.exception))
+
+    def test_a_server_error_is_not_mistaken_for_a_missing_route(self):
+        def opener(req, timeout=None):
+            raise HTTPError(req.full_url, 500, "broken", None, Response(b"{}"))
+
+        with patch.object(config_manager, "get_plugin_config",
+                          return_value={"defaults": {"embeddings": "nomic-embed-text"}}), \
+             patch.object(ollama, "_urlopen", opener):
+            with self.assertRaises(ollama.OllamaError) as ctx:
+                ollama.embed(["first"])
+        self.assertIn("HTTP 500", str(ctx.exception))
 
 
 class PluginTests(unittest.TestCase):

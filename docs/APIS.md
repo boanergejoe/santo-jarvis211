@@ -13,10 +13,11 @@
 | `core.mcp` | config-owned server client | Strict names; stderr drained; no `DEVNULL`. |
 | `core.google_calendar` | OAuth helper + `_gate()` writes | Writes confirm-gated every time. |
 | `core.voice_studio` | `configure()`, `status()`, `voices()`, `clone()`, `synthesize()`, `probe()` | External adapter; secret is an env-var name. |
-| `core.ollama` | `config()`, `save_config()`, `ping()`, `models()`, `show()`, `capabilities()`, `pull()`, `delete()`, `running()`, `resources()`, `set_active_model()`, `set_default()`, `status()` | Native Ollama API; stdlib only. |
+| `core.ollama` | `config()`, `save_config()`, `ping()`, `models()`, `show()`, `capabilities()`, `embed()`, `pull()`, `delete()`, `running()`, `resources()`, `set_active_model()`, `set_default()`, `status()` | Native Ollama API; stdlib only. `embed()` uses `/api/embed` with a 404-only fallback to `/api/embeddings`. |
+| `core.embeddings` | `embed()`, `encode()`, `decode()`, `cosine()`, `hashing_vector()`, `status()` | Local Ollama embeddings when configured, otherwise a deterministic lexical 384-dim feature hash. No hosted provider. |
 | `memory.config_manager` | locked getters/setters for config, providers, plugins, devices | Atomic writes. |
-| `memory.memory_manager` | `remember()`, `forget()`, `search_memory()`, `save_session_summary()` | JSON persistence. |
-| `core.second_brain` | `index_folder()`, `search()`, `ask()`, `status()` | Local lexical search. |
+| `memory.memory_manager` | `remember()`, `forget()`, `search_memory()`, `save_session_summary()`, `inspect_memory()`, `correct_memory()`, `delete_memory()`, `export_memory()`, `all_entries_for_ui()` | JSON persistence. Export refuses to overwrite; mutations are confirm-gated at the plugin surface. |
+| `core.second_brain` | `configure()`, `index_folder()`, `search(query, limit, mode)`, `answer()`, `ask()`, `documents()`, `update_document()`, `remove_document()`, `graph()`, `status()` | Hybrid/keyword/semantic search over local files; cited answers; Ollama-or-hash vectors. `answer()` returns `{"answer", "citations", "sources", "confident", "mode", "question"}`. |
 | `gui.neural` | `NeuralLayer.set_graph()`, `step()`, `paint()`, `hit_test()`, `info()` | Qt-thread view; module map or Second Brain graph. |
 | `gui.panels` | `PanelManager.open()`, `toggle()`, `close()`, `close_all()`, `minimize_all()`, `restore_all()`, `organize()` | Floating widgets; Qt thread only. |
 | `JarvisUI` | `show_panel(key, title="")` | Thread-safe: `launcher` or `explorer` panel key; widget built in a Qt-thread slot. |
@@ -37,6 +38,7 @@ OpenAI-compatible `/v1` base separately.
 | POST | `/api/pull` | streamed model download (NDJSON) |
 | DELETE | `/api/delete` | remove model |
 | GET | `/api/ps` | loaded models and VRAM reported by Ollama |
+| POST | `/api/embed` | batch embeddings; falls back to `/api/embeddings` only on 404 |
 
 `pull` is reported successful only if a line with `status=success` arrives.
 Capability lists are authoritative; if absent, capability is `None` (unknown),
