@@ -2,7 +2,8 @@
 
 Runs a real uvicorn dashboard (with test-only control routes) and drives
 Chromium through Playwright: pairing, responsive widths, the 3-D avatar,
-mirrored content/review/quiz panels, WAKE visibility, command failure + retry,
+mirrored content/review/quiz panels, the Stark Console (tasks, notes, gesture
+settings and chat deletion), WAKE visibility, command failure + retry,
 reconnect, confirmation, uploads, service worker, background microphone,
 socket-ticket security and mic-denial cleanup.
 It does not emulate iOS Safari or real Android background audio — those need
@@ -13,6 +14,7 @@ Run from the repo root with:  python tests/test_pwa_browser.py
 import json
 import socket
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -25,9 +27,26 @@ from fastapi import Request
 from playwright.sync_api import sync_playwright
 from dashboard.server import DashboardServer
 from dashboard.protocol import envelope
+from core import console
+from core.routines import desktop as routines_desktop
+from memory import config_manager
+
+# Browser checks must never add a daily task or a note to the user's live
+# assistant, nor change their saved settings or pairing keys. The dashboard
+# imports the console and the config lazily, so redirecting both here is enough.
+TMP = tempfile.TemporaryDirectory(prefix="santo-pwa-test-")
+CONSOLE_DATA = Path(TMP.name) / "console"
+CONSOLE_DATA.mkdir(parents=True, exist_ok=True)
+console.DATA_DIR = CONSOLE_DATA
+console.DOWNLOADS_DIR = CONSOLE_DATA / "downloads"
+console._STORE = None
+routines_desktop.routines_path = lambda: CONSOLE_DATA / "routines.json"
+config_manager.CONFIG_DIR = Path(TMP.name) / "config"
+config_manager.CONFIG_FILE = config_manager.CONFIG_DIR / "api_keys.json"
 
 srv = DashboardServer(persist_devices=False)
 confirm_result = {}
+console_actions = []
 
 
 @srv.app.post("/test/status")
@@ -112,6 +131,15 @@ def check(cond, label):
     if not cond:
         raise AssertionError(label)
     print("PASS", label)
+
+
+def on_console_action(action, payload):
+    """Stand in for main.py: prove live console actions reach the desktop."""
+    console_actions.append((action, dict(payload or {})))
+    return {"message": f"{action} sent"}
+
+
+srv.set_console_callback(on_console_action)
 
 
 def connected():
@@ -301,6 +329,156 @@ with sync_playwright() as p:
           and overflow["bodyScroll"] <= 1,
           f"settings drawer fits 320px with no horizontal overflow: {overflow}")
     page.click("#settings-close")
+    page.set_viewport_size({"width": 390, "height": 844})
+
+    # ── Stark Console: the phone drives the same store as the desktop ──────
+    console.record_session("Old chat", "a chat saved before this session", 2)
+    console.record_artifact("Brief", str(CONSOLE_DATA / "brief.txt"),
+                            "https://example.test/brief.txt", 10)
+    page.click("#console-btn")
+    page.wait_for_selector("#console-drawer:not([hidden])", timeout=5000)
+    page.wait_for_function(
+        "window.SantoConsole && window.SantoConsole.state() "
+        "&& Array.isArray(window.SantoConsole.state().daily_tasks)", timeout=5000)
+    check("daily assignments" in page.locator("#console-summary").inner_text(),
+          "console drawer loads the shared snapshot")
+    check("Old chat" in page.locator("#console-chats").inner_text()
+          and "Brief" in page.locator("#console-artifacts").inner_text(),
+          "saved chats and research reports reach the phone")
+
+    # A desktop broadcast must repaint the drawer without a page reload.
+    post("/test/panel", {"type": "console_state", "fields": {"state": {
+        "mode": "jarvis", "settings": {"hud_style": "core", "gesture_actions": {}},
+        "daily_tasks": [], "todos": [], "notes": [], "reminders": [],
+        "sessions": [], "artifacts": [],
+        "gestures": {"camera": "off", "proximity": "off", "last": "none", "count": 0},
+    }}})
+    page.wait_for_function("window.SantoConsole.state().mode === 'jarvis'", timeout=5000)
+    check(page.locator('#console-drawer [data-console-action="mode"][data-value="jarvis"]')
+          .get_attribute("aria-pressed") == "true",
+          "console_state broadcast repaints the phone")
+    page.locator('#console-drawer [data-console-action="mode"][data-value="agent"]').click()
+    page.wait_for_function("window.SantoConsole.state().mode === 'agent'", timeout=5000)
+    check(True, "console mode change reaches the shared store")
+    page.wait_for_function(
+        "window.SantoConsole.state().daily_tasks.length === 0", timeout=5000)
+
+    # Every list is written through the desktop API, not a second phone copy.
+    page.fill("#console-task-goal", "Read the daily brief")
+    page.fill("#console-task-time", "07:45")
+    page.select_option("#console-task-agent", "researcher")
+    page.locator('#console-drawer [data-console-action="task-add"]').click()
+    page.wait_for_function(
+        "window.SantoConsole.state().daily_tasks.length === 1", timeout=5000)
+    page.wait_for_timeout(200)
+    check(len(console._daily_rules()) == 1,
+          f"one assignment is stored once: {[t['goal'] for t in console._daily_rules()]}")
+    check("07:45 daily" in page.locator("#console-tasks").inner_text()
+          and "researcher" in page.locator("#console-tasks").inner_text(),
+          "daily assignment uses the chosen local time and agent")
+    page.locator('#console-drawer [data-console-action="task-toggle"]').click()
+    page.wait_for_function(
+        "window.SantoConsole.state().daily_tasks[0].enabled === false", timeout=5000)
+    check(True, "daily assignment can be paused from the phone")
+
+    page.fill("#console-todo-text", "Buy milk")
+    page.locator('#console-drawer [data-console-action="todo-add"]').click()
+    page.wait_for_function("window.SantoConsole.state().todos.length === 1", timeout=5000)
+    page.locator('#console-drawer [data-console-action="todo-toggle"]').click()
+    page.wait_for_function("window.SantoConsole.state().todos[0].done === true", timeout=5000)
+    check("Buy milk" in page.locator("#console-todos").inner_text(),
+          "to-do add and complete sync through the dashboard")
+
+    page.fill("#console-reminder-text", "Drink water")
+    page.fill("#console-reminder-time", "21:30")
+    page.locator('#console-drawer [data-console-action="reminder-add"]').click()
+    page.wait_for_function(
+        "window.SantoConsole.state().reminders.length === 1", timeout=5000)
+    check("21:30" in page.locator("#console-reminders").inner_text(),
+          "daily reminder keeps its local time")
+
+    page.fill("#console-note-title", "Wi-Fi")
+    page.fill("#console-note-text", "Router is in the closet.")
+    page.fill("#console-note-tags", "home")
+    page.locator('#console-drawer [data-console-action="note-add"]').click()
+    page.wait_for_function("window.SantoConsole.state().notes.length === 1", timeout=5000)
+    check("Router is in the closet." in page.locator("#console-notes").inner_text(),
+          "note body and tags reach the shared store")
+
+    page.fill("#console-research-text", "Find the annual report")
+    page.locator('#console-drawer [data-console-action="research"]').click()
+    page.wait_for_function(
+        "document.getElementById('console-status').textContent.includes('Saved')",
+        timeout=5000)
+    check(any(a == "research" and p.get("text") == "Find the annual report"
+              for a, p in console_actions), "research request reaches the desktop")
+
+    page.uncheck("#console-gesture-camera")
+    page.wait_for_function(
+        "document.getElementById('console-status').textContent.includes('Saved')",
+        timeout=5000)
+    check(stable_eval("window.SantoConsole.state().settings.gesture_camera") is False,
+          "gesture source change is saved from the phone")
+    page.select_option("#console-gesture-wave", "screenshot")
+    page.wait_for_function(
+        "window.SantoConsole.state().settings.gesture_actions.wave === 'screenshot'",
+        timeout=5000)
+    check(True, "gesture sources and actions are saved from the phone")
+    page.locator('#console-drawer [data-console-action="gesture_start"]').last.click()
+    page.wait_for_function(
+        "document.getElementById('console-status').textContent.includes('Saved')",
+        timeout=5000)
+    check(any(a == "gesture_start" for a, _ in console_actions),
+          "arming gestures reaches the desktop callback")
+
+    page.locator('#console-drawer [data-console-action="chat-delete"]').click()
+    page.wait_for_function(
+        "window.SantoConsole.state().sessions.length === 0", timeout=5000)
+    page.locator('#console-drawer [data-console-action="artifact-delete"]').click()
+    page.wait_for_function(
+        "window.SantoConsole.state().artifacts.length === 0", timeout=5000)
+    check(not console.sessions() and not console.artifacts(),
+          "one chat and one report can be removed from the phone")
+    page.locator('#console-drawer [data-console-action="task-delete"]').click()
+    page.wait_for_function(
+        "window.SantoConsole.state().daily_tasks.length === 0", timeout=5000)
+
+    stable_eval("append('user', 'temporary chat line')")
+    check("temporary chat line" in page.locator("#feed").inner_text(),
+          "chat line exists before deletion")
+    page.locator('#console-drawer [data-console-action="clear_chat"]').first.click()
+    page.wait_for_function("""() => {
+      const lines = Array.from(document.querySelectorAll('#feed .msg'));
+      return lines.length === 1 && lines[0].textContent.includes('Chat history cleared');
+    }""", timeout=5000)
+    check(any(a == "clear_chat" and p.get("forget_saved") is True
+              for a, p in console_actions),
+          "clear chat reaches the desktop and broadcasts history_clear")
+
+    # The drawer must fit a 320 px phone even with every list populated.
+    page.fill("#console-todo-text", "Check the narrow layout")
+    page.locator('#console-drawer [data-console-action="todo-add"]').click()
+    page.wait_for_function("window.SantoConsole.state().todos.length === 2", timeout=5000)
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.wait_for_function("window.innerWidth === 320", timeout=5000)
+    stable_frames()
+    console_overflow = stable_eval("""(() => {
+      const d = document.documentElement;
+      const p = document.querySelector('#console-drawer .settings-panel');
+      const b = document.querySelector('#console-drawer .settings-body');
+      return {
+        doc: d.scrollWidth, inner: window.innerWidth,
+        panel: p ? p.getBoundingClientRect().width : 0,
+        bodyScroll: b ? b.scrollWidth - b.clientWidth : 0
+      };
+    })()""")
+    check(console_overflow["doc"] <= console_overflow["inner"] + 1
+          and console_overflow["panel"] <= 321
+          and console_overflow["bodyScroll"] <= 1,
+          f"console drawer fits 320px with no horizontal overflow: {console_overflow}")
+    page.click("#console-close")
+    page.wait_for_function("document.getElementById('console-drawer').hidden",
+                           timeout=5000)
     page.set_viewport_size({"width": 390, "height": 844})
 
     # ── rich assistant panels mirror the desktop board ─────────────────────

@@ -227,6 +227,38 @@ def source_checks():
     check("Screen access" in html and "visible notification" in html,
           "settings disclose screen reading and the background indicator")
 
+    # Daily console assignments must really run on the phone, not just display.
+    scheduler = (KOTLIN / "standalone" / "DailyTaskScheduler.kt").read_text(encoding="utf-8")
+    receiver = (KOTLIN / "standalone" / "DailyTaskReceiver.kt").read_text(encoding="utf-8")
+    repository = (KOTLIN / "standalone" / "StandaloneRepository.kt").read_text(encoding="utf-8")
+    check("AlarmManager" in scheduler and "setAndAllowWhileIdle" in scheduler
+          and "Calendar.DAY_OF_YEAR" in scheduler,
+          "daily assignments are scheduled at their chosen local time")
+    check("hour !in 0..23 || minute !in 0..59" in scheduler
+          and "DailyTaskScheduler.normalise" in bridge,
+          "impossible times are rejected before an alarm is set")
+    check("reschedule(app)" in bridge and "DailyTaskScheduler.reschedule" in
+          (KOTLIN / "standalone" / "StandaloneActivity.kt").read_text(encoding="utf-8"),
+          "add, toggle and delete rebuild the alarm schedule")
+    check("updateDailyTask(id, true, true)" in receiver
+          and "repository.append(\"user\"" in receiver,
+          "a fired task is recorded in local history and counted")
+    check("GeminiClient(key).generate" in receiver and "Could not run" in receiver,
+          "a fired task runs the model when a key exists and reports failures")
+    check("RECEIVE_BOOT_COMPLETED" in manifest
+          and ".standalone.DailyTaskReceiver" in manifest
+          and "BOOT_COMPLETED" in manifest,
+          "daily alarms are restored after a phone restart")
+    check(re.search(r'<uses-permission\s+android:name="android\.permission\.SCHEDULE_EXACT_ALARM"',
+                    manifest) is None,
+          "no exact-alarm permission is demanded from the user")
+    check("repository.setAirGestureEnabled(armed)" in bridge
+          and "repository.airGestureEnabled()" in bridge
+          and "put(\"enabled\", air.isArmed())" in bridge,
+          "gesture arm state is persisted and reported from the live sensor")
+    check("no media key sent" in bridge and "gestureCount.incrementAndGet()" in bridge,
+          "a gesture test reports an event without changing a real track")
+
 
 FAKE_BRIDGE = r"""
 (() => {
@@ -235,6 +267,11 @@ FAKE_BRIDGE = r"""
   const models = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
   let hasKey = false;
   let history = [];
+  let tasks = [];
+  let notes = [];
+  let armed = false;
+  let gestureCount = 0;
+  let nativeSeq = 0;
   const perms = {
     sms: { label: "Send text messages", granted: false, special: false },
     call: { label: "Make phone calls", granted: false, special: false },
@@ -279,6 +316,60 @@ FAKE_BRIDGE = r"""
       return JSON.stringify({ ok: true, muted: value, error: "" }); },
     clearHistory: () => { rec("clearHistory"); history = [];
       return JSON.stringify({ ok: true, error: "" }); },
+    consoleState: () => {
+      rec("consoleState");
+      return JSON.stringify({ dailyTasks: tasks, notes: notes,
+        airGestures: { enabled: armed, supported: true, count: gestureCount } });
+    },
+    consoleAddTask: (goal, time) => {
+      rec("consoleAddTask", goal, time);
+      const clean = String(time || "").trim();
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clean))
+        return JSON.stringify({ ok: false, error: "Choose a time like 08:30." });
+      const task = { id: "t" + (++nativeSeq), goal: String(goal || "").trim(),
+        time: clean, enabled: true, runs: 0 };
+      tasks.push(task);
+      return JSON.stringify({ ok: true, task: task, error: "" });
+    },
+    consoleToggleTask: (id, enabled) => {
+      rec("consoleToggleTask", id, enabled);
+      const task = tasks.filter(t => t.id === id)[0];
+      if (!task) return JSON.stringify({ ok: false, error: "No such task." });
+      task.enabled = !!enabled;
+      return JSON.stringify({ ok: true, error: "" });
+    },
+    consoleDeleteTask: id => {
+      rec("consoleDeleteTask", id);
+      const before = tasks.length;
+      tasks = tasks.filter(t => t.id !== id);
+      return JSON.stringify({ ok: tasks.length !== before, error: "" });
+    },
+    consoleAddNote: (title, text) => {
+      rec("consoleAddNote", title, text);
+      const note = { id: "n" + (++nativeSeq), title: String(title || "").trim(),
+        text: String(text || "").trim() };
+      if (!note.title && !note.text)
+        return JSON.stringify({ ok: false, error: "Write a note first." });
+      notes.push(note);
+      return JSON.stringify({ ok: true, note: note, error: "" });
+    },
+    consoleDeleteNote: id => {
+      rec("consoleDeleteNote", id);
+      const before = notes.length;
+      notes = notes.filter(n => n.id !== id);
+      return JSON.stringify({ ok: notes.length !== before, error: "" });
+    },
+    airGesture: action => {
+      rec("airGesture", action);
+      const what = String(action || "").trim().toLowerCase();
+      if (what === "start" || what === "arm") armed = true;
+      else if (what === "stop" || what === "disarm") armed = false;
+      else if (what === "test") setTimeout(() => window.__santoAirGesture &&
+        window.__santoAirGesture(JSON.stringify({ gesture: "wave", durationMs: 0,
+          action: "Test pattern — no media key sent", count: ++gestureCount })), 15);
+      return JSON.stringify({ ok: true, armed: armed, supported: true,
+        count: gestureCount, error: "" });
+    },
     permissions: () => JSON.stringify(perms),
     requestPermission: key => {
       rec("requestPermission", key);
@@ -526,6 +617,67 @@ def browser_check():
             page.click("#remote-btn")
             check(page.evaluate("window.__calls.some(c => c[0] === 'openRemote')"),
                   "desktop remote remains available as a separate mode")
+
+            # ── standalone Stark Console ───────────────────────────────────────
+            page.click("#close-settings")
+            page.click("#console-btn")
+            check(page.locator("#console").get_attribute("class") == "show",
+                  "the standalone console drawer opens")
+            page.fill("#task-goal", "Read the daily brief")
+            page.fill("#task-time", "07:45")
+            page.click("#task-add")
+            page.wait_for_function(
+                "document.getElementById('task-list').innerText.includes('07:45 daily')",
+                timeout=5000)
+            check(page.evaluate("window.__calls.some(c => c[0] === 'consoleAddTask' "
+                                "&& c[1] === 'Read the daily brief' && c[2] === '07:45')"),
+                  "a daily task is stored on the phone with its chosen local time")
+            check("07:45 daily" in page.locator("#task-list").inner_text(),
+                  "the assigned time is shown in the console")
+            page.locator("#task-list button").filter(has_text="OFF").first.click()
+            page.wait_for_function(
+                "document.getElementById('task-list').innerText.includes('· off')",
+                timeout=5000)
+            check(True, "a daily task can be paused on the phone")
+
+            page.fill("#note-title", "Wi-Fi")
+            page.fill("#note-text", "Router is in the closet.")
+            page.click("#note-add")
+            page.wait_for_function(
+                "document.getElementById('note-list').innerText.includes('Router is in')",
+                timeout=5000)
+            check(True, "console notes are saved through the native repository")
+
+            page.click("#gesture-arm")
+            page.wait_for_function(
+                "document.getElementById('gesture-state').innerText.includes('armed')",
+                timeout=5000)
+            check(page.evaluate("window.__calls.some(c => c[0] === 'airGesture' "
+                                "&& c[1] === 'start')"),
+                  "arming proximity gestures goes through the native bridge")
+            page.click("#gesture-test")
+            page.wait_for_function(
+                "document.getElementById('gesture-state').innerText.includes('Test pattern')",
+                timeout=5000)
+            check(True, "a gesture test reports an event on screen")
+            page.click("#gesture-disarm")
+            page.wait_for_function(
+                "document.getElementById('gesture-state').innerText.includes('off')",
+                timeout=5000)
+
+            page.locator("#task-list button").filter(has_text="DELETE").first.click()
+            page.wait_for_function(
+                "document.getElementById('task-list').innerText.includes('No daily tasks')",
+                timeout=5000)
+            page.locator("#note-list button").filter(has_text="DELETE").first.click()
+            page.wait_for_function(
+                "document.getElementById('note-list').innerText.includes('No notes')",
+                timeout=5000)
+            check(True, "a saved task and note can be removed on the phone")
+            page.click("#console-back")
+            check(page.locator("#console").get_attribute("class") != "show",
+                  "the console drawer closes")
+            page.click("#settings-btn")
 
             # A reachable key whose live check is inconclusive must still be
             # stored, with an honest warning instead of a false "verified".

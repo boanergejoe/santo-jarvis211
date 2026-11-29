@@ -869,6 +869,14 @@ async function connect() {
       case 'review':         _renderReview({ ...m, kind: 'review' }); break;
       case 'quiz':           _renderQuiz({ ...m, kind: 'quiz' }); break;
       case 'quiz_clear':     closePanel(); break;
+      case 'history_clear':
+        feed.replaceChildren();
+        sys(m.text || 'Chat history cleared');
+        if (typeof _refreshConsole === 'function') _refreshConsole(true);
+        break;
+      case 'console_state':
+        if (typeof _renderConsole === 'function') _renderConsole(m.state || {});
+        break;
       case 'error':          sys(m.error || 'Remote error.'); break;
       default: break; // unknown future types are ignored, never fatal
     }
@@ -1776,10 +1784,6 @@ document.getElementById('settings-close')?.addEventListener('click', _closeSetti
 document.getElementById('settings-drawer')?.addEventListener('click', (e) => {
   if (e.target && e.target.id === 'settings-drawer') _closeSettings();
 });
-document.addEventListener('keydown', (e) => {
-  const drawer = document.getElementById('settings-drawer');
-  if (e.key === 'Escape' && drawer && !drawer.hidden) _closeSettings();
-});
 document.querySelectorAll('[data-holo-style]').forEach(btn => {
   btn.addEventListener('click', () => {
     const style = btn.getAttribute('data-holo-style') || 'suit';
@@ -1787,11 +1791,357 @@ document.querySelectorAll('[data-holo-style]').forEach(btn => {
   });
 });
 
+// ── Stark Console ────────────────────────────────────────────────────────────
+// The phone reads and writes the same console the desktop shows. Every change
+// is a small authenticated API call; the desktop broadcasts `console_state`
+// afterwards, so a second phone sees it without polling. Live actions (clear
+// chat, gestures, research) go through /api/console/action, which the desktop
+// owns. No widget or UI thread is involved on this side.
+let _consoleState = null;
+let _consoleBusy = false;
+
+function _consoleOpen() {
+  const d = document.getElementById('console-drawer');
+  return !!(d && !d.hidden && d.classList.contains('open'));
+}
+function _consoleStatus(text, error) {
+  const el = document.getElementById('console-status');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'settings-status' + (error ? ' error' : '');
+}
+function _consoleVal(id) {
+  const el = document.getElementById('console-' + id);
+  return el ? String(el.value || '').trim() : '';
+}
+function _consoleChecked(id) {
+  const el = document.getElementById('console-gesture-' + id);
+  return !!(el && el.checked);
+}
+function _consoleButton(label, action, id) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'console-btn';
+  b.textContent = label;
+  b.setAttribute('data-console-action', action);
+  if (id) b.setAttribute('data-id', String(id));
+  return b;
+}
+function _consoleList(containerId, rows, empty, title, detail, buttons) {
+  const list = document.getElementById('console-' + containerId);
+  if (!list) return;
+  list.replaceChildren();
+  if (!rows.length) {
+    const e = document.createElement('div');
+    e.className = 'console-empty';
+    e.textContent = empty;
+    list.appendChild(e);
+    return;
+  }
+  rows.forEach(row => {
+    const item = document.createElement('div');
+    item.className = 'console-item';
+    const text = document.createElement('div');
+    text.className = 'console-item-text';
+    const t = document.createElement('div');
+    t.className = 'console-item-title';
+    t.textContent = String(title(row) || 'Untitled').slice(0, 160);
+    const d = document.createElement('div');
+    d.className = 'console-item-detail';
+    d.textContent = String(detail(row) || '').slice(0, 240);
+    text.appendChild(t);
+    text.appendChild(d);
+    item.appendChild(text);
+    buttons(row).forEach(b => item.appendChild(b));
+    list.appendChild(item);
+  });
+}
+
+function _renderConsole(state) {
+  _consoleState = state && typeof state === 'object' ? state : {};
+  const settings = _consoleState.settings || {};
+  const tasks = _consoleState.daily_tasks || [];
+  const todos = _consoleState.todos || [];
+  const notes = _consoleState.notes || [];
+  const reminders = _consoleState.reminders || [];
+  const sessions = _consoleState.sessions || [];
+  const artifacts = _consoleState.artifacts || [];
+
+  document.querySelectorAll('#console-drawer [data-console-action="mode"]').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.getAttribute('data-value') === _consoleState.mode));
+  });
+  document.querySelectorAll('#console-drawer [data-console-action="style"]').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.getAttribute('data-value') === settings.hud_style));
+  });
+  const summary = document.getElementById('console-summary');
+  if (summary) {
+    const open = todos.filter(t => !t.done).length;
+    summary.textContent = `${tasks.length} daily assignments · ${open} open to-dos · `
+      + `${notes.length} notes · ${sessions.length} saved chats`;
+  }
+  const g = _consoleState.gestures || {};
+  const gestureLabel = document.getElementById('console-gesture-state');
+  if (gestureLabel) {
+    gestureLabel.textContent = `Camera: ${g.camera || 'off'} · Proximity: ${g.proximity || 'off'}`
+      + ` · Last: ${g.last || 'none'} · ${Number(g.count || 0)} recognised`;
+  }
+  const camera = document.getElementById('console-gesture-camera');
+  if (camera) camera.checked = settings.gesture_camera !== false;
+  const proximity = document.getElementById('console-gesture-proximity');
+  if (proximity) proximity.checked = settings.gesture_proximity !== false;
+  const voice = document.getElementById('console-gesture-voice');
+  if (voice) voice.checked = settings.gesture_voice_feedback !== false;
+  const sensitivity = document.getElementById('console-gesture-sensitivity');
+  if (sensitivity) {
+    const n = Number(settings.gesture_sensitivity);
+    sensitivity.value = String(Math.round((Number.isFinite(n) ? n : 0.5) * 100));
+  }
+  const actions = settings.gesture_actions || {};
+  ['wave', 'swipe_left', 'swipe_right', 'palm_hover', 'double_wave'].forEach(name => {
+    const el = document.getElementById('console-gesture-' + name);
+    if (!el) return;
+    const want = String(actions[name] || 'none');
+    Array.from(el.options).some(o => { if (o.value === want) { el.value = want; return true; } return false; });
+  });
+
+  _consoleList('tasks', tasks, 'No daily assignments yet.',
+    t => t.goal || t.name || 'Task',
+    t => `${t.time || '--:--'} daily · ${t.agent || 'general'} · ${t.minutes || 10} min`
+      + ` · ${t.enabled === false ? 'OFF' : 'ON'}`,
+    t => [
+      _consoleButton(t.enabled === false ? 'ON' : 'OFF', 'task-toggle', t.id),
+      _consoleButton('RUN', 'task-run', t.id),
+      _consoleButton('DELETE', 'task-delete', t.id),
+    ]);
+  _consoleList('todos', todos, 'Nothing on the list.',
+    t => t.text || 'To-do', t => t.done ? 'Done' : 'Open',
+    t => [_consoleButton(t.done ? 'UNDONE' : 'DONE', 'todo-toggle', t.id),
+          _consoleButton('DELETE', 'todo-delete', t.id)]);
+  _consoleList('reminders', reminders, 'No reminders set.',
+    r => r.text || 'Reminder', r => `${r.time || '--:--'} daily`,
+    r => [_consoleButton('DELETE', 'reminder-delete', r.id)]);
+  _consoleList('notes', notes, 'No notes saved.',
+    n => n.title || 'Untitled note',
+    n => `${String(n.text || '').replace(/\s+/g, ' ').slice(0, 100)}`
+      + `${(n.tags || []).length ? ' [' + n.tags.join(', ') + ']' : ''}`,
+    n => [_consoleButton('DELETE', 'note-delete', n.id)]);
+  _consoleList('chats', sessions, 'No saved chats.',
+    s => s.title || 'Conversation', s => s.preview || '',
+    s => [_consoleButton('DELETE', 'chat-delete', s.id)]);
+  _consoleList('artifacts', artifacts, 'No reports or downloads yet.',
+    a => a.title || 'Research result',
+    a => `${a.kind || ''} · ${a.path || ''}`,
+    a => [_consoleButton('DELETE', 'artifact-delete', a.id)]);
+}
+
+async function _refreshConsole(quiet) {
+  const out = await _authFetch('/api/console', { headers: _noStore() }, 'json', _FETCH_TIMEOUT_MS);
+  const r = out.response;
+  const d = out.data;
+  if (r && r.ok && d && typeof d === 'object' && !d.error) {
+    _renderConsole(d);
+    if (_consoleOpen() && !quiet) _consoleStatus('Synced at ' + new Date().toLocaleTimeString());
+    return true;
+  }
+  if (_consoleOpen()) {
+    _consoleStatus(!r ? 'Cannot reach the computer.'
+      : r.status === 401 ? 'Unauthorized — pair this phone again.'
+      : `Could not load the console (${(d && d.error) || r.status}).`, true);
+  }
+  return false;
+}
+
+async function _consoleWrite(path, body, method) {
+  if (_consoleBusy) { toast('Still saving the last change…'); return null; }
+  _consoleBusy = true;
+  _consoleStatus('Saving…');
+  try {
+    const opts = { method: method || 'POST', headers: { 'Content-Type': 'application/json' } };
+    if (body !== null && body !== undefined) opts.body = JSON.stringify(body);
+    const out = await _authFetch(path, opts, 'json', _FETCH_TIMEOUT_MS);
+    const r = out.response;
+    const d = out.data;
+    if (!r || !r.ok || !d || d.error) {
+      const reason = !r ? 'Cannot reach the computer.'
+        : r.status === 401 ? 'Unauthorized — pair this phone again.'
+        : (d && d.error) || `Request failed (${r.status}).`;
+      _consoleStatus(reason, true);
+      toast(reason);
+      return null;
+    }
+    let message = '';
+    if (typeof d.result === 'string') message = d.result;
+    else if (d.result && typeof d.result === 'object') {
+      message = d.result.message || d.result.error || '';
+    }
+    // A clear_chat reply must not re-add a line after the history_clear
+    // broadcast has emptied the feed; the visible history stays cleared.
+    const clearingChat = path === '/api/console/action' && body && body.action === 'clear_chat';
+    if (message) {
+      toast(String(message));
+      if (!clearingChat) sys('S.A.N.T.O: ' + String(message));
+    }
+    await _refreshConsole(true);
+    if (_consoleOpen()) _consoleStatus('Saved.');
+    return d;
+  } finally {
+    _consoleBusy = false;
+  }
+}
+
+async function _consoleAction(action, payload) {
+  const body = Object.assign({ action: action }, payload || {});
+  return _consoleWrite('/api/console/action', body);
+}
+
+async function _saveConsoleSettings() {
+  const payload = {
+    gesture_camera: _consoleChecked('camera'),
+    gesture_proximity: _consoleChecked('proximity'),
+    gesture_voice_feedback: _consoleChecked('voice'),
+    gesture_sensitivity: Number(document.getElementById('console-gesture-sensitivity')?.value || 50) / 100,
+    gesture_actions: {
+      wave: _consoleVal('gesture-wave'),
+      swipe_left: _consoleVal('gesture-swipe_left'),
+      swipe_right: _consoleVal('gesture-swipe_right'),
+      palm_hover: _consoleVal('gesture-palm_hover'),
+      double_wave: _consoleVal('gesture-double_wave'),
+    },
+  };
+  return _consoleWrite('/api/console/settings', payload);
+}
+
+function _openConsole() {
+  const drawer = document.getElementById('console-drawer');
+  if (!drawer) return;
+  drawer.hidden = false;
+  drawer.classList.add('open');
+  const close = document.getElementById('console-close');
+  if (close) close.focus({ preventScroll: true });
+  _refreshConsole();
+}
+function _closeConsole() {
+  const drawer = document.getElementById('console-drawer');
+  if (!drawer) return;
+  drawer.classList.remove('open');
+  drawer.hidden = true;
+  const btn = document.getElementById('console-btn');
+  if (btn) btn.focus({ preventScroll: true });
+}
+
+async function _consoleClick(button) {
+  const action = button.getAttribute('data-console-action') || '';
+  const id = button.getAttribute('data-id') || '';
+  const value = button.getAttribute('data-value') || '';
+  if (action === 'mode') return _consoleWrite('/api/console/settings', { mode: value });
+  if (action === 'style') return _consoleWrite('/api/console/settings', { hud_style: value });
+  if (action === 'task-add') {
+    const goal = _consoleVal('task-goal');
+    if (!goal) { toast('Write the daily goal first.'); return null; }
+    const time = _consoleVal('task-time') || '08:30';
+    const out = await _consoleWrite('/api/console/tasks', {
+      goal: goal, time: time, agent: _consoleVal('task-agent') || 'general',
+      minutes: Number(_consoleVal('task-minutes') || 10),
+      deliver: _consoleVal('task-deliver') || 'silent',
+    });
+    if (out) { const el = document.getElementById('console-task-goal'); if (el) el.value = ''; }
+    return out;
+  }
+  if (action === 'todo-add') {
+    const text = _consoleVal('todo-text');
+    if (!text) return null;
+    const out = await _consoleWrite('/api/console/todos', { text: text });
+    if (out) { const el = document.getElementById('console-todo-text'); if (el) el.value = ''; }
+    return out;
+  }
+  if (action === 'reminder-add') {
+    const text = _consoleVal('reminder-text');
+    if (!text) return null;
+    const out = await _consoleWrite('/api/console/reminders', { text: text, time: _consoleVal('reminder-time') });
+    if (out) { const el = document.getElementById('console-reminder-text'); if (el) el.value = ''; }
+    return out;
+  }
+  if (action === 'note-add') {
+    const title = _consoleVal('note-title');
+    const text = document.getElementById('console-note-text')?.value.trim() || '';
+    if (!title && !text) return null;
+    const out = await _consoleWrite('/api/console/notes', {
+      title: title, text: text,
+      tags: _consoleVal('note-tags').split(',').map(t => t.trim()).filter(Boolean),
+    });
+    if (out) {
+      ['console-note-title', 'console-note-text', 'console-note-tags'].forEach(i => {
+        const el = document.getElementById(i); if (el) el.value = '';
+      });
+    }
+    return out;
+  }
+  if (action === 'research') {
+    const text = document.getElementById('console-research-text')?.value.trim() || '';
+    if (!text) { toast('Write what should be researched first.'); return null; }
+    const out = await _consoleAction('research', { text: text });
+    if (out) { const el = document.getElementById('console-research-text'); if (el) el.value = ''; }
+    return out;
+  }
+  if (action === 'chat-import') return _consoleWrite('/api/console/sessions/import', {});
+  if (action === 'clear_chat') return _consoleAction(action, { forget_saved: true });
+  if (['new_chat', 'gesture_start', 'gesture_stop', 'gesture_test'].includes(action)) {
+    return _consoleAction(action, {});
+  }
+  if (action === 'task-toggle') {
+    const task = ((_consoleState || {}).daily_tasks || []).find(t => t.id === id) || {};
+    return _consoleWrite('/api/console/tasks/' + encodeURIComponent(id), { enabled: task.enabled === false });
+  }
+  if (action === 'task-run') return _consoleWrite('/api/console/tasks/' + encodeURIComponent(id) + '/run', {});
+  if (action === 'task-delete') return _consoleWrite('/api/console/tasks/' + encodeURIComponent(id), null, 'DELETE');
+  if (action === 'todo-toggle') {
+    const todo = ((_consoleState || {}).todos || []).find(t => t.id === id) || {};
+    return _consoleWrite('/api/console/todos/' + encodeURIComponent(id), { done: !todo.done });
+  }
+  if (action === 'todo-delete') return _consoleWrite('/api/console/todos/' + encodeURIComponent(id), null, 'DELETE');
+  if (action === 'reminder-delete') return _consoleWrite('/api/console/reminders/' + encodeURIComponent(id), null, 'DELETE');
+  if (action === 'note-delete') return _consoleWrite('/api/console/notes/' + encodeURIComponent(id), null, 'DELETE');
+  if (action === 'chat-delete') return _consoleWrite('/api/console/sessions/' + encodeURIComponent(id), null, 'DELETE');
+  if (action === 'artifact-delete') return _consoleWrite('/api/console/artifacts/' + encodeURIComponent(id), null, 'DELETE');
+  return null;
+}
+
+document.getElementById('console-btn')?.addEventListener('click', _openConsole);
+document.getElementById('console-close')?.addEventListener('click', _closeConsole);
+document.getElementById('console-drawer')?.addEventListener('click', (e) => {
+  const drawer = e.currentTarget;
+  if (e.target === drawer) { _closeConsole(); return; }
+  const button = e.target.closest('[data-console-action]');
+  if (!button || !drawer.contains(button)) return;
+  e.preventDefault();
+  _consoleClick(button);
+});
+document.getElementById('console-drawer')?.addEventListener('change', (e) => {
+  if (e.target && String(e.target.id || '').startsWith('console-gesture-')) _saveConsoleSettings();
+});
+
+window.SantoConsole = {
+  open: _openConsole,
+  close: _closeConsole,
+  refresh: _refreshConsole,
+  render: _renderConsole,
+  state: () => _consoleState,
+};
+
 window.SantoSettings = {
   open: _openSettings,
   close: _closeSettings,
   refresh: _refreshSettings,
   getHologramStyle: _getHologramStyle,
 };
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (_consoleOpen()) _closeConsole();
+  else {
+    const drawer = document.getElementById('settings-drawer');
+    if (drawer && !drawer.hidden) _closeSettings();
+  }
+});
 
 _applyHologramStyle(_getHologramStyle());

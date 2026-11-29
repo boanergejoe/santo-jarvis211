@@ -121,6 +121,10 @@ class MainWindow(QMainWindow):
     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
     _triage_sig     = pyqtSignal(str, str, object, object)  # Arc Bubble triage card
     _bubble_sig     = pyqtSignal()                         # show/hide the bubble
+    _console_sig    = pyqtSignal(object)                    # console snapshot from other threads
+    _console_show_sig = pyqtSignal(str)                     # open a console page by key
+    _console_action_sig = pyqtSignal(str, object)           # (action, payload) → main.py
+    _console_result_sig = pyqtSignal(str, object)           # (action, result) → console
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -161,6 +165,8 @@ class MainWindow(QMainWindow):
         self._confirm_overlay  = None   # live ConfirmBanner, if one is on screen
         self.get_plugins       = None   # callable: () -> list[dict], set by JarvisLive
         self.get_plugin_settings = None # callable: () -> list[dict] settings schemas, set by JarvisLive
+        # Stark Console live actions are answered by main.py on its event loop.
+        self.on_console_action = None   # (action, payload) -> None; result comes back by signal
         self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by JarvisLive
         self.on_wake_manual    = None   # callable: () -> None — manual sleep/wake
         self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
@@ -385,6 +391,13 @@ class MainWindow(QMainWindow):
         root.addLayout(body, stretch=1)
         root.addWidget(self._build_footer())
 
+        # Stark Console: a full-window overlay child of the central widget. It is
+        # created after the normal layout so it paints above the HUD, and never
+        # replaces the widgets behind it — closing it returns to the same state.
+        from gui.console import ConsolePanel
+        self._console = ConsolePanel(self, central)
+        self._console.setGeometry(central.rect())
+
         # Quick-access drawer (floating overlay, built after central widget layout is done)
         self._quick_drawer = self._build_quick_drawer()
         self._ctrl_drawer = self._build_controls_drawer()
@@ -430,6 +443,12 @@ class MainWindow(QMainWindow):
         self._review_sig.connect(self._show_review)
         self._triage_sig.connect(self._show_triage)
         self._bubble_sig.connect(self._toggle_arc_bubble)
+        self._console_sig.connect(self._console._apply_snapshot)
+        self._console_show_sig.connect(self._show_console)
+        self._console_action_sig.connect(self._request_console_action)
+        self._console_result_sig.connect(self._console._on_action_result)
+        self._console.action_requested.connect(self._console_action_sig.emit)
+        self._console.mode_changed.connect(self._on_console_mode)
         self._cam_stop = threading.Event()
 
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
@@ -1146,10 +1165,71 @@ class MainWindow(QMainWindow):
         else:
             self.showFullScreen()
 
+    # ── Stark Console (Qt-thread slots only) ─────────────────────────────────
+
+    def _show_console(self, page: str = "") -> None:
+        """Open the console overlay. Called through a signal, so any thread may ask."""
+        panel = getattr(self, "_console", None)
+        if panel is None:
+            return
+        panel.setGeometry(self.centralWidget().rect())
+        panel.show_page(str(page or ""))
+        panel.raise_()
+
+    def _request_console_action(self, action: str, payload=None) -> None:
+        """The console asked for a live action; main.py owns the answer."""
+        cb = self.on_console_action
+        if cb is None:
+            self._console_result_sig.emit(str(action), {"error": "The assistant is not ready yet."})
+            return
+        try:
+            cb(str(action), dict(payload or {}))
+        except Exception as e:
+            self._console_result_sig.emit(str(action), {"error": f"{type(e).__name__}: {e}"})
+
+    def _on_console_mode(self, mode: str) -> None:
+        """agent / chat / jarvis: the same assistant, three ways to work with it."""
+        labels = {
+            "agent": "AGENT  ·  AUTONOMOUS TASKS",
+            "chat": "CHAT  ·  CONVERSATION",
+            "jarvis": "JARVIS  ·  HANDS-FREE",
+        }
+        try:
+            self._sub_lbl.setText(f"{labels.get(mode, mode.upper())}  ·  {APP_VERSION}")
+        except Exception:
+            pass
+        self._log.append_log(f"SYS: Mode switched to {mode}.")
+        if mode == "jarvis" and self.on_wake_toggle is not None:
+            try:
+                result = self.on_wake_toggle(True)
+                if result:
+                    self._log.append_log(f"SYS: {str(result)[:160]}")
+            except Exception:
+                pass
+
+    def _apply_hud_style(self, style: str) -> None:
+        """Set a HUD projection directly, instead of cycling the controls button."""
+        from memory.config_manager import save_hud_style
+        want = str(style or "face")
+        if want not in ("face", "core", "dual"):
+            want = "face"
+        save_hud_style(want)
+        try:
+            self.hud.hud_style = want
+            self.hud.update()
+        except Exception:
+            pass
+        self._refresh_hud_btn()
+        self._log.append_log(f"SYS: HUD switched to {want}.")
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit_side_columns()
         cw = self.centralWidget()
+        console = getattr(self, "_console", None)
+        if console is not None and console.isVisible():
+            console.setGeometry(cw.rect())
+            console.raise_()
         if self._overlay and self._overlay.isVisible():
             ow, oh = 460, 390
             self._overlay.setGeometry(
@@ -1258,6 +1338,16 @@ class MainWindow(QMainWindow):
         name_col.addWidget(self._sub_lbl)
         lay.addLayout(name_col)
         lay.addSpacing(8)
+
+        console_btn = QPushButton("◈  CONSOLE")
+        console_btn.setFixedHeight(30)
+        console_btn.setFont(px_font(10, QFont.Weight.DemiBold, spacing=1.2))
+        console_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        console_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        console_btn.setStyleSheet(btn_css("primary", align="center"))
+        console_btn.setToolTip("Open the Stark Console — tasks, notes, research, chats")
+        console_btn.clicked.connect(lambda: self._console_show_sig.emit(""))
+        lay.addWidget(console_btn)
 
         # Two drawers, and the split is by how often a thing is touched: the
         # ones you set once behind the gear, the everyday switches behind the

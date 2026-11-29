@@ -27,10 +27,11 @@ from pathlib import Path
 
 from core import outcome
 
-_WEB = {"web_search", "search_web", "fetch_page"}
-KNOWN = ("search_web", "web_search", "fetch_page", "notes", "write_file", "file_processor",
-         "recall_memory")
+_WEB = {"web_search", "search_web", "fetch_page", "download_file"}
+KNOWN = ("search_web", "web_search", "fetch_page", "download_file", "notes", "write_file",
+         "file_processor", "recall_memory")
 _MAX_WRITE = 2_000_000
+_MAX_DOWNLOAD = 50 * 1024 * 1024
 
 _DECLS = {
     "search_web": {
@@ -54,6 +55,18 @@ _DECLS = {
             "url": {"type": "STRING", "description": "the full address, starting with http"},
             "max_chars": {"type": "INTEGER", "description": "how much text to return, 2000-40000 "
                                                             "(default 15000)"}},
+            "required": ["url"]},
+    },
+    "download_file": {
+        "name": "download_file",
+        "description": ("Download a public http(s) file — a PDF, dataset, image or document — "
+                        "and save it in this task's folder. Give the full address. The file is "
+                        "reported in the console's Research downloads list. Public http(s) "
+                        "addresses only, up to 50 MB."),
+        "parameters": {"type": "OBJECT", "properties": {
+            "url": {"type": "STRING", "description": "the full address, starting with http"},
+            "filename": {"type": "STRING", "description": "optional safe file name"},
+            "max_mb": {"type": "INTEGER", "description": "size cap, 1-50 (default 25)"}},
             "required": ["url"]},
     },
     "notes": {
@@ -152,6 +165,8 @@ class TaskTools:
         try:
             if name == "fetch_page":
                 return self._fetch(args)
+            if name == "download_file":
+                return self._download(args)
             if name == "search_web":
                 return self._search(args)
             if name == "notes":
@@ -190,6 +205,90 @@ class TaskTools:
             except Exception as e:
                 self._log(f"[Tasks] page hook failed: {e}")
         return web.format_page(doc, args.get("max_chars") or 15_000)
+
+    def _download(self, args: dict) -> str:
+        """Save a public file inside this task's folder, with a hard size cap."""
+        import re
+        import requests
+        from urllib.parse import unquote, urljoin, urlparse
+
+        from core.tasks import web
+
+        url = str(args.get("url") or "").strip()
+        try:
+            current = web.check_url(url)
+        except web.Refused as e:
+            return outcome.failed("download_file", str(e), url=url)
+        try:
+            cap = max(1, min(50, int(args.get("max_mb") or 25))) * 1024 * 1024
+        except (TypeError, ValueError):
+            cap = 25 * 1024 * 1024
+        cap = min(cap, _MAX_DOWNLOAD)
+
+        suggested = str(args.get("filename") or "")
+        if not suggested.strip():
+            suggested = unquote(urlparse(current).path.rsplit("/", 1)[-1]) or "download"
+        safe = Path(suggested).name
+        safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", safe).strip(". ") or "download"
+        if len(safe) > 120:
+            safe = safe[-120:]
+        target = _inside(self.workdir / "files" / "downloads", safe)
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        try:
+            resp = None
+            for _ in range(web._MAX_REDIRECTS + 1):
+                resp = requests.get(current, headers={"User-Agent": web._UA},
+                                    timeout=web._TIMEOUT, allow_redirects=False, stream=True)
+                if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+                    nxt = resp.headers.get("Location")
+                    resp.close()
+                    if not nxt:
+                        return outcome.failed("download_file", "redirect had no target", url=url)
+                    current = web.check_url(urljoin(current, nxt))
+                    continue
+                break
+            if resp is None:
+                return outcome.failed("download_file", "no response", url=url)
+            if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+                resp.close()
+                return outcome.failed("download_file", "too many redirects", url=url)
+            if resp.status_code >= 400:
+                resp.close()
+                return outcome.failed("download_file", f"server returned {resp.status_code}",
+                                      url=url)
+            declared = resp.headers.get("Content-Length")
+            if declared and declared.isdigit() and int(declared) > cap:
+                resp.close()
+                return outcome.failed("download_file",
+                                      f"file is larger than the {cap // (1024 * 1024)} MB cap",
+                                      url=url)
+            size = 0
+            with target.open("wb") as fh:
+                for chunk in resp.iter_content(65536):
+                    size += len(chunk)
+                    if size > cap:
+                        fh.close()
+                        target.unlink(missing_ok=True)
+                        resp.close()
+                        return outcome.failed("download_file",
+                                              f"file is larger than the {cap // (1024 * 1024)} MB cap",
+                                              url=url)
+                    fh.write(chunk)
+            resp.close()
+        except (web.Refused, web.FetchError) as e:
+            target.unlink(missing_ok=True)
+            return outcome.failed("download_file", str(e), url=url)
+        except Exception as e:
+            target.unlink(missing_ok=True)
+            return outcome.failed("download_file", f"{type(e).__name__}: {e}", url=url)
+
+        try:
+            from core import console
+            console.store().record_artifact(safe, str(target), current, size, kind="download")
+        except Exception as e:
+            self._log(f"[Tasks] could not list downloaded file: {e}")
+        return outcome.done("download_file", saved=str(target), bytes=size, url=current)
 
     def _search(self, args: dict) -> str:
         from actions.web_search import _ddg_news, _ddg_search

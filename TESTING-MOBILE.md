@@ -13,16 +13,24 @@ connected Android device; see the device sections below.
 That script installs nothing. It runs `py_compile`, `node --check` (including
 the APK's standalone JavaScript), the PWA route smoke test, the versioned
 protocol/ticket/revocation test, paired-device persistence, the HTTPS
-QR/manual-URL test, and two real Chromium browser suites. The remote PWA suite
-checks that the reference hologram paints at every viewport width, that its
-state follows the desktop, that the settings drawer mirrors the desktop
-categories and persists only the hologram style, and that content/review/quiz
-panels reach the phone and return quiz answers as commands. The standalone suite
+QR/manual-URL test, the shared-console and gesture tests, an offscreen Qt
+console test, and two real Chromium browser suites. The remote PWA suite checks
+that the reference hologram paints at every viewport width, that its state
+follows the desktop, that the settings drawer mirrors the desktop categories
+and persists only the hologram style, and that content/review/quiz panels reach
+the phone and return quiz answers as commands. It also opens the console drawer
+and checks daily assignments at a chosen time, to-dos, reminders, notes, gesture
+settings, research requests, single chat/report deletion, whole-history clear
+and a 320px layout with no horizontal overflow. The standalone suite
 loads the exact APK shell with a fake native bridge and checks no-key state,
 live key rejection, BYOK save, chat, local history, phone-permission rows,
 Allow/Deny approvals, tool results, the bundled avatar and its offline hologram
 layers, the three style buttons and review/quiz panels without a desktop or a
-real key.
+real key. Its source checks cover local daily alarm scheduling, boot restore,
+time validation, no exact-alarm permission, persisted gesture arming and a
+gesture test that does not change a real track; the browser half now opens the
+standalone console and exercises task add/pause/delete, notes and ARM/TEST/
+disarm through the fake bridge.
 First-time browser setup:
 
 ```bash
@@ -48,6 +56,8 @@ cannot be installed; the Python-side checks still run.
 | `python tests/run_all.py` after the `v1.1.12` reference-gap ports | Windows, project `.venv`, `SANTO_SKIP_BROWSER=1` | `ALL_OK`; 137 Python files compile, 20 new reference-gap tests pass with no network/model/display, 7 headless HUD/audio tests pass, and plugin discovery reports 19 active plugins |
 | `python tests/run_all.py` after the `v1.1.13` hologram portrait | Windows, project `.venv`, `SANTO_SKIP_BROWSER=1`, then separate browser suites | `ALL_OK`; 138 Python files compile, 6 new hologram tests pass including a QImage render check, `node --check mobile/avatar.js` passes, and the source checks confirm the `santo-shell-v9` cache bump. The Chromium remote-PWA and standalone-shell suites both pass; the phone canvas reports painted and warm-toned face pixels, and a QImage render check confirms warm skin survives a cyan desktop theme |
 | `python tests/run_all.py` after the reference-hologram + phone-settings work | Windows, project `.venv`, headless Chromium | `ALL_OK`; QImage render checks confirm the suit, Arc sphere and hub paint distinct cyan/gold layers, `test_shell_routes.py` verifies the allowlisted hologram route and the authenticated no-store settings endpoint, the PWA suite confirms 31 settings fields, three style buttons and `santo-shell-v10` with all five PNGs cached offline, and the standalone suite confirms the bundled style controls. Physical-device QA remains pending. |
+| `python tests/run_all.py` after the Stark Console work | Windows, project `.venv`, headless Chromium | `ALL_OK`; 147 Python files compile, 7 console-store tests (daily rule, redirect loop, 50 MB cap, sanitised filename), 7 gesture classifier/plugin tests and 3 offscreen Qt console tests pass; the PWA suite checks the console drawer, chat deletion, 320px fit and `santo-shell-v11` offline cache; the standalone suite checks task add/pause/delete, notes and gesture arm/test/disarm through the fake bridge, while source checks confirm local alarms, boot restore and no exact-alarm permission |
+| `gradlew compileDebugKotlin compileDebugJavaWithJavac` after the standalone alarm/gesture work | Windows, JDK 21 + Android SDK 34 | `BUILD SUCCESSFUL`; `DailyTaskScheduler.kt`, `DailyTaskReceiver.kt`, `AirGestureService.kt` and the bridge changes compile and package; only pre-existing deprecation warnings remain |
 | CI matrix after the `v1.1.14` release-candidate commit | GitHub Actions `c04f8f1`, run `46246548607` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; 7/7 jobs green, including reference hologram, Qt-free alias, full browser suites and Android `assembleDebug` |
 | CI matrix after the `v1.1.13` commit | GitHub Actions `826ec28`, run `46238348740` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; 7/7 jobs green, including hologram tests, full browser suites and Android `assembleDebug` |
 | CI matrix after the `v1.1.12` commit | GitHub Actions `d1bf6f9`, run `46215349500` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; full browser suites, new gap tests and Android `assembleDebug` all passed |

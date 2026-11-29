@@ -7,6 +7,47 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+### Pending — `v1.1.15` Stark Console, gestures and safe research downloads
+
+`v1.1.15` is **not tagged or published**. It will be built from a new commit
+only after a fresh green CI run; `v1.1.13` and `v1.1.14` tags and assets are
+left exactly as published. The pending change adds one Stark Console data store
+(`core/console.py`) shared by all three surfaces:
+
+- **Desktop Qt window** — a `◈ CONSOLE` header button opens a nine-page overlay
+  (`gui/console.py`) for daily assignments, to-dos, notes, reminders, research
+  downloads, past chats, settings, gestures and an overview. Widgets live only
+  on the Qt thread; live actions reach `main.py` through signals.
+- **Phone PWA** — a console drawer drives the same dashboard API, so tasks,
+  notes, reminders, gesture settings and chat deletion made on the phone are
+  the ones the desktop sees. `console_state` broadcasts repaint an open drawer.
+- **Android APK** — the standalone WebView gets a local console backed by
+  `StandaloneRepository.kt` and `SantoBridge.kt`, and a proximity-sensor
+  `AirGestureService.kt` for the same allow-listed media actions the webcam
+  recogniser uses on the desktop. Gesture arming survives a restart and is
+  reported from the live sensor.
+- **Daily assignments** are weekly rules at a chosen local time on the desktop,
+  stored in the routine file the scheduler already runs; there is no second
+  desktop timer. Standalone Android has no desktop to schedule for, so its own
+  assignments use local, doze-tolerant inexact alarms restored on boot. A fired
+  task is counted, written into local history and notified; it asks Gemini only
+  when the user has saved a key, and it reports failure instead of inventing an
+  answer.
+- **Safe research downloads** — `download_file` rechecks every redirect against
+  the public-address rule, sanitises filenames, confines writes to the task's
+  `files/downloads` folder and caps files at 50 MB.
+- **Stored chats can be deleted** singly or with the whole history; the long-term
+  summary goes with a deleted session.
+- The PWA service worker cache moves to `santo-shell-v11` so installed clients
+  receive the console drawer offline. API calls, uploads and downloads stay
+  uncached.
+
+Coverage was extended with `test_console.py`, `test_hand_gestures.py`,
+`test_desktop_console.py`, console sections in `test_pwa_browser.py` and
+standalone console/alarm/gesture checks in `test_standalone_ui.py`. The release
+gate is a new green CI commit; no release notes, tag or asset from an earlier
+version are rewritten.
+
 ### Published — `v1.1.14` reference hologram and phone settings parity
 
 `v1.1.14` is tagged at `e5ae723` and published at

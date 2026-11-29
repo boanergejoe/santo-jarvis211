@@ -1058,6 +1058,12 @@ Downloads come from [GitHub Releases](https://github.com/boanergejoe/santo-jarvi
   `santo_hologram_style`; desktop values come from an authenticated `no-store`
   endpoint and are marked "Desktop-managed". PWA cache `santo-shell-v10`.
   `v1.1.13` remains the previous release.
+- **Pending `v1.1.15`:** a Stark Console on the desktop window, the phone PWA
+  and the standalone APK, with daily assignments at a chosen local time,
+  deletable chats, allow-listed webcam/proximity gestures and safe research
+  downloads. Standalone assignments use local inexact alarms restored on boot
+  and need a saved Gemini key for model answers. It is not tagged or published
+  until a new commit has green CI; the PWA cache will move to `santo-shell-v11`.
 - **Latest release:** [`v1.1.14`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.14)
   publishes the reference Iron Man suit / Arc Reactor hologram and the mirrored
   phone settings drawer. CI run `46247501736` and Release run `46247674699`

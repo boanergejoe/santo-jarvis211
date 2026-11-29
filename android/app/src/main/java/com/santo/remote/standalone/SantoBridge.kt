@@ -35,16 +35,32 @@ class SantoBridge(
     private val modelThread = Executors.newSingleThreadExecutor { r ->
         Thread(r, "santo-standalone-model")
     }
+    private val app = activity.applicationContext
     private val tools = PhoneTools(activity)
     private val voice = StandaloneVoice(activity) { payload -> fire("__santoVoice", payload) }
+    private val gestureCount = AtomicInteger()
+    private val air = AirGestureService(app) { gesture, duration, action ->
+        main.post {
+            fire("__santoAirGesture", JSONObject()
+                .put("gesture", gesture)
+                .put("durationMs", duration)
+                .put("action", action)
+                .put("count", gestureCount.incrementAndGet()))
+        }
+    }
     private val confirmations = ConcurrentHashMap<String, Confirmation>()
     private val seq = AtomicInteger()
     private val activeTasks = AtomicInteger()
-    private val app = activity.applicationContext
     // Only a key that passed the live check may be written. JavaScript is
     // untrusted code inside this WebView: it must not be able to skip the
     // verification step by calling setKey directly.
     @Volatile private var validatedKey: String = ""
+
+    init {
+        // A saved arm preference must survive a restart; otherwise the console
+        // says gestures are armed while the sensor listener is gone.
+        if (repository.airGestureEnabled()) air.start()
+    }
 
     private class Confirmation(val latch: CountDownLatch, val answer: AtomicBoolean)
 
@@ -188,6 +204,95 @@ class SantoBridge(
         return okJson().toString()
     }
 
+    /** Arm, disarm, simulate or inspect proximity gestures from the console. */
+    @JavascriptInterface
+    fun airGesture(action: String): String {
+        val what = action.trim().lowercase()
+        val result = when (what) {
+            "start", "arm" -> {
+                val armed = air.start()
+                repository.setAirGestureEnabled(armed)
+                armed
+            }
+            "stop", "disarm" -> {
+                air.stop()
+                repository.setAirGestureEnabled(false)
+                true
+            }
+            "test", "wave" -> {
+                // A test must show what the user would see without changing a
+                // real music track on the phone.
+                main.post {
+                    fire("__santoAirGesture", JSONObject()
+                        .put("gesture", "wave")
+                        .put("durationMs", 0)
+                        .put("action", "Test pattern — no media key sent")
+                        .put("count", gestureCount.incrementAndGet()))
+                }
+                true
+            }
+            else -> air.isArmed()
+        }
+        return okJson().put("ok", result)
+            .put("armed", air.isArmed())
+            .put("supported", air.supported())
+            .put("count", gestureCount.get())
+            .toString()
+    }
+
+    @JavascriptInterface
+    fun airGestureStatus(): String = okJson()
+        .put("armed", air.isArmed())
+        .put("supported", air.supported())
+        .put("count", gestureCount.get())
+        .toString()
+
+    // ── Stark Console bridge ──────────────────────────────────────────────
+    @JavascriptInterface
+    fun consoleState(): String = repository.consoleState()
+        .put("airGestures", JSONObject()
+            .put("enabled", air.isArmed())
+            .put("supported", air.supported())
+            .put("count", gestureCount.get()))
+        .toString()
+
+    @JavascriptInterface
+    fun consoleAddTask(goal: String, time: String): String {
+        val cleanGoal = goal.trim()
+        if (cleanGoal.isEmpty()) return json(false, "Write the task first.").toString()
+        val cleanTime = DailyTaskScheduler.normalise(time)
+            ?: return json(false, "Choose a time like 08:30.").toString()
+        val item = repository.addDailyTask(cleanGoal, cleanTime)
+        DailyTaskScheduler.reschedule(app)
+        return okJson().put("task", item).toString()
+    }
+
+    @JavascriptInterface
+    fun consoleToggleTask(id: String, enabled: Boolean): String {
+        val ok = repository.updateDailyTask(id.trim(), enabled, false)
+        if (ok) DailyTaskScheduler.reschedule(app)
+        return okJson().put("ok", ok).toString()
+    }
+
+    @JavascriptInterface
+    fun consoleDeleteTask(id: String): String {
+        val ok = repository.deleteDailyTask(id.trim())
+        if (ok) DailyTaskScheduler.reschedule(app)
+        return okJson().put("ok", ok).toString()
+    }
+
+    @JavascriptInterface
+    fun consoleAddNote(title: String, text: String): String {
+        if (title.trim().isEmpty() && text.trim().isEmpty()) {
+            return json(false, "Write a note first.").toString()
+        }
+        return okJson().put("note", repository.addConsoleNote(title, text)).toString()
+    }
+
+    @JavascriptInterface
+    fun consoleDeleteNote(id: String): String =
+        okJson().put("ok", repository.deleteConsoleNote(id.trim())).toString()
+
     @JavascriptInterface
     fun permissions(): String = tools.permissionStatus().toString()
 
@@ -324,6 +429,7 @@ class SantoBridge(
             activeTasks.set(0)
             SantoTaskService.stop(app)
         }
+        air.stop()
         modelThread.shutdownNow()
         voice.shutdown()
     }

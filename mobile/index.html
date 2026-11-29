@@ -287,11 +287,11 @@
     :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
     /* ── SETTINGS DRAWER ── */
-    #settings-drawer {
+    #settings-drawer, #console-drawer {
       position: fixed; inset: 0; z-index: 30; display: none;
       background: rgba(0,0,0,0.45);
     }
-    #settings-drawer.open { display: flex; justify-content: flex-end; }
+    #settings-drawer.open, #console-drawer.open { display: flex; justify-content: flex-end; }
     .settings-panel {
       width: min(100%, 28rem); max-width: 100%; height: 100%;
       background: rgba(10,13,20,0.98); border-left: 1px solid var(--border);
@@ -308,7 +308,7 @@
       font-size: 0.75rem; font-weight: 700; letter-spacing: 2px;
       text-transform: uppercase; color: var(--text); margin: 0;
     }
-    #settings-close {
+    #settings-close, #console-close {
       margin-left: auto; min-height: 44px; min-width: 44px; padding: 0 12px;
       border-radius: 10px; cursor: pointer;
       background: var(--surface); border: 1px solid var(--border); color: var(--muted);
@@ -365,6 +365,52 @@
     @media (max-width: 359px) {
       .setting-row { grid-template-columns: 1fr; }
       .setting-value { text-align: left; }
+    }
+
+    /* ── STARK CONSOLE DRAWER ── */
+    /* Same shell as Settings, with wider controls for forms and lists. Every
+       row can wrap: the drawer must fit a 320px phone without side scroll. */
+    .console-actions, .console-row, .console-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+    .console-row > *, .console-actions > *, .console-buttons > * { min-width: 0; }
+    .console-input, .console-select, .console-textarea {
+      width: 100%; min-height: 44px; padding: 9px 11px; border-radius: 10px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      color: var(--text); font-size: 16px; font-family: inherit;
+    }
+    .console-textarea { min-height: 76px; resize: vertical; line-height: 1.45; }
+    .console-select { appearance: none; }
+    .console-field { flex: 1 1 8rem; }
+    .console-field label {
+      display: block; margin-bottom: 5px; font-size: 0.5625rem; font-weight: 700;
+      letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
+    }
+    .console-btn {
+      min-height: 44px; padding: 8px 12px; border-radius: 10px; cursor: pointer;
+      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+      font-size: 0.625rem; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;
+    }
+    .console-btn.primary { background: var(--adim); border-color: rgba(99,102,241,0.45); color: #c7d2fe; }
+    .console-btn[aria-pressed="true"] { background: var(--adim); border-color: rgba(99,102,241,0.45); color: #c7d2fe; }
+    .console-mode-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .console-mode-row .console-btn { flex: 1 1 6rem; }
+    .console-item {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      padding: 9px 0; border-top: 1px solid rgba(255,255,255,0.05);
+    }
+    .console-item:first-child { border-top: none; padding-top: 0; }
+    .console-item-text { flex: 1 1 12rem; min-width: 0; }
+    .console-item-title { font-size: 0.75rem; font-weight: 600; overflow-wrap: anywhere; }
+    .console-item-detail { font-size: 0.625rem; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+    .console-item .console-btn { min-height: 36px; padding: 6px 10px; }
+    .console-empty, .console-summary { font-size: 0.6875rem; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+    .console-summary { color: var(--text); }
+    .console-check { display: flex; align-items: center; gap: 8px; font-size: 0.6875rem; color: var(--text); }
+    .console-check input { width: 20px; height: 20px; accent-color: var(--accent); }
+    #console-btn { min-height: 44px; }
+    #console-btn:hover { border-color: var(--accent); color: var(--accent); }
+    @media (max-width: 359px) {
+      .console-field { flex-basis: 100%; }
+      .console-item .console-btn { flex: 1 1 auto; }
     }
 
     /* ── CONFIRMATION ── */
@@ -457,6 +503,7 @@
     <span class="enc-badge" id="enc" title="Command encryption">AES-GCM</span>
     <div class="spacer"></div>
     <button id="spk-btn" type="button" onclick="toggleMute()" aria-label="Mute assistant voice on this phone" aria-pressed="false" title="Mute assistant voice on this phone">🔊</button>
+    <button id="console-btn" type="button" aria-label="Open Stark Console" title="Stark Console">◈</button>
     <button id="settings-btn" type="button" aria-label="Open settings" title="Settings">⚙</button>
     <button class="btn btn-wake" id="install" type="button" onclick="installApp()" aria-label="Install S.A.N.T.O">INSTALL</button>
     <span class="url" aria-hidden="true">__IP__:__PORT__</span>
@@ -573,6 +620,180 @@
         <section class="settings-card" aria-labelledby="settings-tasks-title">
           <h3 id="settings-tasks-title">Tasks</h3>
           <div class="setting-row"><div class="setting-label">Routine count<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="tasks.routine_count">—</div></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="console-drawer" role="dialog" aria-modal="true" aria-label="Stark Console" hidden>
+    <div class="settings-panel">
+      <div class="settings-head">
+        <h2>◈ Stark Console</h2>
+        <button id="console-close" type="button" aria-label="Close Stark Console">CLOSE</button>
+      </div>
+      <div class="settings-body">
+        <div id="console-status" class="settings-status" role="status" aria-live="polite"></div>
+
+        <section class="settings-card" aria-labelledby="console-mode-title">
+          <h3 id="console-mode-title">Mode &amp; appearance</h3>
+          <div class="console-mode-row" role="group" aria-label="Assistant mode">
+            <button class="console-btn" type="button" data-console-action="mode" data-value="agent">Agent</button>
+            <button class="console-btn" type="button" data-console-action="mode" data-value="chat">Chat</button>
+            <button class="console-btn" type="button" data-console-action="mode" data-value="jarvis">Jarvis</button>
+          </div>
+          <div class="console-mode-row" style="margin-top:8px;" role="group" aria-label="Hologram style">
+            <button class="console-btn" type="button" data-console-action="style" data-value="face">Suit</button>
+            <button class="console-btn" type="button" data-console-action="style" data-value="core">Arc reactor</button>
+            <button class="console-btn" type="button" data-console-action="style" data-value="dual">Stark hub</button>
+          </div>
+          <div id="console-summary" class="console-summary" style="margin-top:10px;">Loading console…</div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="console-quick-title">
+          <h3 id="console-quick-title">Quick actions</h3>
+          <div class="console-actions">
+            <button class="console-btn primary" type="button" data-console-action="new_chat">New chat</button>
+            <button class="console-btn" type="button" data-console-action="clear_chat">Delete old chats</button>
+            <button class="console-btn" type="button" data-console-action="gesture_start">Arm gestures</button>
+            <button class="console-btn" type="button" data-console-action="gesture_stop">Disarm gestures</button>
+            <button class="console-btn" type="button" data-console-action="gesture_test">Test gesture</button>
+          </div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="console-tasks-title">
+          <h3 id="console-tasks-title">Daily assignments</h3>
+          <div class="console-row">
+            <div class="console-field"><label for="console-task-goal">Goal</label>
+              <input id="console-task-goal" class="console-input" type="text" placeholder="What should S.A.N.T.O do daily?"></div>
+          </div>
+          <div class="console-row" style="margin-top:8px;">
+            <div class="console-field"><label for="console-task-time">Local time</label>
+              <input id="console-task-time" class="console-input" type="time" value="08:30"></div>
+            <div class="console-field"><label for="console-task-agent">Agent</label>
+              <select id="console-task-agent" class="console-select">
+                <option value="general">General</option><option value="researcher">Researcher</option>
+              </select></div>
+            <div class="console-field"><label for="console-task-minutes">Minutes</label>
+              <input id="console-task-minutes" class="console-input" type="number" min="1" max="720" value="10"></div>
+            <div class="console-field"><label for="console-task-deliver">Report</label>
+              <select id="console-task-deliver" class="console-select">
+                <option value="silent">Silent</option><option value="voice">Voice</option><option value="panel">Panel</option>
+              </select></div>
+          </div>
+          <div class="console-buttons" style="margin-top:8px;">
+            <button class="console-btn primary" type="button" data-console-action="task-add">Assign task</button>
+          </div>
+          <div id="console-tasks" style="margin-top:10px;"></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="console-todo-title">
+          <h3 id="console-todo-title">To-do</h3>
+          <div class="console-row">
+            <input id="console-todo-text" class="console-input" type="text" placeholder="One thing to do…">
+            <button class="console-btn primary" type="button" data-console-action="todo-add">Add</button>
+          </div>
+          <div id="console-todos" style="margin-top:10px;"></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="console-reminder-title">
+          <h3 id="console-reminder-title">Reminders</h3>
+          <div class="console-row">
+            <input id="console-reminder-text" class="console-input" type="text" placeholder="What should be remembered?">
+            <input id="console-reminder-time" class="console-input" type="time" value="09:00" style="flex:0 1 8rem;">
+            <button class="console-btn primary" type="button" data-console-action="reminder-add">Set</button>
+          </div>
+          <div id="console-reminders" style="margin-top:10px;"></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="console-notes-title">
+          <h3 id="console-notes-title">Notes &amp; knowledge</h3>
+          <div class="console-row">
+            <input id="console-note-title" class="console-input" type="text" placeholder="Title">
+            <input id="console-note-tags" class="console-input" type="text" placeholder="tags, separated" style="flex:1 1 8rem;">
+          </div>
+          <div class="console-row" style="margin-top:8px;">
+            <textarea id="console-note-text" class="console-textarea" placeholder="What should S.A.N.T.O remember?"></textarea>
+          </div>
+          <div class="console-buttons" style="margin-top:8px;">
+            <button class="console-btn primary" type="button" data-console-action="note-add">Save note</button>
+          </div>
+          <div id="console-notes" style="margin-top:10px;"></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="console-research-title">
+          <h3 id="console-research-title">Research downloads</h3>
+          <textarea id="console-research-text" class="console-textarea" placeholder="What should S.A.N.T.O research? Name any document or dataset to download."></textarea>
+          <div class="console-buttons" style="margin-top:8px;">
+            <button class="console-btn primary" type="button" data-console-action="research">Start research</button>
+          </div>
+          <p class="settings-note" style="margin-top:8px;">Downloads stay in the desktop task folder. Only public http(s) addresses are accepted, with a 50 MB limit.</p>
+          <div id="console-artifacts" style="margin-top:10px;"></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="console-chats-title">
+          <h3 id="console-chats-title">Recent chats</h3>
+          <div class="console-actions">
+            <button class="console-btn primary" type="button" data-console-action="new_chat">New chat</button>
+            <button class="console-btn" type="button" data-console-action="clear_chat">Delete all</button>
+            <button class="console-btn" type="button" data-console-action="chat-import">Import old summaries</button>
+          </div>
+          <div id="console-chats" style="margin-top:10px;"></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="console-gesture-title">
+          <h3 id="console-gesture-title">Hand gestures</h3>
+          <div id="console-gesture-state" class="console-summary">Checking gesture state…</div>
+          <div class="console-actions" style="margin-top:8px;">
+            <button class="console-btn primary" type="button" data-console-action="gesture_start">Arm camera</button>
+            <button class="console-btn" type="button" data-console-action="gesture_stop">Disarm</button>
+            <button class="console-btn" type="button" data-console-action="gesture_test">Test wave</button>
+          </div>
+          <div class="console-row" style="margin-top:10px;">
+            <label class="console-check"><input id="console-gesture-camera" type="checkbox"> Desktop webcam</label>
+            <label class="console-check"><input id="console-gesture-proximity" type="checkbox"> Android proximity</label>
+            <label class="console-check"><input id="console-gesture-voice" type="checkbox"> Speak on gesture</label>
+          </div>
+          <div class="console-field" style="margin-top:8px;">
+            <label for="console-gesture-sensitivity">Sensitivity</label>
+            <input id="console-gesture-sensitivity" type="range" min="0" max="100" value="50">
+          </div>
+          <div class="console-row" style="margin-top:10px;">
+            <div class="console-field"><label for="console-gesture-wave">Wave</label>
+              <select id="console-gesture-wave" class="console-select">
+                <option value="none">None</option><option value="next_track">Next track</option>
+                <option value="previous_track">Previous track</option><option value="play_pause">Play / pause</option>
+                <option value="screenshot">Screenshot</option><option value="wake">Wake</option>
+                <option value="stop">Stop</option><option value="new_chat">New chat</option>
+              </select></div>
+            <div class="console-field"><label for="console-gesture-swipe_left">Swipe left</label>
+              <select id="console-gesture-swipe_left" class="console-select">
+                <option value="none">None</option><option value="next_track">Next track</option>
+                <option value="previous_track">Previous track</option><option value="play_pause">Play / pause</option>
+                <option value="screenshot">Screenshot</option><option value="wake">Wake</option>
+                <option value="stop">Stop</option><option value="new_chat">New chat</option>
+              </select></div>
+            <div class="console-field"><label for="console-gesture-swipe_right">Swipe right</label>
+              <select id="console-gesture-swipe_right" class="console-select">
+                <option value="none">None</option><option value="next_track">Next track</option>
+                <option value="previous_track">Previous track</option><option value="play_pause">Play / pause</option>
+                <option value="screenshot">Screenshot</option><option value="wake">Wake</option>
+                <option value="stop">Stop</option><option value="new_chat">New chat</option>
+              </select></div>
+            <div class="console-field"><label for="console-gesture-palm_hover">Palm hover</label>
+              <select id="console-gesture-palm_hover" class="console-select">
+                <option value="none">None</option><option value="next_track">Next track</option>
+                <option value="previous_track">Previous track</option><option value="play_pause">Play / pause</option>
+                <option value="screenshot">Screenshot</option><option value="wake">Wake</option>
+                <option value="stop">Stop</option><option value="new_chat">New chat</option>
+              </select></div>
+            <div class="console-field"><label for="console-gesture-double_wave">Double wave</label>
+              <select id="console-gesture-double_wave" class="console-select">
+                <option value="none">None</option><option value="next_track">Next track</option>
+                <option value="previous_track">Previous track</option><option value="play_pause">Play / pause</option>
+                <option value="screenshot">Screenshot</option><option value="wake">Wake</option>
+                <option value="stop">Stop</option><option value="new_chat">New chat</option>
+              </select></div>
+          </div>
         </section>
       </div>
     </div>

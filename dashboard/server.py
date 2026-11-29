@@ -691,6 +691,12 @@ def _read(name: str) -> str:
     return (STATIC_DIR / name).read_text(encoding="utf-8")
 
 
+def _console_store():
+    """The shared Stark Console store, imported only when a console route is used."""
+    from core import console
+    return console.store()
+
+
 # ── DashboardServer ───────────────────────────────────────────────────────────
 
 # How long an auth token stays valid, and how many failed logins an address
@@ -777,6 +783,9 @@ class DashboardServer:
         self._confirm_waiters: dict[str, asyncio.Future] = {}
         self._confirm_callback                   = None
         self._sleep_callback                     = None
+        # The Stark Console mutates shared data through an async callback into
+        # main.py, so live chat state and gestures stay owned by one thread.
+        self._console_callback                   = None
         # Short-lived, single-use WebSocket tickets. The bearer token itself
         # stays out of the socket URL for clients that support tickets.
         self._ws_tickets: dict[str, dict]         = {}
@@ -1097,6 +1106,23 @@ class DashboardServer:
             self._confirm_waiters.clear()
         await self.broadcast(envelope("confirm_clear", key=key))
 
+    def set_console_callback(self, fn) -> None:
+        """`fn(action, payload)` is awaited in main.py for live console actions."""
+        self._console_callback = fn
+
+    async def clear_history(self) -> None:
+        """Forget the phone replay buffer and tell every client to do the same."""
+        self._history = []
+        await self.broadcast(envelope("history_clear", text="Chat history cleared"))
+
+    async def console_state(self) -> None:
+        """Push the shared console snapshot to every connected surface."""
+        try:
+            from core import console
+            await self.broadcast(envelope("console_state", state=console.snapshot()))
+        except Exception as e:
+            print(f"[Console] could not broadcast state: {e}")
+
     # ── broadcast ────────────────────────────────────────────────────────
 
     async def broadcast(self, msg: dict) -> None:
@@ -1104,7 +1130,7 @@ class DashboardServer:
         msg = dict(msg)
         msg.setdefault("v", PROTOCOL_VERSION)
         # Confirmation prompts are live state, not conversation history.
-        if msg.get("type") not in ("confirm_request", "confirm_clear"):
+        if msg.get("type") not in ("confirm_request", "confirm_clear", "history_clear"):
             self._history.append(msg)
             if len(self._history) > 300:
                 self._history = self._history[-300:]
@@ -1496,6 +1522,207 @@ class DashboardServer:
             except Exception:
                 data = {}
             return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+        # ── Stark Console: one shared surface for desktop, PWA and APK ──────
+
+        @app.get("/api/console")
+        async def console_snapshot(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            try:
+                from core import console
+                return JSONResponse(console.snapshot(), headers={"Cache-Control": "no-store"})
+            except Exception as e:
+                return JSONResponse({"error": str(e)}, status_code=500)
+
+        async def _console_result(fn, *args, **kwargs):
+            try:
+                return JSONResponse({"ok": True, "result": fn(*args, **kwargs)})
+            except (ValueError, KeyError) as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            except Exception as e:
+                return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=500)
+
+        @app.post("/api/console/settings")
+        async def console_settings(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            response = await _console_result(_console_store().update_settings, **body)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/tasks")
+        async def console_add_task(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            response = await _console_result(
+                _console_store().add_daily_task,
+                body.get("goal", ""), body.get("time", ""),
+                agent=body.get("agent") or "general",
+                minutes=int(body.get("minutes") or 10),
+                deliver=body.get("deliver") or "silent",
+            )
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/tasks/{task_id}/run")
+        async def console_run_task(task_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().run_daily_task, task_id)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/tasks/{task_id}")
+        async def console_update_task(task_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            response = await _console_result(_console_store().update_daily_task, task_id, **body)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.delete("/api/console/tasks/{task_id}")
+        async def console_delete_task(task_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().delete_daily_task, task_id)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/todos")
+        async def console_add_todo(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            response = await _console_result(_console_store().add_todo, body.get("text", ""))
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/todos/{todo_id}")
+        async def console_toggle_todo(todo_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            response = await _console_result(_console_store().toggle_todo, todo_id,
+                                             body.get("done"))
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.delete("/api/console/todos/{todo_id}")
+        async def console_delete_todo(todo_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().delete_todo, todo_id)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/notes")
+        async def console_add_note(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            response = await _console_result(_console_store().add_note,
+                                             body.get("title", ""), body.get("text", ""),
+                                             tags=body.get("tags") or [])
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.delete("/api/console/notes/{note_id}")
+        async def console_delete_note(note_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().delete_note, note_id)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/reminders")
+        async def console_add_reminder(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            response = await _console_result(_console_store().add_reminder,
+                                             body.get("text", ""), body.get("time", ""))
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.delete("/api/console/reminders/{reminder_id}")
+        async def console_delete_reminder(reminder_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().delete_reminder, reminder_id)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.delete("/api/console/artifacts/{artifact_id}")
+        async def console_delete_artifact(artifact_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().delete_artifact, artifact_id)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.delete("/api/console/sessions/{session_id}")
+        async def console_delete_session(session_id: str, req: Request):
+            """Delete one saved chat and its long-term summary."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().delete_session, session_id)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/sessions/import")
+        async def console_import_sessions(req: Request):
+            """Bring pre-console chat summaries into the recent-chats list."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().import_summaries)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
+        @app.post("/api/console/action")
+        async def console_action(req: Request):
+            """Live actions the desktop owns: clear chat, gestures, new chat."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            action = str(body.get("action") or "").strip()
+            allowed = {"clear_chat", "new_chat", "gesture_start", "gesture_stop",
+                       "gesture_test", "research"}
+            if action not in allowed:
+                return JSONResponse({"error": "Unknown console action"}, status_code=400)
+            result = {}
+            callback = self._console_callback
+            if callback is not None:
+                try:
+                    out = callback(action, body)
+                    if hasattr(out, "__await__"):
+                        out = await out
+                    result = dict(out or {})
+                except Exception as e:
+                    return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=500)
+            if action == "clear_chat":
+                self._history = []
+                await self.broadcast(envelope("history_clear", text="Chat history cleared"))
+            await self.console_state()
+            return JSONResponse({"ok": True, "result": result})
 
         @app.post("/api/device-control")
         async def device_control(req: Request):

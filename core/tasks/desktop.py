@@ -87,6 +87,11 @@ def _notify(event: str, task: dict | None, text: str) -> None:
         body = f"{title}\n\n{(task.get('result') or '').strip()}"
         if report:
             body += f"\n\n— Full report: {report}"
+            try:
+                from core import console
+                console.store().record_artifact(title, report, "", 0, kind="report")
+            except Exception as e:
+                print(f"[Tasks] could not list report: {e}")
         _call("show_content", "BACKGROUND TASK", body[:4000])
         if deliver == "voice":
             from core import outcome

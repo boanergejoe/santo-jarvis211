@@ -1,5 +1,6 @@
 import json
 import re
+import secrets
 from datetime import datetime
 from threading import Lock
 from pathlib import Path
@@ -438,6 +439,7 @@ def save_session_summary(summary: str, language: str = "") -> None:
     if not isinstance(sessions, list):
         sessions = []
     entry: dict = {
+        "id":      secrets.token_hex(4),
         "date":    datetime.now().strftime("%Y-%m-%d"),
         "summary": summary[:280],
     }
@@ -452,6 +454,7 @@ def save_session_summary(summary: str, language: str = "") -> None:
             encoding="utf-8",
         )
     print(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
+    return entry
 
 
 def pop_last_session() -> dict | None:
@@ -477,3 +480,55 @@ def pop_last_session() -> dict | None:
         except Exception as e:
             print(f"[Memory] ⚠️ pop_last_session error: {e}")
             return None
+
+
+def list_session_summaries() -> list[dict]:
+    """Every stored chat summary, with an id so a single chat can be deleted.
+
+    Entries written before ids existed get a stable one derived from their
+    position and date; reading this never changes the file.
+    """
+    try:
+        memory = json.loads(MEMORY_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    rows = memory.get("sessions", [])
+    if not isinstance(rows, list):
+        return []
+    out = []
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        item = dict(row)
+        item.setdefault("id", f"legacy-{row.get('date', '')}-{i}")
+        out.append(item)
+    return out
+
+
+def delete_session_summaries(ids=None, all_sessions: bool = False) -> int:
+    """Remove specific stored chats (or all of them) without touching facts.
+
+    `ids` are the ids returned by list_session_summaries; legacy entries use
+    their generated id. The write is locked, like every other memory write.
+    """
+    wanted = set(str(i) for i in (ids or [])) if not all_sessions else None
+    with _lock:
+        try:
+            memory = json.loads(MEMORY_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            return 0
+        rows = memory.get("sessions", [])
+        if not isinstance(rows, list) or not rows:
+            return 0
+        keep, removed = [], 0
+        for i, row in enumerate(rows):
+            rid = row.get("id", f"legacy-{row.get('date', '')}-{i}") if isinstance(row, dict) else ""
+            if all_sessions or rid in wanted:
+                removed += 1
+            else:
+                keep.append(row)
+        if not removed:
+            return 0
+        memory["sessions"] = keep
+        MEMORY_PATH.write_text(json.dumps(memory, indent=2, ensure_ascii=False), encoding="utf-8")
+        return removed

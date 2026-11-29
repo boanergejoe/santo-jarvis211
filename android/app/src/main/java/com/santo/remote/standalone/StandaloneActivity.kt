@@ -41,6 +41,9 @@ class StandaloneActivity : AppCompatActivity() {
 
         bridge = SantoBridge(this, web, StandaloneRepository(this))
         web.addJavascriptInterface(bridge, "SantoBridge")
+        // Rebuild local daily alarms after an update or a restart. Unchanged
+        // tasks get a fresh alarm for the next chosen time; paused ones do not.
+        DailyTaskScheduler.reschedule(applicationContext)
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()

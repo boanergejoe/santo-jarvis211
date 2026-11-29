@@ -94,9 +94,9 @@
       opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
     #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
     #toast.err { background:rgba(248,113,113,.14); border-color:rgba(248,113,113,.4); color:var(--red); }
-    #settings, #confirm { position:fixed; inset:0; z-index:30; display:none; padding:24px; overflow-y:auto;
+    #settings, #console, #confirm { position:fixed; inset:0; z-index:30; display:none; padding:24px; overflow-y:auto;
       background:rgba(3,5,9,.97); }
-    #settings.show, #confirm.show { display:block; }
+    #settings.show, #console.show, #confirm.show { display:block; }
     #confirm { z-index:40; }
     .card { width:min(100%,32rem); margin:0 auto; padding:20px; border-radius:18px;
       background:var(--surface); border:1px solid var(--border); }
@@ -139,8 +139,48 @@
     <div class="pill" id="pill" role="status" aria-live="polite"><span class="dot"></span><span id="st">Starting</span></div>
     <div class="spacer"></div>
     <button id="mute" type="button" aria-label="Mute assistant voice">🔊</button>
+    <button id="console-btn" type="button" aria-label="Open Stark Console">CONSOLE</button>
     <button id="settings-btn" type="button" aria-label="Open settings">SETTINGS</button>
   </header>
+
+  <div id="console" role="dialog" aria-modal="true" aria-label="Stark Console">
+    <div class="card">
+      <div class="row" style="align-items:center;justify-content:space-between;">
+        <h2 style="margin:0;">STARK CONSOLE</h2>
+        <button id="console-close" type="button" style="flex:0 0 auto;padding:0 14px;">CLOSE</button>
+      </div>
+      <p>Everything on this phone stays here. Gestures use the proximity sensor.</p>
+
+      <label for="task-goal">Assign a daily task</label>
+      <input id="task-goal" type="text" placeholder="What should S.A.N.T.O do every day?">
+      <div class="row">
+        <input id="task-time" type="time" value="08:30" style="flex:0 0 8rem;">
+        <button id="task-add" type="button">ASSIGN</button>
+      </div>
+      <div id="task-list" class="perms" style="margin-top:10px;"></div>
+
+      <label>Notes &amp; knowledge</label>
+      <input id="note-title" type="text" placeholder="Title">
+      <div class="row"><input id="note-text" type="text" placeholder="Note text"></div>
+      <div class="row"><button id="note-add" type="button">SAVE NOTE</button></div>
+      <div id="note-list" class="perms" style="margin-top:10px;"></div>
+
+      <label>Hand gestures</label>
+      <div id="gesture-state" class="hint">Checking proximity sensor…</div>
+      <div class="row">
+        <button id="gesture-arm" type="button">ARM</button>
+        <button id="gesture-disarm" type="button">DISARM</button>
+        <button id="gesture-test" type="button">TEST</button>
+      </div>
+      <p class="hint">Wave past the sensor for the next track, hold your palm for play/pause,
+        double-wave for a screenshot request.</p>
+
+      <label>Chats</label>
+      <div class="row"><button id="console-clear-chat" type="button">DELETE PREVIOUS CHATS</button></div>
+      <div class="row"><button id="console-back" type="button">BACK TO CHAT</button></div>
+    </div>
+  </div>
+
 
   <div id="avatar-stage" role="img" aria-label="Animated S.A.N.T.O head">
     <canvas id="avatar"></canvas>

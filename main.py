@@ -2531,9 +2531,121 @@ class JarvisLive:
                 gemini.text, prompt, gemini.SMART, None, 30_000,
             )
             if summary:
-                save_session_summary(summary, lang)
+                entry = save_session_summary(summary, lang) or {}
+                try:
+                    from core import console
+                    console.store().record_session(
+                        title=time.strftime("%d %b %Y, %H:%M"),
+                        preview=summary, turns=len(log),
+                        summary_id=str(entry.get("id") or ""),
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             print(f"[Memory] ⚠️ Session summary failed: {e}")
+
+    async def clear_chat_history(self, forget_saved: bool = True) -> dict:
+        """Forget the live conversation and, optionally, the saved past chats.
+
+        Called by the desktop console, the dashboard route and voice commands.
+        It never removes stored facts about the user — only conversations.
+        """
+        cleared = {"live": False, "saved": 0, "remote": False}
+        self._session_log = []
+        self._resume_handle = None
+        cleared["live"] = True
+        if forget_saved:
+            try:
+                from core import console
+                cleared["saved"] = console.store().clear_sessions()
+            except Exception as e:
+                print(f"[Chats] could not clear saved chats: {e}")
+        dash = getattr(self, "_dashboard", None)
+        if dash is not None:
+            try:
+                await dash.clear_history()
+                cleared["remote"] = True
+            except Exception as e:
+                print(f"[Chats] could not clear phone history: {e}")
+        try:
+            self.ui.write_log("SYS: Chat history cleared")
+        except Exception:
+            pass
+        return cleared
+
+    def _console_request(self, action: str, payload: dict | None = None) -> None:
+        """Bridge a desktop-console button to the async live action.
+
+        Called on the Qt thread. It never waits: the coroutine runs on the
+        session loop and its result is delivered back through a Qt signal, so
+        the window cannot freeze while a camera opens or a chat clears.
+        """
+        loop = getattr(self, "_loop", None)
+        payload = dict(payload or {})
+        if loop is None or loop.is_closed():
+            self.ui._win._console_result_sig.emit(
+                str(action), {"error": "The session is not ready yet."})
+            return
+
+        def finished(future) -> None:
+            try:
+                result = dict(future.result() or {})
+            except Exception as e:
+                result = {"error": f"{type(e).__name__}: {e}"}
+            try:
+                self.ui._win._console_result_sig.emit(str(action), result)
+                self.ui.refresh_console()
+            except Exception:
+                pass
+
+        future = asyncio.run_coroutine_threadsafe(self._console_action(action, payload), loop)
+        future.add_done_callback(finished)
+
+    async def _console_action(self, action: str, payload: dict | None = None) -> dict:
+        """Live actions requested from the desktop console, PWA or paired APK.
+
+        Everything here is deliberate user control. Gesture commands go to the
+        desktop camera controller on a worker thread; they never touch Qt.
+        """
+        payload = dict(payload or {})
+        if action in ("clear_chat", "new_chat"):
+            return await self.clear_chat_history(
+                forget_saved=bool(payload.get("forget_saved", action == "clear_chat"))
+            )
+        if action == "research":
+            text = " ".join(str(payload.get("text") or "").split())[:2000]
+            if not text:
+                return {"error": "Write what should be researched."}
+            instruction = (
+                "[STARK CONSOLE RESEARCH REQUEST] Research this on the web, use "
+                "download_file for any document or dataset the user asked for, then "
+                "write a cited report and save it.\n" + text
+            )
+            if self.session:
+                asyncio.create_task(self.session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": instruction}]},
+                    turn_complete=True,
+                ))
+                return {"queued": True, "message": "Research started — see the console for reports."}
+            dash = getattr(self, "_dashboard", None)
+            if dash is not None:
+                await dash._command_queue.put(instruction)
+            return {"queued": False, "message": "Queued until the assistant connects."}
+        if action in ("gesture_start", "gesture_stop", "gesture_test"):
+            try:
+                from plugins._hand_gesture_core import controller
+                say = self.plugin_say
+                ui = self.ui
+                if action == "gesture_start":
+                    ok, msg = await asyncio.to_thread(controller.start, ui, say)
+                elif action == "gesture_stop":
+                    ok, msg = await asyncio.to_thread(controller.stop)
+                else:
+                    ok, msg = await asyncio.to_thread(controller.test, ui)
+                return {"ok": ok, "message": msg, "gestures": controller.status()}
+            except Exception as e:
+                return {"ok": False, "message": f"{type(e).__name__}: {e}"}
+        return {"error": "Unknown console action"}
 
     # ── System monitor ──────────────────────────────────────────────────────────
 
@@ -2905,6 +3017,7 @@ class JarvisLive:
         self._reconnect_event = asyncio.Event()
 
         # ── Wire the shared core services to the interface ───────────────────
+        self.ui.on_console_action = self._console_request
         # The confirmation gate is useless without a way to ask, and a memory
         # trim is invisible without a way to say so. Both are bound once here
         # rather than passed down through every action signature.
@@ -2932,6 +3045,7 @@ class JarvisLive:
             self._dashboard.set_wake_callback(self._on_phone_wake)
             self._dashboard.set_sleep_callback(self._on_phone_sleep)
             self._dashboard.set_confirm_callback(self._on_phone_confirm)
+            self._dashboard.set_console_callback(self._console_action)
             self.ui.on_phone_panel = self._on_phone_panel
             self._keep_task(asyncio.create_task(self._dashboard.serve()))
             # Runs for the whole lifetime, not just inside an active session

@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Daily assignments are local alarms; restore them after a phone restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Background tasks run as a foreground service with a visible notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -93,6 +95,18 @@
             android:name=".standalone.StandaloneActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Daily console assignments. The alarm is inexact by design, so no
+             SCHEDULE_EXACT_ALARM permission is requested or assumed. -->
+        <receiver
+            android:name=".standalone.DailyTaskReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.santo.remote.standalone.DAILY_TASK" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Task-scoped background operation. The notification is always visible. -->
         <service

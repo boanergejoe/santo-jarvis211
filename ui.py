@@ -325,6 +325,31 @@ class JarvisUI:
         self._win._content_sig.emit(title, text)
         self._to_phone("content", {"title": title, "text": text})
 
+    @property
+    def on_console_action(self):
+        return self._win.on_console_action
+
+    @on_console_action.setter
+    def on_console_action(self, cb):
+        self._win.on_console_action = cb
+
+    def show_console(self, page: str = "") -> None:
+        """Thread-safe: raise the Stark Console, optionally on a named page."""
+        self._win._console_show_sig.emit(str(page or ""))
+
+    def refresh_console(self, state: dict | None = None) -> None:
+        """Thread-safe: push a fresh console snapshot to an open desktop console."""
+        self._win._console_sig.emit(dict(state or {}))
+
+    def console_action(self, action: str, payload: dict | None = None) -> None:
+        """Thread-safe: ask main.py to carry out a live console action.
+
+        The answer arrives through _console_result_sig on the Qt thread, never
+        through a return value — so a caller on a worker thread cannot touch a
+        widget by accident.
+        """
+        self._win._console_action_sig.emit(str(action), dict(payload or {}))
+
     def show_code_job(self, job: dict) -> None:
         """Thread-safe: draw the coding agent's live progress in the panel."""
         self._win._codejob_sig.emit(dict(job))

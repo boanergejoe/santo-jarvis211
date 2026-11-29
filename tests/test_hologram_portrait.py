@@ -68,7 +68,7 @@ class ReferenceHologramSourceTests(unittest.TestCase):
         self.assertIn("pointer-events: none", html)
         self.assertIn("repeating-linear-gradient", html)
         sw = _read("mobile/sw.js")
-        self.assertIn("const CACHE = 'santo-shell-v10';", sw)
+        self.assertIn("const CACHE = 'santo-shell-v11';", sw)
         for name in ART:
             self.assertIn(f"'/hologram/{name}'", sw)
 

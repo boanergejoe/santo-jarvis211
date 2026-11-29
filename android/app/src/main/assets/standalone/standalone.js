@@ -440,6 +440,18 @@
     if (changed) refreshPermissions();
   };
 
+  window.__santoAirGesture = function (raw) {
+    var event = parse(raw, {});
+    if (!event.gesture) return;
+    var label = String(event.gesture).replace(/_/g, ' ');
+    toast('AIR GESTURE: ' + label.toUpperCase() + ' — ' + (event.action || 'recognised'));
+    var status = $('gesture-state');
+    if (status) {
+      status.textContent = 'Last: ' + label + ' → ' + (event.action || 'recognised')
+        + ' (' + (event.count || 0) + ' total)';
+    }
+  };
+
   window.__santoTool = function (raw) {
     var event = parse(raw, {});
     if (!event.name) return;
@@ -494,6 +506,94 @@
       resetVoice();
     }
   };
+
+  // ── Stark Console (tasks, notes, gestures, chat deletion) ───────────────
+  function openConsole(show) {
+    var node = $('console');
+    if (node) node.className = show ? 'show' : '';
+    if (show) refreshConsole();
+  }
+
+  function consoleRow(label, detail, buttonText, onClick) {
+    var row = document.createElement('div');
+    row.className = 'perm';
+    var name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = label + (detail ? ' · ' + detail : '');
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = buttonText;
+    button.addEventListener('click', onClick);
+    row.appendChild(name);
+    row.appendChild(button);
+    return row;
+  }
+
+  function renderConsoleTasks(items) {
+    var list = $('task-list');
+    if (!list) return;
+    list.textContent = '';
+    if (!items.length) {
+      var empty = document.createElement('div');
+      empty.className = 'hint';
+      empty.textContent = 'No daily tasks yet. Assign one above.';
+      list.appendChild(empty);
+      return;
+    }
+    items.forEach(function (task) {
+      var ran = Number(task.runs || 0);
+      list.appendChild(consoleRow(
+        task.goal || 'Task',
+        (task.time || '--:--') + ' daily' + (ran ? ' · ran ' + ran + '×' : '')
+          + (task.enabled === false ? ' · off' : ''),
+        task.enabled === false ? 'ON' : 'OFF',
+        function () {
+          var result = call('consoleToggleTask', task.id, task.enabled === false);
+          toast(result.ok ? 'Task updated.' : 'Task could not be updated.', !result.ok);
+          refreshConsole();
+        }
+      ));
+      list.appendChild(consoleRow('', '', 'DELETE', function () {
+        var result = call('consoleDeleteTask', task.id);
+        toast(result.ok ? 'Task deleted.' : 'Task could not be deleted.', !result.ok);
+        refreshConsole();
+      }));
+    });
+  }
+
+  function renderConsoleNotes(items) {
+    var list = $('note-list');
+    if (!list) return;
+    list.textContent = '';
+    if (!items.length) {
+      var empty = document.createElement('div');
+      empty.className = 'hint';
+      empty.textContent = 'No notes saved on this phone.';
+      list.appendChild(empty);
+      return;
+    }
+    items.slice().reverse().forEach(function (note) {
+      list.appendChild(consoleRow(note.title || 'Note', (note.text || '').slice(0, 80), 'DELETE',
+        function () {
+          var result = call('consoleDeleteNote', note.id);
+          toast(result.ok ? 'Note deleted.' : 'Note could not be deleted.', !result.ok);
+          refreshConsole();
+        }));
+    });
+  }
+
+  function refreshConsole() {
+    var state = call('consoleState');
+    renderConsoleTasks(Array.isArray(state.dailyTasks) ? state.dailyTasks : []);
+    renderConsoleNotes(Array.isArray(state.notes) ? state.notes : []);
+    var air = state.airGestures || {};
+    var status = $('gesture-state');
+    if (status) {
+      status.textContent = air.enabled
+        ? 'Proximity gestures armed.'
+        : 'Proximity gestures off. Tap ARM to use hand waves.';
+    }
+  }
 
   function wire() {
     $('send').addEventListener('click', doSend);
@@ -625,6 +725,45 @@
       renderHistory([]);
       closePanel();
       toast('Conversation cleared.');
+    });
+    $('console-btn').addEventListener('click', function () { openConsole(true); });
+    $('console-close').addEventListener('click', function () { openConsole(false); });
+    $('console-back').addEventListener('click', function () { openConsole(false); });
+    $('task-add').addEventListener('click', function () {
+      var result = call('consoleAddTask', $('task-goal').value, $('task-time').value);
+      if (!result.ok) { toast(result.error || 'Task could not be assigned.', true); return; }
+      $('task-goal').value = '';
+      toast('Daily task assigned for ' + (result.task && result.task.time || 'the chosen time') + '.');
+      refreshConsole();
+    });
+    $('note-add').addEventListener('click', function () {
+      var result = call('consoleAddNote', $('note-title').value, $('note-text').value);
+      if (!result.ok) { toast(result.error || 'Note could not be saved.', true); return; }
+      $('note-title').value = '';
+      $('note-text').value = '';
+      toast('Note saved on this phone.');
+      refreshConsole();
+    });
+    $('gesture-arm').addEventListener('click', function () {
+      var result = call('airGesture', 'start');
+      toast(result.supported === false ? 'This phone has no proximity sensor.'
+        : (result.ok ? 'Proximity gestures armed.' : 'Gestures could not start.'), !result.ok);
+      refreshConsole();
+    });
+    $('gesture-disarm').addEventListener('click', function () {
+      call('airGesture', 'stop');
+      toast('Proximity gestures disarmed.');
+      refreshConsole();
+    });
+    $('gesture-test').addEventListener('click', function () {
+      var result = call('airGesture', 'test');
+      toast(result.ok ? 'Gesture test sent.' : 'Gesture test failed.', !result.ok);
+    });
+    $('console-clear-chat').addEventListener('click', function () {
+      call('clearHistory');
+      renderHistory([]);
+      closePanel();
+      toast('Previous chats deleted from this phone.');
     });
     $('remote-btn').addEventListener('click', function () { native('openRemote'); });
     $('confirm-allow').addEventListener('click', function () { answerConfirm(true); });

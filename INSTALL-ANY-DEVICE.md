@@ -21,8 +21,14 @@ Reactor sphere and Stark hub described in
 and Canvas2D renderers on desktop and phone. The phone also has a gear button
 opening a settings drawer that mirrors the desktop categories; values the
 desktop owns are shown read-only as "Desktop-managed", and only the hologram
-style is stored on the phone. Installed PWAs pick up the change under the
-`santo-shell-v10` cache name. Native Android tools are unchanged: a pasted
+style is stored on the phone. Installed PWAs picked that change up under the
+`santo-shell-v10` cache name; the pending Stark Console console drawer uses
+`santo-shell-v11`. The pending APK also adds a local console with daily
+assignments at a chosen time, to-dos/notes, deletable chats and allow-listed
+proximity gestures. Standalone daily assignments use local, doze-tolerant
+inexact alarms restored on boot: no exact-alarm permission is demanded, a fired
+task is recorded in local history and notified, and a model answer needs a
+saved Gemini key. Native phone tools are unchanged: a pasted
 Gemini key saves immediately, phones without RSA in Keystore use the fallback
 tiers, named YouTube songs and videos are searched then played, opt-in Android
 shared-storage access is available, and the refined cyan icon ships. Windows,
@@ -267,11 +273,10 @@ the remote client for iPhone/iPad and desktop browsers.
 
 ## 4. Updating
 
-The interface version is cached under `santo-shell-v10` in `mobile/sw.js`; the
-bump replaces the old cached shell so the reference hologram, its five offline
-PNG layers and the new settings drawer reach installed PWAs after the usual
-“Apply update” notice. `santo-shell-v9` was the cache name in `v1.1.13`; `v10`
-ships in `v1.1.14`.
+The interface version is cached in `mobile/sw.js`; a bump replaces the old
+cached shell so installed PWAs receive the new interface after the usual
+“Apply update” notice. `santo-shell-v9` shipped in `v1.1.13`, `v10` in
+`v1.1.14`, and the pending `v1.1.15` console drawer raises it to `v11`.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.

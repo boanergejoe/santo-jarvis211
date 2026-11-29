@@ -87,6 +87,103 @@ class StandaloneRepository(context: Context) {
 
     fun clearHistory() = prefs.edit().remove(KEY_HISTORY).apply()
 
+    // ── Stark Console data, kept on this phone ────────────────────────────
+
+    private fun arrayPref(key: String): JSONArray {
+        val raw = prefs.getString(key, null) ?: return JSONArray()
+        return try { JSONArray(raw) } catch (_: JSONException) { JSONArray() }
+    }
+
+    private fun saveArray(key: String, value: JSONArray) {
+        prefs.edit().putString(key, value.toString()).apply()
+    }
+
+    fun dailyTasks(): JSONArray = arrayPref(KEY_DAILY)
+
+    fun dailyTask(id: String): JSONObject? {
+        val items = dailyTasks()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            if (item.optString("id") == id) return item
+        }
+        return null
+    }
+
+    fun addDailyTask(goal: String, time: String): JSONObject {
+        val item = JSONObject()
+            .put("id", System.currentTimeMillis().toString())
+            .put("goal", goal.take(500))
+            .put("time", time.take(5))
+            .put("enabled", true)
+            .put("runs", 0)
+        val items = dailyTasks()
+        items.put(item)
+        saveArray(KEY_DAILY, items)
+        return item
+    }
+
+    fun updateDailyTask(id: String, enabled: Boolean, ran: Boolean): Boolean {
+        val items = dailyTasks()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            if (item.optString("id") != id) continue
+            item.put("enabled", enabled)
+            if (ran) item.put("runs", item.optInt("runs") + 1)
+            saveArray(KEY_DAILY, items)
+            return true
+        }
+        return false
+    }
+
+    fun deleteDailyTask(id: String): Boolean {
+        val items = dailyTasks()
+        val keep = JSONArray()
+        var removed = false
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            if (item.optString("id") == id) removed = true else keep.put(item)
+        }
+        if (removed) saveArray(KEY_DAILY, keep)
+        return removed
+    }
+
+    fun consoleNotes(): JSONArray = arrayPref(KEY_NOTES)
+
+    fun addConsoleNote(title: String, text: String): JSONObject {
+        val item = JSONObject()
+            .put("id", System.currentTimeMillis().toString())
+            .put("title", title.take(120))
+            .put("text", text.take(12_000))
+            .put("created", System.currentTimeMillis())
+        val items = consoleNotes()
+        items.put(item)
+        saveArray(KEY_NOTES, items)
+        return item
+    }
+
+    fun deleteConsoleNote(id: String): Boolean {
+        val items = consoleNotes()
+        val keep = JSONArray()
+        var removed = false
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            if (item.optString("id") == id) removed = true else keep.put(item)
+        }
+        if (removed) saveArray(KEY_NOTES, keep)
+        return removed
+    }
+
+    fun consoleState(): JSONObject = JSONObject()
+        .put("dailyTasks", dailyTasks())
+        .put("notes", consoleNotes())
+        .put("airGestures", JSONObject().put("enabled", prefs.getBoolean(KEY_AIR_GESTURES, false)))
+
+    fun setAirGestureEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_AIR_GESTURES, value).apply()
+    }
+
+    fun airGestureEnabled(): Boolean = prefs.getBoolean(KEY_AIR_GESTURES, false)
+
     fun status(): JSONObject = JSONObject()
         .put("ok", true)
         .put("hasKey", hasKey())
@@ -100,6 +197,9 @@ class StandaloneRepository(context: Context) {
         const val KEY_MODEL = "model"
         const val KEY_MUTED = "muted"
         const val KEY_HISTORY = "history"
+        const val KEY_DAILY = "console_daily"
+        const val KEY_NOTES = "console_notes"
+        const val KEY_AIR_GESTURES = "air_gestures"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         const val HISTORY_LIMIT = 80
         const val MAX_STORED_CHARS = 12_000

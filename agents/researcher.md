@@ -3,7 +3,7 @@ name: researcher
 title: Researcher
 description: Deep research — a plan, many sources read in full, every finding quoted and checked, gaps reviewed, a cited report.
 mode: research
-tools: search_web, fetch_page, file_processor
+tools: search_web, fetch_page, download_file, file_processor
 minutes: 10
 rounds: 300
 ---
