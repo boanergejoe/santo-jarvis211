@@ -1155,14 +1155,22 @@ def _parse_prompt_call(text: str, known: set[str]) -> Optional[FunctionCall]:
 
 def _make(cfg: dict) -> PipelineEngine:
     """Built from the ids stored in the panel, resolved through the registry."""
+    from core import router
     from memory.config_manager import get_provider_config
     from . import registry
 
-    def part(slot: str):
+    def part(slot: str, task: str = ""):
         pid = str(cfg.get(slot) or "").strip()
-        return registry.build(pid, get_provider_config(pid)) if pid else None
+        if not pid:
+            return None
+        settings = get_provider_config(pid)
+        # The conversation is a task too: when the user set an Ollama default
+        # for "general", the pipeline's LLM slot uses it instead of the model
+        # left over in the provider panel. Other slots are untouched.
+        settings = router.config_for(pid, task, settings)
+        return registry.build(pid, settings)
 
-    llm = part("llm")
+    llm = part("llm", "conversation")
     if llm is None:
         raise RuntimeError("the pipeline engine needs a language model")
     return PipelineEngine(llm, part("stt"), part("tts"),

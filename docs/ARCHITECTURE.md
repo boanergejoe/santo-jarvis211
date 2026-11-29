@@ -17,8 +17,10 @@ flowchart TD
     CORE -->|QApplication on Qt thread| GUI[Window, HUD, console,<br/>providers panel, overlays]
     CORE -->|asyncio loop on worker thread| SESS[Gemini Live session or<br/>providers/engine_pipeline.py]
 
-    SESS --> AI[3 · Local Inference Engine<br/>core/gemini.py + providers/]
-    AI --> OLL[2 · AI Model Manager<br/>core/ollama.py + plugins/ollama_manager.py]
+    SESS --> ROUTE[Task router<br/>core/router.py + plugins/model_router.py]
+    ROUTE --> AI[3 · Local Inference Engine<br/>core/gemini.py + providers/]
+    ROUTE --> OLL[2 · AI Model Manager<br/>core/ollama.py + plugins/ollama_manager.py]
+    AI --> OLL
     AI --> VS[4 · Voice Processing Engine<br/>providers/stt_whisper.py, tts_piper.py,<br/>tts_voicestudio.py + core/voice_studio.py]
 
     SESS --> MEM[10 · Memory Management<br/>memory/memory_manager.py + core/second_brain.py]
@@ -77,8 +79,8 @@ The user's original shape maps as follows:
 | # | Module | Status | Evidence / boundary |
 |---|---|---|---|
 | 1 | SANTO Core | working | `main.py`, `ui.py`, `gui/window.py`; Qt thread and asyncio loop separated. |
-| 2 | AI Model Manager | partial → working for management | New `core/ollama.py` + `plugins/ollama_manager.py`: discover, show, pull, delete, switch, defaults, parameters, capability checks, `/api/ps` memory. A true capability router across all providers is still a roadmap item. |
-| 3 | Local Inference Engine | working | `providers/engine_pipeline.py` (STT→LLM→TTS), `providers/llm_openai.py` (Ollama at `127.0.0.1:11434/v1`), `core/gemini.py` fallback ladder. |
+| 2 | AI Model Manager | working | `core/ollama.py` + `plugins/ollama_manager.py`: discover, show, pull, delete, switch, defaults, parameters, capability checks, `/api/ps` memory. |
+| 3 | Local Inference Engine | working | `providers/engine_pipeline.py` (STT→LLM→TTS), `providers/llm_openai.py` (Ollama at `127.0.0.1:11434/v1`), `core/gemini.py` fallback ladder. `core/router.py` maps a task to a capable provider/model; the stored Ollama defaults are consumed by both one-shot calls and the pipeline LLM slot. |
 | 4 | Voice Processing Engine | working / external-bound | Whisper and Piper providers; VoiceStudio adapter with no bundled weights. Real VoiceStudio synthesis needs a configured external engine. |
 | 5 | Gesture Recognition Engine | partial | Hand landmarks, pinch/palm/flick/two-hand/rotation state machine and synthetic input exist. Full gesture-by-gesture accuracy/latency measurement and physical-device QA are pending. |
 | 6 | Holographic Visualization Engine | partial | Audio-reactive Arc/head/hub projections, drawers and gesture cards work. Animated neural-network layer and a general move/resize/organize/minimise panel manager are gaps. |
@@ -138,7 +140,8 @@ consequences are recorded in `docs/MODULES.md`.
 |---|---|
 | Ollama primary, cloud optional | yes; cloud providers are separately configured |
 | Discover/download/delete/switch/configure models | yes, via `ollama_manager` (writes need a human Yes) |
-| Model categories and capability verification | categories stored; capability truth from `/api/show`, unknown never means yes |
+| Model categories and capability verification | `core/router.py` ranks providers by task; hard capabilities come from the provider declaration or Ollama's `/api/show`, and unknown never means yes |
+| Task defaults reach real calls | yes: `core.gemini` one-shot calls and the pipeline LLM slot apply the stored Ollama category default |
 | Resource consumption | loaded model bytes + reported VRAM via `/api/ps`, optional host RAM/CPU |
 | Neural-network centrepiece | gap; nearest visuals are particles, orbiting nodes and rings |
 | Floating folders/files and info nodes | scene objects exist; real file explorer panel is a gap |

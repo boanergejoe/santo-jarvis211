@@ -13,16 +13,18 @@ test; it does not mean physical-device sign-off.
 6. Produce this documentation package.
 7. Run the full suite and commit locally (no push/tag/release).
 
-## Phase 1 — Local intelligence router (next)
+## Phase 1 — Local intelligence router (done)
 
 **Depends on:** Phase 0, existing provider registry.
 
-- Add a task-capability router: required capability → installed model that
-  *reports* it → fallback chain → honest failure.
-- Expose Ollama defaults to `core.gemini` and the pipeline LLM slot without
-  changing existing Gemini Live behaviour.
-- Add model-load status and latency to the HUD model panel.
-- Tests: router selection with unknown capabilities, fallback, offline mode.
+- `core/router.py` ranks providers by task and hard capability; a model that
+  does not report a capability is skipped, never assumed capable.
+- Stored Ollama category defaults are consumed by `core.gemini` one-shot calls
+  and by the pipeline LLM slot; the panel's stored config is not mutated.
+- `plugins/model_router.py` exposes a read-only `status/plan/recommend` surface.
+- Tests: 12 offline tests in `tests/test_model_router.py`, including a provider
+  without vision being skipped and defaults reaching both call sites.
+- Still open: HUD model-load status and latency display (Phase 2 UI work).
 
 ## Phase 2 — Holographic workspace
 

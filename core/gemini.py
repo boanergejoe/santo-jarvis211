@@ -688,14 +688,21 @@ def _to_openai_messages(contents, config) -> tuple[list[dict], Optional[float]]:
     return messages, temperature
 
 
-def _provider_call(model: str, contents, config, timeout_ms: int):
+def _provider_call(model: str, contents, config, timeout_ms: int, task: str = ""):
     """One generation through a configured provider. Raises like every other
-    rung, so the loop's error classification applies to it unchanged."""
+    rung, so the loop's error classification applies to it unchanged.
+
+    ``task`` lets this job use the model the user assigned to its category in
+    Ollama — e.g. a vision default for a screenshot — while the panel's stored
+    provider config remains untouched. A task that has no default changes
+    nothing about how this rung behaved before the router existed.
+    """
     from memory.config_manager import get_provider_config
     from providers import registry
+    from core import router
 
     pid = model[len(PROVIDER_PREFIX):]
-    cfg = get_provider_config(pid)
+    cfg = router.config_for(pid, task, get_provider_config(pid))
     missing = registry.missing_fields(pid, cfg)
     if missing:
         raise RuntimeError(f"404 not configured: {', '.join(missing)}")
@@ -713,7 +720,7 @@ def _provider_call(model: str, contents, config, timeout_ms: int):
 
 def call(contents, tier: str = FAST, config=None,
          timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "",
-         provider: str = ""):
+         provider: str = "", task: str = ""):
     """Run one generation, walking the ladder until one answers.
 
     Returns the SDK's own response object, so callers that need more than the
@@ -730,6 +737,12 @@ def call(contents, tier: str = FAST, config=None,
     ladder = _LADDERS.get(tier)
     if ladder is None:
         ladder = (tier,) + tuple(m for m in _LADDERS[SMART] if m != tier)
+
+    # Which job this is, for the task router's Ollama category defaults. Tiers
+    # map to categories; an explicit caller override wins. Nothing here changes
+    # the ladder itself — only which model a chosen provider calls.
+    from core import router as _router
+    _task = str(task or _router.TIER_TASK.get(tier, "")).strip()
 
     # A configured provider joins the ladder — behind Gemini by default, in
     # front of it when the user has asked for that. One config read; on an
@@ -783,7 +796,7 @@ def call(contents, tier: str = FAST, config=None,
                     return reply
                 raise RuntimeError("the Live turn came back empty")
             if model.startswith(PROVIDER_PREFIX):
-                return _provider_call(model, contents, config, timeout_ms)
+                return _provider_call(model, contents, config, timeout_ms, _task)
             if cl is None:
                 cl = client(timeout_ms=timeout_ms, key=resolved_key)
             kwargs = {"model": model, "contents": contents}
@@ -812,21 +825,24 @@ def call(contents, tier: str = FAST, config=None,
 
 
 def text(contents, tier: str = FAST, config=None,
-         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default: str = "") -> str:
+         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default: str = "",
+         task: str = "") -> str:
     """`call`, reduced to the reply text. `default` when nothing answered."""
     resp = call(contents, tier=tier, config=config,
-                timeout_ms=timeout_ms, key=key)
+                timeout_ms=timeout_ms, key=key, task=task)
     if resp is None:
         return default
     return (getattr(resp, "text", None) or "").strip() or default
 
 
 def as_json(contents, tier: str = FAST, config=None,
-            timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default=None):
+            timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default=None,
+            task: str = ""):
     """`text`, parsed as JSON, tolerating the fences, reasoning and prose a
     model wraps it in. `default` when nothing answered or the answer would not
     parse. See parse_json."""
-    raw = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
+    raw = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key,
+               task=task)
     if not raw:
         return default
     value = parse_json(raw, default=_MISSING)

@@ -4,7 +4,8 @@
 
 | Module | Public calls | Notes |
 |---|---|---|
-| `core.gemini` | `text()`, `as_json()`, `call()`, `parse_json()` | FAST/SMART/SEARCH tiers, cooldowns, fallback ladder. May return `None`. |
+| `core.gemini` | `text()`, `as_json()`, `call()`, `parse_json()` | FAST/SMART/SEARCH tiers, cooldowns, fallback ladder. Optional `task` routes a call to an Ollama default. May return `None`. |
+| `core.router` | `plan()`, `recommend()`, `config_for()`, `ollama_default()`, `status()` | Task → capability → model. Unknown hard capability is never yes. |
 | `core.confirm` | `bind()`, `request()`, `resolve()` | One pending action, fresh key, ignores model arguments. |
 | `core.access_policy` | `decide()`, `guard()`, `current_source()`, `set_source()`, `source_context()`, `status()` | Trusted source is a `ContextVar`. |
 | `core.event_bus` | `publish_simple()`, `subscribe()`, `load_config()`, `status()` | Subscribers run on publisher thread. |

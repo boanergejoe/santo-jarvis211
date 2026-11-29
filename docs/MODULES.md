@@ -47,6 +47,26 @@ are Python functions unless an HTTP path is named. Error outputs use
   call `core.confirm.request` with a fresh key; model `confirmed` is ignored.
 - **Tests:** `tests/test_ollama_manager.py` (11 offline tests).
 
+### Task router
+
+- **Files:** `core/router.py`, `plugins/model_router.py`.
+- **Responsibilities:** map a task to a ranked provider/model, using the
+  user's job-specific provider preference first and the Ollama category
+  default second; explain why a candidate was skipped.
+- **APIs:** `plan(task)`, `recommend(task)`, `config_for(provider, task, cfg)`,
+  `ollama_default(task)`, `status()`, `clear_cache()`.
+- **I/O:** task name in; ordered `Candidate(provider, model, source, capable,
+  reason)` out. No prompt, file or key is sent anywhere by routing itself.
+- **Auth/safety:** hard gates (`vision`, `tools`, `embeddings`,
+  `grounded_search`) require an explicit True from a declaration or the model;
+  unknown is never yes. Capability answers are cached for 60 seconds and a
+  check is bounded. The plugin is read-only; changing a default stays in
+  `ollama_manager` behind a fresh confirmation.
+- **Wiring:** `core.gemini.call()` passes the tier's task to `_provider_call`,
+  which builds provider settings through `config_for()`; the pipeline engine's
+  LLM slot does the same with `conversation`.
+- **Tests:** `tests/test_model_router.py` (12 offline tests).
+
 ## 3. Local Inference Engine
 
 - **Files:** `providers/engine_pipeline.py`, `providers/llm_openai.py`,
