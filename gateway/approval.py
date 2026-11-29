@@ -35,6 +35,7 @@ class _Entry:
     detail: str
     at: float
     message_id: int | None = None
+    sensitive: bool = False
 
 
 class TelegramApprovals:
@@ -66,11 +67,14 @@ class TelegramApprovals:
         confirm.bind(self._confirm_show, self._confirm_hide, self._confirm_log)
 
     # ── public API ────────────────────────────────────────────────────────────
-    def request(self, chat_id, user_id, title, detail, run) -> tuple[str, str]:
+    def request(self, chat_id, user_id, title, detail, run,
+                sensitive_result: bool = False) -> tuple[str, str]:
         """Park ``run`` behind an inline Yes/No prompt. Returns (token, status).
 
         An empty token means no prompt was issued; ``status`` explains why.
-        ``run`` is called only after an allow-listed user taps Yes.
+        ``run`` is called only after an allow-listed user taps Yes. Set
+        ``sensitive_result`` when the result is private data: it is still sent
+        to the requester, but the audit log records a placeholder instead.
         """
         if not self._ready_cb():
             return "", "The gateway is not ready to ask for approval. Nothing was done."
@@ -85,6 +89,7 @@ class TelegramApprovals:
             title=str(title or "")[:120],
             detail=str(detail or "")[:400],
             at=time.monotonic(),
+            sensitive=bool(sensitive_result),
         )
         with self._lock:
             self._pending[token] = entry
@@ -93,7 +98,7 @@ class TelegramApprovals:
         def execute():
             # Capture the chat now: resolve() removes the registry entry before
             # the worker thread starts, so the report must not look it up again.
-            self._execute(token, run, entry.chat_id)
+            self._execute(token, run, entry.chat_id, entry.sensitive)
 
         status = confirm.request(token, entry.title, entry.detail, execute)
         if "interface is not available" in status or "Could not ask" in status:
@@ -236,13 +241,13 @@ class TelegramApprovals:
         self._log_cb(text)
         self.audit.record("approval_gate", detail=str(text or "")[:200])
 
-    def _execute(self, token: str, run, chat_id: int) -> None:
+    def _execute(self, token: str, run, chat_id: int, sensitive: bool = False) -> None:
         try:
             result = str(run() or "Done.")[:400]
         except Exception as exc:
             result = f"Action failed: {type(exc).__name__}: {str(exc)[:120]}"
         self.audit.record("approval_executed", token=self._short(token),
-                          result=result)
+                          result="[private detail withheld]" if sensitive else result)
         try:
             self._report_cb(chat_id, f"Approved action finished.\n{result}")
         except Exception:

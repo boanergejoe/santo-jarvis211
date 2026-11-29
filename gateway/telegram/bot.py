@@ -24,6 +24,7 @@ from telegram.ext import (
     filters,
 )
 
+from gateway import contacts
 from gateway.approval import TelegramApprovals
 from gateway.assistant.bridge import answer
 from gateway.assistant.tasks import GatewayTasks
@@ -72,6 +73,7 @@ class GatewayBot:
         self.application.add_handler(CommandHandler("status", self.cmd_status))
         self.application.add_handler(CommandHandler("stop", self.cmd_stop))
         self.application.add_handler(CommandHandler("approvaltest", self.cmd_approvaltest))
+        self.application.add_handler(CommandHandler("contacts", self.cmd_contacts))
         self.application.add_handler(
             CallbackQueryHandler(self.on_callback, pattern=r"^[yn]:")
         )
@@ -179,6 +181,7 @@ class GatewayBot:
             f"Active long tasks: {self.tasks.active_count()}\n"
             f"Waiting approvals: {self.approvals.pending_count()}\n"
             "Read-only tools: time, battery, system status, list approved folder\n"
+            "Contacts: names via /contacts; detail needs Yes/No approval\n"
             "Outbound tools: not enabled; approval layer is dry-run only"
         )
         await self._send(update.effective_chat.id, body)
@@ -228,6 +231,60 @@ class GatewayBot:
         if not token:
             await self._send(chat_id, status)
 
+    async def cmd_contacts(self, update: Update,
+                           context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Show saved keys only — never a phone number or username."""
+        if not await self._allowed(update, "/contacts"):
+            return
+        chat_id = update.effective_chat.id
+        store = contacts.ContactStore()
+        try:
+            names = await asyncio.to_thread(store.names)
+        except contacts.ContactsError as exc:
+            await self._send(chat_id, str(exc))
+            return
+        if names:
+            shown = names[:40]
+            body = "Saved contacts (names only):\n" + "\n".join(
+                f"- {name}" for name in shown
+            )
+            if len(names) > len(shown):
+                body += f"\n… and {len(names) - len(shown)} more"
+        else:
+            body = "No contacts are saved on this computer."
+        await self._send(chat_id, body)
+        self.audit.record("contacts_listed", sender=update.effective_user.id,
+                          count=len(names), result="names only")
+
+    async def _gated_contact_lookup(self, chat_id: int, user_id: int,
+                                    key: str) -> None:
+        store = contacts.ContactStore()
+        try:
+            exists = await asyncio.to_thread(store.has, key)
+        except contacts.ContactsError as exc:
+            await self._send(chat_id, str(exc))
+            return
+        if not exists:
+            await self._send(chat_id, f"No contact named '{key}' is saved.")
+            return
+
+        def reveal() -> str:
+            return store.detail(key)
+
+        token, status = await asyncio.to_thread(
+            self.approvals.request,
+            chat_id, user_id,
+            f"Reveal contact: {key}?",
+            "Only you will see the saved detail. Nothing is sent to anyone.",
+            reveal,
+            True,  # sensitive_result: audit keeps a placeholder, not the value
+        )
+        if not token:
+            await self._send(chat_id, status)
+            return
+        self.audit.record("contact_lookup_requested", sender=user_id,
+                          key=key, result="waiting for approval")
+
     # ── ordinary messages ────────────────────────────────────────────────────
     async def on_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._allowed(update, "text"):
@@ -239,6 +296,11 @@ class GatewayBot:
         chat_id = update.effective_chat.id
 
         from gateway import tools
+
+        key = contacts.lookup_key(question)
+        if key:
+            await self._gated_contact_lookup(chat_id, update.effective_user.id, key)
+            return
 
         if tools.needs_phase2(question):
             parts = await asyncio.to_thread(answer, question, self.config)

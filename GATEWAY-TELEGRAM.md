@@ -1,4 +1,4 @@
-# Telegram gateway — Phases 1 and 2
+# Telegram gateway — Phases 1 to 3
 
 A headless, polling-only Telegram front end. It does **not** start Qt, a
 microphone, a speaker or the desktop automation tools. `main.py` is unchanged:
@@ -14,7 +14,9 @@ It supports:
   it` and a result sent back here;
 - `/start`, `/status`, `/stop`;
 - Phase 2: an inline Yes/No approval layer, so far connected only to a harmless
-  dry run (`/approvaltest`).
+  dry run (`/approvaltest`);
+- Phase 3: private contacts on this computer, with names listed openly but any
+  saved detail revealed only after an inline Yes/No approval.
 
 Outbound messages, calls, file changes, shell commands and computer control
 are **not** available. No real action is wired to the approval buttons yet.
@@ -74,6 +76,8 @@ proper background launcher with secret handling.
 | `/status` | Online state, allow-list count, active task count, tool boundaries. |
 | `/stop` | Cancels current/queued tasks **and denies any waiting approval**; lists what was cancelled. |
 | `/approvaltest` | Phase 2: sends a Yes/No inline button pair for a harmless dry run. |
+| `/contacts` | Phase 3: lists saved contact names only — never a number or username. |
+| `who is <name>` | Phase 3: Yes/No prompt before the saved detail is shown to you. |
 | `what time is it` | Read-only local time. |
 | `battery` | Read-only battery level. |
 | `system status` | Read-only CPU/RAM/temperature/uptime snapshot. |
@@ -114,6 +118,37 @@ placed. Send `/stop` while a prompt is waiting to see it denied.
 
 ---
 
+## Phase 3 — private contacts and gated lookup
+
+Contacts live in `config/contacts.private.json`, which is git-ignored, written
+atomically and best-effort restricted to the current user. They are managed
+**only on this computer**, never from Telegram chat text:
+
+```powershell
+.\.venv\Scripts\python.exe -m gateway.contacts add john --name "John Stark" --phone "+1 555 0100"
+.\.venv\Scripts\python.exe -m gateway.contacts list
+.\.venv\Scripts\python.exe -m gateway.contacts remove john
+```
+
+`list` prints names only. No phone number or username is ever put in a commit,
+a text reply, a model prompt or the audit log.
+
+From Telegram:
+
+- `/contacts` lists saved names only.
+- `who is john` (or `lookup john`, `find contact john`, `contact john`) puts a
+  Yes/No prompt on screen. Only after you tap **Yes** is the saved detail sent
+  back to you, in that same chat. Tapping **No**, another user tapping, an
+  expired prompt, or `/stop` all reveal nothing.
+- The audit records the contact key and that approval was given, but stores a
+  placeholder (`[private detail withheld]`) instead of the value.
+
+This is a lookup, not an action: no message is sent and no call is placed.
+Future messaging tools will resolve a recipient from these contacts and then
+require a **fresh** Yes/No tap before sending.
+
+---
+
 ## Screen sizes and readability
 
 - Every message starts with `S.A.N.T.O (AI)` so the account identity and AI
@@ -135,6 +170,7 @@ Offline checks, no token or network needed:
 ```powershell
 .\.venv\Scripts\python.exe tests\test_gateway_phase1.py
 .\.venv\Scripts\python.exe tests\test_gateway_phase2.py
+.\.venv\Scripts\python.exe tests\test_gateway_phase3.py
 .\.venv\Scripts\python.exe tests\run_all.py
 ```
 
@@ -154,9 +190,14 @@ Live bot checklist:
    **Yes**. Confirm the result says no message was sent and no call was placed.
 8. Start `/approvaltest`, then send `/stop` before tapping. The prompt must be
    denied and the buttons removed.
-9. Open the audit file and confirm your bot token and the full approval token
+9. Add a local contact with `python -m gateway.contacts add test --phone "+1 555 0100"`,
+   then send `/contacts`: only the name `test` appears. Send `who is test`, tap
+   **No** (nothing is revealed), then again and tap **Yes** (only you see the
+   number). Open the audit file and confirm the number and full approval token
    are not present.
-10. Repeat the checks on the smallest phone screen you have and on Telegram
+10. Open the audit file and confirm your bot token and the full approval token
+    are not present.
+11. Repeat the checks on the smallest phone screen you have and on Telegram
     Desktop; no line should require horizontal scrolling.
 
 No phone call, message send, file write outside the task store, or computer
