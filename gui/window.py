@@ -90,6 +90,8 @@ from gui.system_overlay import ArcBubbleOverlay
 from gui.panels import PanelManager
 from gui.mcp_panel import MCPPanel
 from gui.workspace_panels import AppLauncherPanel, FileExplorerPanel
+from gui.engineering_panel import EngineeringPanel
+from core.states import HolographicStateMachine, hold_ms, normalize_state
 
 from PyQt6.QtWidgets import QGridLayout
 
@@ -103,6 +105,7 @@ class MainWindow(QMainWindow):
     _log_sig        = pyqtSignal(str)
     _state_sig      = pyqtSignal(str)
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
+    _engineering_sig = pyqtSignal(object)    # Project Lab preview snapshot, from a worker
     _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
@@ -187,6 +190,14 @@ class MainWindow(QMainWindow):
         # General floating workspace panels. Created here so every panel is a
         # child of the Qt main window and every open happens on the Qt thread.
         self.panels = PanelManager(self)
+        # Explicit holographic state, with a short hold for tool-generated
+        # states so ENGINEERING/RESEARCHING/EXECUTING/ERROR are actually seen
+        # instead of being replaced by the tool runner's immediate LISTENING.
+        self._state_machine = HolographicStateMachine()
+        self._state_hold_timer = QTimer(self)
+        self._state_hold_timer.setSingleShot(True)
+        self._state_hold_timer.timeout.connect(self._end_state_hold)
+        self._state_before_hold = "LISTENING"
 
         central = QWidget()
         central.setStyleSheet(f"background: {C.BG};")
@@ -431,6 +442,7 @@ class MainWindow(QMainWindow):
         self._log_sig.connect(self._log.append_log)
         self._state_sig.connect(self._apply_state)
         self._content_sig.connect(self._show_content)
+        self._engineering_sig.connect(self._show_engineering)
         self._codejob_sig.connect(self._show_code_job)
         self._reconfig_sig.connect(self._show_setup)
         self._camera_sig.connect(self._show_camera_frame)
@@ -2802,6 +2814,23 @@ class MainWindow(QMainWindow):
         self._refresh_motion_btn()
         self._log.append_log(f"SYS: reduced motion {'on' if want else 'off'}.")
 
+    def _show_engineering(self, snapshot) -> None:
+        """Qt-thread slot: open or refresh the interactive engineering panel."""
+        data = dict(snapshot or {})
+        panel = self.panels.get("engineering")
+        if panel is None:
+            panel = self.panels.open(
+                "engineering", "Engineering Workspace",
+                lambda: EngineeringPanel(data))
+        else:
+            body = panel.findChild(EngineeringPanel)
+            if body is not None:
+                body.load_snapshot(data)
+            panel.show()
+            panel.raise_()
+        self._log.append_log(
+            f"SYS: engineering preview — {str(data.get('title') or 'project')[:60]}")
+
     def _panel_requested(self, key: str, title: str) -> None:
         """Qt-thread slot for a panel request from a worker tool."""
         key = str(key or "").strip().lower()
@@ -2812,6 +2841,9 @@ class MainWindow(QMainWindow):
         elif key == "explorer":
             factory = self._explorer_factory
             title = title or "File explorer"
+        elif key == "engineering":
+            factory = lambda: EngineeringPanel({"status": "Waiting for a project preview."})
+            title = title or "Engineering Workspace"
         if factory is None:
             self._log.append_log(f"SYS: unknown panel '{key[:40]}'.")
             return
@@ -3238,13 +3270,35 @@ class MainWindow(QMainWindow):
         if self.on_text_command:
             threading.Thread(target=self.on_text_command, args=(txt,), daemon=True).start()
 
-    def _apply_state(self, state: str):
-        self.hud.state    = state
+    def _paint_state(self, state: str) -> None:
+        self.hud.state = state
         self.hud.speaking = (state == "SPEAKING")
         if hasattr(self, "_state_chip"):
             self._state_chip.set_state(state)
         if self._arc_bubble is not None:
             self._arc_bubble.set_state(state)
+
+    def _end_state_hold(self) -> None:
+        """Return from a brief tool state to the conversation's resting state."""
+        target = self._state_before_hold
+        self._state_machine.transition(target)
+        self._paint_state(target)
+
+    def _apply_state(self, state: str):
+        name = normalize_state(state)
+        if self._state_hold_timer.isActive():
+            # The tool runner restores LISTENING immediately after every tool.
+            # Let a brief engineering/executing state survive that one reset;
+            # real speech, sleep and a newer tool state still take precedence.
+            if name in ("LISTENING", "THINKING", "IDLE"):
+                return
+            self._state_hold_timer.stop()
+        self._state_machine.transition(name)
+        ms = hold_ms(name)
+        if ms:
+            self._state_before_hold = "SLEEPING" if self._muted else "LISTENING"
+            self._state_hold_timer.start(ms)
+        self._paint_state(name)
 
     def _check_config(self) -> bool:
         d = _read_full_config()

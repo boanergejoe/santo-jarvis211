@@ -2902,8 +2902,14 @@ class JarvisLive:
         try:
             d, loop = self._dashboard, getattr(self, "_loop", None)
             if d is None or loop is None or kind not in (
-                    "content", "review", "quiz", "quiz_clear"):
+                    "content", "review", "quiz", "quiz_clear", "state"):
                 return
+            if kind == "state":
+                message = {"type": "status",
+                           "state": str((payload or {}).get("state") or "active")[:32]}
+                asyncio.run_coroutine_threadsafe(d.broadcast(message), loop)
+                return
+
             def plain(v):
                 if isinstance(v, dict):
                     return {str(k): plain(x) for k, x in v.items()}

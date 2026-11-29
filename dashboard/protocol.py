@@ -91,7 +91,10 @@ class LogMessage(Envelope):
 
 class StatusMessage(Envelope):
     type: Literal["status"] = "status"
-    state: str = "active"       # active | sleeping | offline | reconnecting
+    # Connection states and the mirrored holographic state vocabulary:
+    # active | sleeping | offline | reconnecting |
+    # listening | thinking | speaking | researching | engineering | executing | error
+    state: str = "active"
 
 
 class SysMessage(Envelope):

@@ -45,6 +45,16 @@
   const GOLD = [255, 179, 0];
   const WHITE = [255, 255, 255];
   const MUTED = [100, 116, 132];
+  const GREEN = [0, 255, 136];
+  const RED = [255, 51, 85];
+  const TEAL = [90, 184, 204];
+  // Old wire values are still sent by older desktops; map them here rather
+  // than growing a second state vocabulary in the browser.
+  const ALIASES = {
+    processing: 'thinking', computing: 'thinking',
+    initialising: 'idle', initializing: 'idle',
+    standby: 'sleeping', muted: 'sleeping'
+  };
   const reduced = !!(window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -88,18 +98,27 @@
       Math.round(a[1] + (b[1] - a[1]) * f),
       Math.round(a[2] + (b[2] - a[2]) * f)];
   }
+  function canonical(s) { return ALIASES[s] || s; }
   function palette() {
-    if (state === 'sleeping' || state === 'offline') return MUTED;
+    const st = canonical(state);
+    if (st === 'sleeping' || st === 'offline') return MUTED;
+    if (st === 'error') return RED;
+    if (st === 'engineering') return GREEN;
+    if (st === 'researching') return TEAL;
+    if (st === 'executing') return GOLD;
     return gold <= 0.5 ? mix(CYAN, PURPLE, gold * 2)
       : mix(PURPLE, GOLD, (gold - 0.5) * 2);
   }
   function isActive() {
-    return state === 'speaking' || state === 'listening' ||
-      state === 'thinking' || state === 'processing' || state === 'active';
+    const st = canonical(state);
+    return ['speaking', 'listening', 'thinking', 'researching', 'engineering',
+      'executing', 'error', 'active'].includes(st);
   }
   function setGoldTarget() {
-    if (state === 'speaking') targetGold = 1;
-    else if (state === 'thinking' || state === 'processing') targetGold = 0.5;
+    const st = canonical(state);
+    if (st === 'speaking' || st === 'executing') targetGold = 1;
+    else if (st === 'thinking' || st === 'researching' || st === 'engineering') targetGold = 0.5;
+    else if (st === 'error') targetGold = 0.8;
     else targetGold = 0;
   }
 
@@ -120,7 +139,7 @@
   window.addEventListener('resize', resize, { passive: true });
 
   function setState(s) {
-    state = String(s || 'active').toLowerCase();
+    state = canonical(String(s || 'active').toLowerCase().replace(/[\s-]+/g, '_'));
     if (state === 'offline' || state === 'sleeping') targetLevel = 0;
     setGoldTarget();
     draw();
@@ -287,7 +306,7 @@
     ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.translate(cx, cy);
-    ctx.rotate((state === 'thinking' ? -8 : 4) * Math.PI / 180);
+    ctx.rotate((['thinking', 'researching', 'engineering', 'executing'].includes(canonical(state)) ? -8 : 4) * Math.PI / 180);
     ctx.beginPath();
     ctx.ellipse(0, 0, rx * 0.78, ry * 0.78, 0, 0, Math.PI * 2);
     ctx.strokeStyle = rgba(col, 0.16);

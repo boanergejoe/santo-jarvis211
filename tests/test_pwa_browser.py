@@ -546,6 +546,25 @@ with sync_playwright() as p:
     page.wait_for_function(
         "!document.getElementById('wake').classList.contains('show')", timeout=5000)
 
+    # ── rich holographic states mirror to the pill and avatar; WAKE stays off ─
+    for state, label in (("researching", "Researching"),
+                         ("engineering", "Engineering"),
+                         ("executing", "Executing"),
+                         ("speaking", "Speaking"),
+                         ("thinking", "Thinking"),
+                         ("error", "Error")):
+        post("/test/status", {"state": state})
+        page.wait_for_function(
+            "s => document.getElementById('st').textContent === s",
+            arg=label, timeout=5000)
+        check(stable_eval("window.SantoAvatar.getState()") == state,
+              f"avatar follows {state}")
+        check(not page.locator("#wake").is_visible(),
+              f"WAKE stays hidden while {state}")
+    post("/test/status", {"state": "active"})
+    page.wait_for_function(
+        "document.getElementById('st').textContent === 'Active'", timeout=5000)
+
     # ── command failure preserves text, retry succeeds ─────────────────────
     page.route("**/api/command", lambda route: route.abort())
     page.fill("#inp", "open notepad")

@@ -166,6 +166,68 @@ def _current_model(lab, pid: str):
     return model, _parts_from_model(model)
 
 
+def _preview_snapshot(doc, model, parts, check, status="") -> dict:
+    """Plain, bounded data for the desktop preview — never Qt objects.
+
+    Versions come from recorded project history: kind + explicit spec only, so
+    the engineering panel can rebuild an older model without storing a second
+    copy of every mesh. No vendor ratings or physical-test claims are added.
+    """
+    model = model or {}
+    kind = _valid_kind(model.get("kind") or (doc.get("brief") or {}).get("kind"))
+    spec = {k: v for k, v in (model.get("spec") or {}).items()
+            if isinstance(k, str) and isinstance(v, (int, float))}
+    current = (kind, tuple(sorted((str(k), str(v)) for k, v in spec.items())))
+    seen = {current}
+    versions = []
+    for row in reversed(doc.get("version_history") or []):
+        if not isinstance(row, dict):
+            continue
+        snap = row.get("snapshot") or {}
+        for meta in (snap.get("models") or {}).values():
+            if not isinstance(meta, dict):
+                continue
+            vkind = _valid_kind(meta.get("kind") or kind)
+            vspec = {k: v for k, v in (meta.get("spec") or {}).items()
+                     if isinstance(k, str) and isinstance(v, (int, float))}
+            key = (vkind, tuple(sorted((str(k), str(v)) for k, v in vspec.items())))
+            if not vspec or key in seen:
+                continue
+            seen.add(key)
+            versions.append({
+                "version": row.get("version", 1),
+                "summary": str(row.get("summary") or "version")[:80],
+                "kind": vkind,
+                "spec": vspec,
+            })
+            if len(versions) >= 8:
+                break
+        if len(versions) >= 8:
+            break
+    validation = {k: check.get(k) for k in (
+        "ok", "errors", "warnings", "collisions", "total_volume_mm3",
+        "production_ready")}
+    return {
+        "project_id": doc.get("id", ""),
+        "title": doc.get("title", "Project"),
+        "version": doc.get("version", 1),
+        "kind": kind,
+        "model": {"name": model.get("name") or kind, "kind": kind, "spec": spec},
+        "parts": [p.to_dict() for p in parts],
+        "validation": validation,
+        "versions": versions,
+        "status": status or f"{kind} · {len(parts)} part(s)",
+    }
+
+
+def _engineering(player, snapshot, fallback_title, fallback_text) -> bool:
+    """Prefer the interactive panel; keep a text panel for older callers."""
+    if _call_player(player, "show_engineering", snapshot):
+        return True
+    _show(player, fallback_title, fallback_text)
+    return False
+
+
 def _valid_kind(kind: str) -> str:
     kind = str(kind or "").strip().lower().replace("-", "_")
     return kind if kind in ("motor_propeller", "bracket", "plate", "box", "cylinder") else "bracket"
@@ -209,6 +271,12 @@ def project_lab(parameters: dict, player=None, session_memory=None) -> str:
                     rows = bom(parts)
                     lab.update(pid, "initial model generated", parts_list=rows)
                     streams.append(f"initial {kind} model with {len(parts)} parts")
+                    _engineering(
+                        player,
+                        _preview_snapshot(lab.require(pid),
+                                          {"name": kind, "kind": kind, "spec": spec},
+                                          parts, check),
+                        f"Project {title}", f"Initial {kind} model ready.")
                 except Exception as e:
                     streams.append(f"model generation failed: {e}")
             _show(player, f"Project {title}",
@@ -262,6 +330,12 @@ def project_lab(parameters: dict, player=None, session_memory=None) -> str:
                            summary_text=f"{action} {kind}", validated=bool(check["ok"]))
             from core.cad.validation import bom
             lab.update(pid, f"{action} {name}", parts_list=bom(parts))
+            _engineering(
+                player,
+                _preview_snapshot(lab.require(pid),
+                                  {"name": name, "kind": kind, "spec": spec},
+                                  parts, check),
+                f"CAD model {name}", f"model={name} parts={len(parts)}")
             _show(player, f"CAD model {name}",
                   f"Project: {pid}\nKind: {kind}\nParts: {len(parts)}\n"
                   f"Triangles: {cad.triangle_count(parts)}\n"
@@ -353,10 +427,12 @@ def project_lab(parameters: dict, player=None, session_memory=None) -> str:
             if not parts:
                 return outcome.failed("project_lab", "this project has no model to preview")
             _state(player, "ENGINEERING")
-            _call_player(player, "show_panel", "engineering", "Engineering Workspace")
-            _show(player, f"3D preview — {doc['title']}",
-                  f"model={model.get('name')} parts={len(parts)} "
-                  f"triangles={cad.triangle_count(parts)}")
+            _engineering(
+                player,
+                _preview_snapshot(doc, model, parts, cad.validate_assembly(parts)),
+                f"3D preview — {doc['title']}",
+                f"model={model.get('name')} parts={len(parts)} "
+                f"triangles={cad.triangle_count(parts)}")
             return outcome.done("project_lab", action="preview", project_id=pid,
                                 model=model.get("name"), parts=len(parts),
                                 note="interactive preview is on the engineering panel")

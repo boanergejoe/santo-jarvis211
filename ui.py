@@ -310,7 +310,12 @@ class JarvisUI:
         self._win.notify_phone_connected()
 
     def set_state(self, state: str):
-        self._win._state_sig.emit(state)
+        from core import states
+        name = states.normalize_state(state)
+        self._win._state_sig.emit(name)
+        # Same state to the phone avatar; the desktop signal never touches Qt
+        # from this worker thread, and _to_phone is already thread-safe.
+        self._to_phone("state", {"state": states.phone_state(name)})
 
     def write_log(self, text: str):
         self._win._log_sig.emit(text)
@@ -324,6 +329,35 @@ class JarvisUI:
         title, text = str(title or "")[:48], str(text or "")[:4000]
         self._win._content_sig.emit(title, text)
         self._to_phone("content", {"title": title, "text": text})
+
+    def show_engineering(self, snapshot) -> None:
+        """Thread-safe: open/refresh the interactive Project Lab preview.
+
+        ``snapshot`` is plain data produced by a worker tool. It is copied into
+        primitive Python values before the signal crosses into the Qt thread;
+        the phone gets only a short summary, never a multi-megabyte mesh.
+        """
+        def plain(value):
+            if isinstance(value, dict):
+                return {str(k): plain(v) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [plain(v) for v in value]
+            if value is None or isinstance(value, (str, int, float, bool)):
+                return value
+            return str(value)
+
+        data = plain(snapshot or {})
+        self._win._engineering_sig.emit(data)
+        parts = data.get("parts") or []
+        triangles = sum(len(p.get("triangles") or []) for p in parts
+                        if isinstance(p, dict))
+        model = data.get("model") or {}
+        summary = (f"Project {data.get('title', '')} · v{data.get('version', '?')}\n"
+                   f"Model: {model.get('name') or data.get('kind') or 'none'} · "
+                   f"{len(parts)} parts · {triangles} triangles\n"
+                   "Interactive 3-D preview is open on the desktop.")
+        self._to_phone("content", {"title": "Engineering preview",
+                                   "text": summary[:2000]})
 
     @property
     def on_console_action(self):

@@ -237,7 +237,7 @@ thread-safe signals.
 - Local commit only; push/tag/release need explicit approval. No new tag was
   created and `v1.1.13`–`v1.1.16` were not touched.
 
-## Phase 12 — Engineering and holographic expansion (planned)
+## Phase 12 — Engineering and holographic expansion (in progress)
 
 **Depends on:** Phases 1–11, explicit user decisions for this expansion.
 
@@ -264,14 +264,20 @@ pushed, tagged or released without explicit approval.
    orchestrator: project artifacts live under `memory/project_lab` using the
    atomic task-store helpers, and long work stays on `core.tasks`. The action
    is auto-discovered, so no central registry edit is needed.
-2. **Voice/natural-language integration** — an auto-discovered action/tool that
-   creates and modifies projects through `core.gemini`, keeps sensitive writes
-   behind the existing confirm/policy gates, and returns short spoken results.
-3. **Holographic state machine and engineering surface** — explicit
-   `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `RESEARCHING`, `ENGINEERING`,
-   `EXECUTING` and `ERROR` states in the Qt HUD and mobile Canvas2D twin; a
-   thread-safe project/3D preview panel with interactive orbit/zoom/pan,
-   exploded view and version comparison.
+2. **Voice/natural-language integration (done in Stage 1, commit `aaaac57`)** —
+   the auto-discovered `project_lab` action creates and modifies projects through
+   `core.gemini` with a deterministic local fallback, keeps report/export writes
+   behind a fresh on-screen Yes, ignores model-written `confirmed`, and returns
+   short spoken results.
+3. **Holographic state machine and engineering surface (done in this branch)** —
+   `core/states.py` is the shared Qt-free vocabulary; the Qt HUD, reactor, state
+   chip and system overlay plus the phone Canvas2D twin all read its profiles.
+   Tool states get a short on-screen hold, and desktop state changes mirror to
+   the phone as `status`. `gui/engineering_panel.py` is a thread-safe preview
+   with orbit/zoom/pan, exploded view and version comparison; `JarvisUI` exposes
+   `show_engineering(snapshot)` and Project Lab emits plain mesh data. Tests:
+   nine offscreen state/panel/bridge tests plus browser assertions for every new
+   state and WAKE visibility.
 4. **Branding and responsive assets** — SVG master plus platform-specific PNG,
    ICO, ICNS and Android assets generated with Pillow/Qt already in the stack;
    serve correctly on desktop, PWA and APK; update manifests, cache lists and

@@ -178,19 +178,27 @@ const _linkLabels = {
   offline: 'Offline', expired: 'Session expired',
   server_unavailable: 'Computer unreachable',
 };
-const _remoteLabels = { active: 'Active', sleeping: 'Sleeping', offline: 'Offline' };
+const _remoteLabels = {
+  active: 'Active', sleeping: 'Sleeping', offline: 'Offline',
+  listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking',
+  researching: 'Researching', engineering: 'Engineering',
+  executing: 'Executing', error: 'Error'
+};
+const _asleepStates = ['sleeping', 'offline'];
 let _linkState = 'connecting';
 let _remoteState = 'active';
 
 function _paintStatus() {
   const bad = ['offline', 'reconnecting', 'expired', 'server_unavailable'].includes(_linkState);
   const live = _linkState === 'active';
+  const asleep = _asleepStates.includes(_remoteState);
   const text = live ? (_remoteLabels[_remoteState] || _remoteState)
                     : (_linkLabels[_linkState] || _linkState);
-  pill.className = 'pill' + (live && _remoteState === 'active' ? ' on' : bad ? ' warn' : '');
+  pill.className = 'pill' + (live && !asleep ? ' on' : bad ? ' warn' : '');
   pill.setAttribute('aria-label', 'Connection status: ' + text);
   if (stTxt) stTxt.textContent = text;
-  if (wake) wake.classList.toggle('show', live && _remoteState !== 'active');
+  // WAKE is for the sleeping gate only — a tool being busy is not asleep.
+  if (wake) wake.classList.toggle('show', live && asleep);
   if (avatar && avatar.setState) avatar.setState(live ? _remoteState : _linkState);
 }
 function setLink(s) { _linkState = s; _paintStatus(); }

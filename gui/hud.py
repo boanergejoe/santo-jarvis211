@@ -359,9 +359,11 @@ class HudCanvas(QWidget):
         # In 'dual' BOTH models advance off the one audio level. They are one
         # instrument there, not two animations competing on separate clocks.
         # The network view uses the same clock but no avatar work at all.
+        from core import states as _states
+        state_profile = _states.profile(self.state)
+        active_state = state_profile.active
         if self.hud_style == "neural":
-            self._neural.step(dt, amp, self.state in ("THINKING", "PROCESSING")
-                              or self.speaking)
+            self._neural.step(dt, amp, active_state or self.speaking)
         elif self._avatar is not None:
             # Old config values keep working: face=suit, core=arc, dual=hub.
             style = style_for(self.hud_style)
@@ -373,7 +375,9 @@ class HudCanvas(QWidget):
         if self.hud_style in ("core", "dual"):
             if self._reactor is not None:
                 self._reactor.step(dt, self.speaking,
-                                   self.state in ("THINKING", "PROCESSING"), self.muted)
+                                   self.state in ("THINKING", "PROCESSING"),
+                                   self.muted, state=self.state,
+                                   reduced_motion=self._reduced_motion)
             # Fallback core: slow "breathing" base target, lifted by the level.
             if now - self._last_t > (0.12 if self.speaking else 0.5):
                 if self.speaking:
@@ -415,8 +419,7 @@ class HudCanvas(QWidget):
         # so a sleeping HUD stops pinning a CPU core. The visuals stay smooth
         # either way because the animation state keeps stepping at 60 Hz.
         self._paint_tick = (self._paint_tick + 1) % 6
-        active = (self.speaking or amp > 0.02
-                  or self.state in ("THINKING", "PROCESSING"))
+        active = (self.speaking or amp > 0.02 or active_state)
         if _blinked or (self._paint_tick % 2 == 0 if active
                         else self._paint_tick % 3 == 0):
             # Nothing is on screen when the window is hidden or minimised, so
@@ -444,16 +447,17 @@ class HudCanvas(QWidget):
     # the core brightens with the voice. Nothing here is decoration that moves
     # for its own sake, which is what made the old glowing orb feel dead.
 
+    def _state_colour(self):
+        from core import states as _states
+        p = _states.profile(self.state)
+        return qcol(getattr(C, p.color, C.PRI))
+
     def _core_colours(self):
         if self.muted:
             return qcol(C.MUTED_C), qcol(C.MUTED_C)
         if self.speaking:
             return qcol(C.PRI), qcol(C.ACC)
-        if self.state in ("THINKING", "PROCESSING"):
-            return qcol(C.PRI), qcol(C.ACC2)
-        if self.state == "LISTENING":
-            return qcol(C.PRI), qcol(C.GREEN)
-        return qcol(C.PRI), qcol(C.PRI_DIM)
+        return qcol(C.PRI), self._state_colour()
 
     def _avatar_colours(self):
         """The head's own palette. Kept separate from the core's so the dual
@@ -461,14 +465,7 @@ class HudCanvas(QWidget):
         if self.muted:
             return qcol(C.MUTED_C), qcol(C.MUTED_C)
         main = qcol(C.PRI)
-        if self.speaking:
-            acc = qcol(C.ACC)
-        elif self.state in ("THINKING", "PROCESSING"):
-            acc = qcol(C.ACC2)
-        elif self.state == "LISTENING":
-            acc = qcol(C.GREEN)
-        else:
-            acc = qcol(C.PRI)
+        acc = qcol(C.ACC) if self.speaking else self._state_colour()
         return main, acc
 
     def _paint_dual(self, p: QPainter, cx: float, band_t: float, band_h: float,
@@ -596,8 +593,9 @@ class HudCanvas(QWidget):
         # 6. Sweeping arcs. Long spans, not dashes — the original's grandeur
         #    came from a few big strokes. Speed is the state: idle drifts,
         #    thinking hurries, speaking runs.
-        rate = 1.0 + (1.9 if self.state in ("THINKING", "PROCESSING") else 0.0) \
-                   + (1.2 if self.speaking else 0.0)
+        from core import states as _states
+        rate = 0.35 + _states.profile(self.state).spin \
+               + (1.2 if self.speaking else 0.0)
         for k, (rr, span, count, dirn, col, a, wid) in enumerate((
                 (0.955, 118, 2, +1, acc,  0.75, 2.0),
                 (0.845, 82,  3, -1, main, 0.38, 1.3),
@@ -696,12 +694,8 @@ class HudCanvas(QWidget):
             txt, col = "MUTED", qcol(C.MUTED_C)
         elif self.speaking:
             txt, col = "SPEAKING", qcol(C.ACC)
-        elif self.state in ("THINKING", "PROCESSING"):
-            txt, col = self.state, qcol(C.ACC2)
-        elif self.state == "LISTENING":
-            txt, col = "LISTENING", qcol(C.GREEN)
         else:
-            txt, col = str(self.state), qcol(C.PRI)
+            txt, col = str(self.state), self._state_colour()
         p.setFont(px_font(13, QFont.Weight.DemiBold, spacing=5))
         tw = p.fontMetrics().horizontalAdvance(txt)
         p.setPen(QPen(col))

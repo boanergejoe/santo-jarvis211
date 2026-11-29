@@ -117,16 +117,22 @@ class HoloAvatar:
         # Fast attack, slow release, so spikes follow the voice without jitter.
         k = 0.55 if a > self._amp else 0.16
         self._amp += (a - self._amp) * k
-        st = str(state or "").upper()
+        from core import states as _states
+        st = _states.normalize_state(state)
         if muted:
             self._phase = "muted"
             target = 0.0
         elif speaking:
             self._phase = "speaking"
             target = 1.0
-        elif st in ("THINKING", "PROCESSING", "COMPUTING"):
+        elif st in ("THINKING", "RESEARCHING", "ENGINEERING", "EXECUTING", "ERROR"):
+            # One thinking phase, but different energy levels: research is a
+            # slow pulse, engineering/execution are brighter, error is sharp.
             self._phase = "thinking"
-            target = 0.5
+            target = {
+                "THINKING": 0.5, "RESEARCHING": 0.35, "ENGINEERING": 0.65,
+                "EXECUTING": 0.75, "ERROR": 0.9,
+            }[st]
         elif st == "LISTENING":
             self._phase = "listening"
             target = 0.0

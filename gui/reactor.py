@@ -95,6 +95,8 @@ class Reactor3D:
                         float(rng.uniform(-0.55, 0.55)), float(rng.uniform(0.25, 0.9)))
                        for _ in range(22)]
         self.spin = 0.0
+        self.state = "IDLE"
+        self.energy = 0.0
         self._view = _rx(_PITCH)
         self._cache_key = None
         self._under: QPixmap | None = None      # platform + back half of the latitudes
@@ -102,9 +104,24 @@ class Reactor3D:
         self._box = QRectF()
 
     # ── motion ────────────────────────────────────────────────────────────────
-    def step(self, dt: float, speaking: bool, thinking: bool, muted: bool) -> None:
-        dt = min(0.10, max(0.0, dt))
-        rate = 0.12 if muted else 0.38 + (1.5 if thinking else 0.0) + (0.8 if speaking else 0.0)
+    def step(self, dt: float, speaking: bool = False, thinking: bool = False,
+             muted: bool = False, state: str | None = None,
+             reduced_motion: bool = False) -> None:
+        """Advance the reactor. Old four-argument callers keep working.
+
+        When a state is supplied, its shared profile drives the rate and stored
+        energy instead of two separate speaking/thinking booleans. This is what
+        makes RESEARCHING slower than ENGINEERING and ERROR visibly different.
+        """
+        dt = 0.0 if reduced_motion else min(0.10, max(0.0, dt))
+        if state is None:
+            from core import states as _states
+            state = "THINKING" if thinking else ("SPEAKING" if speaking else "IDLE")
+        from core import states as _states
+        p = _states.profile(state)
+        self.state = p.name
+        self.energy = p.glow
+        rate = 0.12 if muted else max(0.05, p.spin + (0.45 if speaking else 0.0))
         self.spin += dt * rate
 
     # ── projection ────────────────────────────────────────────────────────────
@@ -236,7 +253,7 @@ class Reactor3D:
         top = cy - r * 0.05
         hg = QLinearGradient(fx - beam_w, 0, fx + beam_w, 0)
         hg.setColorAt(0.0, _with_alpha(main, 0.0))
-        hg.setColorAt(0.5, _with_alpha(main, 0.16 + 0.22 * amp))
+        hg.setColorAt(0.5, _with_alpha(main, 0.13 + 0.22 * amp + 0.12 * self.energy))
         hg.setColorAt(1.0, _with_alpha(main, 0.0))
         p.save()
         p.setPen(Qt.PenStyle.NoPen)
@@ -260,6 +277,7 @@ class Reactor3D:
         meridians = [self._project(spin_g @ (pts * _SPHERE), cx, cy, r) for pts in self._glon]
 
         for (X, Y, Z, _s), col, a, w in rings:
+            a = a * (0.86 + 0.18 * self.energy)
             self._cued(p, X, Y, Z, col, a, a * 0.55, w, "back")
         for X, Y, Z, _s in meridians:
             self._cued(p, X, Y, Z, main, 0.5, 0.16, 1.0, "back")
@@ -291,6 +309,7 @@ class Reactor3D:
         for X, Y, Z, _s in meridians:
             self._cued(p, X, Y, Z, main, 0.46, 0.16, 1.0, "front")
         for (X, Y, Z, _s), col, a, w in rings:
+            a = a * (0.86 + 0.18 * self.energy)
             self._cued(p, X, Y, Z, col, a, a * 0.55, w, "front")
 
         # tracers riding the orbit ring

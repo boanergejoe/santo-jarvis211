@@ -371,9 +371,11 @@ class HoloAvatar:
         self._brow += (max(-0.4, min(1.2, brow_t)) - self._brow) * 0.20
 
         # ── what the state does to the face ─────────────────────────────────
-        st = (state or "").upper()
-        thinking = st in ("THINKING", "PROCESSING")
-        asleep = st in ("SLEEPING", "STANDBY", "OFFLINE")
+        from core import states as _states
+        st = _states.normalize_state(state)
+        working = st in ("RESEARCHING", "ENGINEERING", "EXECUTING", "ERROR")
+        thinking = st == "THINKING" or working
+        asleep = st in ("SLEEPING", "STANDBY", "OFFLINE", "MUTED")
 
         if thinking:
             # People look away to think, and hold it. The direction re-rolls

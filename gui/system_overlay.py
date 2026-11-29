@@ -77,7 +77,8 @@ class ArcBubbleOverlay(QWidget):
     # ── public API, all on the Qt thread ─────────────────────────────────────
 
     def set_state(self, state: str) -> None:
-        self._state = str(state or "IDLE").upper()
+        from core import states as _states
+        self._state = _states.normalize_state(state)
         self.update()
 
     def show_triage(self, title: str, summary: str, findings=None,
@@ -226,22 +227,20 @@ class ArcBubbleOverlay(QWidget):
     def _tick(self) -> None:
         if not self.isVisible():
             return
-        rate = 2.4 if self._state in ("THINKING", "PROCESSING") else 1.0
+        from core import states as _states
+        rate = max(0.6, _states.profile(self._state).spin)
         self._phase = (self._phase + 0.045 * rate) % (2 * math.pi)
         if not self._expanded:
             self.update()
 
     def _colour(self) -> QColor:
-        st = self._state
-        if st == "MUTED":
-            return QColor(C.MUTED_C)
-        if st == "LISTENING":
-            return QColor(C.GREEN)
-        if st in ("THINKING", "PROCESSING"):
-            return QColor(C.ACC2)
-        if st == "SPEAKING":
-            return QColor(C.ACC)
-        return QColor(C.PRI)
+        p = None
+        try:
+            from core import states as _states
+            p = _states.profile(self._state)
+        except Exception:
+            p = None
+        return QColor(getattr(C, p.color if p else "PRI", C.PRI))
 
     def paintEvent(self, _) -> None:
         p = QPainter(self)

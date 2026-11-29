@@ -64,6 +64,16 @@ def background_tasks(parameters: dict, player=None) -> str:
                           deliver=a.get("deliver") or "voice", not_before=not_before, files=files)
         except ValueError as e:
             return outcome.failed("background_tasks", str(e))
+        # A dispatched agent is visibly busy on both screens. Research agents
+        # pulse as RESEARCHING; every other agent reads as EXECUTING. The brief
+        # on-screen hold is supplied by the shared state profile.
+        try:
+            fn = getattr(player, "set_state", None)
+            if callable(fn):
+                agent = str(t.get("agent") or "").lower()
+                fn("RESEARCHING" if "research" in agent else "EXECUTING")
+        except Exception:
+            pass
         starts = time.strftime("%Y-%m-%d %H:%M", time.localtime(not_before)) if not_before else "now"
         return outcome.started("background_tasks", task_id=t["id"], agent=t["agent"],
                                minutes=t["budget"]["minutes"], starts=starts,
