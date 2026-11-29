@@ -337,6 +337,14 @@ class JarvisUI:
         """Thread-safe: raise the Stark Console, optionally on a named page."""
         self._win._console_show_sig.emit(str(page or ""))
 
+    def show_panel(self, key: str, title: str = "") -> None:
+        """Thread-safe: open a floating panel ('launcher' or 'explorer').
+
+        The widget is built in the MainWindow slot on the Qt thread; a tool may
+        call this from a worker thread without touching Qt itself.
+        """
+        self._win._panel_sig.emit(str(key or "")[:40], str(title or "")[:60])
+
     def refresh_console(self, state: dict | None = None) -> None:
         """Thread-safe: push a fresh console snapshot to an open desktop console."""
         self._win._console_sig.emit(dict(state or {}))

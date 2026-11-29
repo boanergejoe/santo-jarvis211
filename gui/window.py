@@ -87,6 +87,8 @@ from gui.providers_panel import (
     ProvidersOverlay,
 )
 from gui.system_overlay import ArcBubbleOverlay
+from gui.panels import PanelManager
+from gui.workspace_panels import AppLauncherPanel, FileExplorerPanel
 
 from PyQt6.QtWidgets import QGridLayout
 
@@ -126,6 +128,7 @@ class MainWindow(QMainWindow):
     _console_action_sig = pyqtSignal(str, object)           # (action, payload) → main.py
     _console_result_sig = pyqtSignal(str, object)           # (action, result) → console
     _gesture_scene_sig = pyqtSignal(object)                 # worker → gesture stage
+    _panel_sig      = pyqtSignal(str, str)                    # (key, title) — open a floating panel
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -179,6 +182,9 @@ class MainWindow(QMainWindow):
         self._devices_overlay: DevicesOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
         self._arc_bubble: ArcBubbleOverlay | None = None
+        # General floating workspace panels. Created here so every panel is a
+        # child of the Qt main window and every open happens on the Qt thread.
+        self.panels = PanelManager(self)
 
         central = QWidget()
         central.setStyleSheet(f"background: {C.BG};")
@@ -449,6 +455,8 @@ class MainWindow(QMainWindow):
         self._console_action_sig.connect(self._request_console_action)
         self._console_result_sig.connect(self._console._on_action_result)
         self._gesture_scene_sig.connect(self._console._apply_gesture_scene)
+        self.hud.nodeClicked.connect(self._on_neural_node)
+        self._panel_sig.connect(self._panel_requested)
         self._console.action_requested.connect(self._console_action_sig.emit)
         self._console.mode_changed.connect(self._on_console_mode)
         self._cam_stop = threading.Event()
@@ -1213,7 +1221,7 @@ class MainWindow(QMainWindow):
         """Set a HUD projection directly, instead of cycling the controls button."""
         from memory.config_manager import save_hud_style
         want = str(style or "face")
-        if want not in ("face", "core", "dual"):
+        if want not in ("face", "core", "dual", "neural"):
             want = "face"
         save_hud_style(want)
         try:
@@ -1813,6 +1821,17 @@ class MainWindow(QMainWindow):
         self._hud_btn = _row(QPushButton())
         self._hud_btn.clicked.connect(self._toggle_hud_style)
         self._refresh_hud_btn()
+
+        self._motion_btn = _row(QPushButton())
+        self._motion_btn.clicked.connect(self._toggle_reduced_motion)
+        self._refresh_motion_btn()
+
+        launcher_btn = _row(QPushButton("🚀  APP LAUNCHER"))
+        launcher_btn.clicked.connect(self._open_launcher)
+        explorer_btn = _row(QPushButton("🗂  FILE EXPLORER"))
+        explorer_btn.clicked.connect(self._open_explorer)
+        arrange_btn = _row(QPushButton("▦  ARRANGE PANELS"))
+        arrange_btn.clicked.connect(self._organize_panels)
 
         self._bubble_btn = _row(QPushButton("⚡  ARC BUBBLE: HIDDEN"))
         self._bubble_btn.clicked.connect(self._toggle_arc_bubble)
@@ -2708,12 +2727,13 @@ class MainWindow(QMainWindow):
     def _refresh_hud_btn(self):
         from memory.config_manager import get_hud_style
         style = get_hud_style()
-        # Three looks, one button: tap cycles face → core → dual → face. None
-        # of them is "off", so it always reads as an active choice.
+        # Four looks, one button: tap cycles face → core → dual → neural → face.
+        # None of them is "off", so it always reads as an active choice.
         label = {
             "face": "🦾  HUD: IRON MAN SUIT",
             "core": "⚛  HUD: ARC REACTOR",
             "dual": "⚛  HUD: STARK HUB",
+            "neural": "🕸  HUD: MODULE NETWORK",
         }.get(style, "🦾  HUD: IRON MAN SUIT")
         tip = {
             "face": "The reference translucent Stark suit: emitter pedestal, "
@@ -2721,17 +2741,19 @@ class MainWindow(QMainWindow):
             "core": "The reference levitating Arc Reactor sphere: 42-spoke "
                     "spectrum, orbital rings and shockwaves. Tap for the hub.",
             "dual": "Iron Man suit projected above its Arc Reactor emitter. "
-                    "Tap for the suit.",
+                    "Tap for the network map.",
+            "neural": "Interactive map of the twelve S.A.N.T.O modules. "
+                      "Click a node to read what it does. Tap for the suit.",
         }.get(style, "Tap to cycle the HUD projection.")
         self._hud_btn.setText(label)
         self._hud_btn.setStyleSheet(btn_css("choice"))
         self._hud_btn.setToolTip(tip)
 
     def _toggle_hud_style(self):
-        """Cycle the centrepiece. All three objects stay in memory, so the
+        """Cycle the centrepiece. Every renderer stays in memory, so the
         change is instant and switching back costs nothing."""
         from memory.config_manager import get_hud_style, save_hud_style
-        order = ("face", "core", "dual")
+        order = ("face", "core", "dual", "neural")
         current = get_hud_style()
         want = order[(order.index(current) + 1) % len(order)] if current in order else "face"
         save_hud_style(want)
@@ -2745,8 +2767,74 @@ class MainWindow(QMainWindow):
             "face": "the Iron Man suit projection",
             "core": "the Arc Reactor sphere",
             "dual": "the Stark hub (suit + Arc Reactor)",
+            "neural": "the interactive module network",
         }
         self._log.append_log(f"SYS: HUD switched to {labels.get(want, want)}.")
+
+    def _on_neural_node(self, node_id: str, label: str) -> None:
+        """A node was clicked on the network centrepiece. Explain it in place."""
+        from gui.neural import NODE_INFO
+        text = NODE_INFO.get(str(node_id or ""), "A module of S.A.N.T.O.")
+        self._show_content(f"MODULE · {label}", text)
+
+    def _refresh_motion_btn(self):
+        from memory.config_manager import get_reduced_motion
+        on = bool(get_reduced_motion())
+        self._motion_btn.setText("◐  REDUCED MOTION: ON" if on
+                                 else "◑  REDUCED MOTION: OFF")
+        self._motion_btn.setStyleSheet(btn_css("on" if on else "off"))
+        self._motion_btn.setToolTip(
+            "Freeze decorative HUD animation. State, labels and the module map "
+            "stay readable." if on else
+            "Turn off HUD animation (useful for motion sensitivity or low power).")
+
+    def _toggle_reduced_motion(self):
+        from memory.config_manager import get_reduced_motion, save_reduced_motion
+        want = not bool(get_reduced_motion())
+        save_reduced_motion(want)
+        try:
+            self.hud.set_reduced_motion(want)
+        except Exception:
+            pass
+        self._refresh_motion_btn()
+        self._log.append_log(f"SYS: reduced motion {'on' if want else 'off'}.")
+
+    def _panel_requested(self, key: str, title: str) -> None:
+        """Qt-thread slot for a panel request from a worker tool."""
+        key = str(key or "").strip().lower()
+        factory = None
+        if key == "launcher":
+            factory = self._launcher_factory
+            title = title or "App launcher"
+        elif key == "explorer":
+            factory = self._explorer_factory
+            title = title or "File explorer"
+        if factory is None:
+            self._log.append_log(f"SYS: unknown panel '{key[:40]}'.")
+            return
+        self.panels.open(key, str(title or key), factory)
+
+    def _launcher_factory(self):
+        panel = AppLauncherPanel()
+        panel.launched.connect(lambda text: self._log.append_log(f"SYS: {text}"))
+        panel.failed.connect(lambda text: self._log.append_log(f"SYS: {text}"))
+        return panel
+
+    def _explorer_factory(self):
+        panel = FileExplorerPanel()
+        panel.opened.connect(lambda path: self._log.append_log(f"SYS: opened {path}"))
+        panel.copied.connect(lambda path: self._log.append_log(f"SYS: copied path {path}"))
+        return panel
+
+    def _open_launcher(self) -> None:
+        self.panels.open("launcher", "App launcher", self._launcher_factory)
+
+    def _open_explorer(self) -> None:
+        self.panels.open("explorer", "File explorer", self._explorer_factory)
+
+    def _organize_panels(self) -> None:
+        n = self.panels.organize()
+        self._log.append_log(f"SYS: arranged {n} floating panel(s).")
 
     def _toggle_ptt(self):
         from memory.config_manager import (get_push_to_talk_enabled,

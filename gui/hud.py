@@ -42,6 +42,7 @@ from gui.theme import (
 )
 
 from gui.style import blend, chamfer, px_font, with_alpha
+from gui.neural import NeuralLayer
 
 try:
     from gui.reactor import Reactor3D
@@ -50,6 +51,8 @@ except Exception:      # pragma: no cover — the classic core still draws
 
 
 class HudCanvas(QWidget):
+    nodeClicked = pyqtSignal(str, str)   # (node id, label) — network centrepiece
+
     def __init__(self, face_path: str, assistant_name: str = "S.A.N.T.O", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
@@ -85,11 +88,17 @@ class HudCanvas(QWidget):
         # settings toggle; the avatar object is kept either way so switching
         # back is instant and costs no reload.
         try:
-            from memory.config_manager import get_hud_style
+            from memory.config_manager import get_hud_style, get_reduced_motion
             self.hud_style = get_hud_style()
+            self._reduced_motion = bool(get_reduced_motion())
         except Exception:
             self.hud_style = "face"
+            self._reduced_motion = False
         self._core_phase = 0.0
+        self._visual_key = None
+        # The interactive module map. It is a view of the same twelve modules
+        # documented in docs/ARCHITECTURE.md, not a second source of truth.
+        self._neural = NeuralLayer(reduced_motion=self._reduced_motion)
 
         self._tick       = 0
         self._scale      = 1.0
@@ -124,7 +133,36 @@ class HudCanvas(QWidget):
 
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
+        self._tmr.setInterval(250 if self._reduced_motion else 16)
         self._tmr.start(16)
+
+    def set_reduced_motion(self, enabled: bool) -> None:
+        """Freeze decorative motion. The state line, labels and network stay."""
+        self._reduced_motion = bool(enabled)
+        self._neural.reduced_motion = self._reduced_motion
+        self._tmr.setInterval(250 if self._reduced_motion else 16)
+        self._visual_key = None
+        self.update()
+
+    def neural_snapshot(self) -> dict:
+        return self._neural.snapshot()
+
+    def mousePressEvent(self, event):
+        """Clicking a node in the network view explains that module."""
+        if self.hud_style == "neural":
+            try:
+                W, H = self.width(), self.height()
+                fw = min(W, H)
+                sy = min(H / 2 + fw * 0.38, H - 74.0)
+                band_h = max(60.0, sy - 14.0 - 30.0)
+                rect = QRectF(W / 2 - fw * 0.46, 30.0, fw * 0.92, band_h)
+                node = self._neural.hit_test(event.position(), rect)
+                if node is not None:
+                    self.nodeClicked.emit(node.id, node.label)
+                    return
+            except Exception:
+                pass
+        super().mousePressEvent(event)
 
     def glance(self, dx: float, dy: float, hold: float = 1.1) -> None:
         """Ask the avatar to look somewhere for a moment (see HoloAvatar.glance)."""
@@ -258,6 +296,19 @@ class HudCanvas(QWidget):
         return pm
 
     def _step(self):
+        if self._reduced_motion:
+            # Nothing decorative moves. State changes still repaint once, so a
+            # user who asked for less motion loses only the animation, not the
+            # information. Queued viseme frames are dropped so the schedule
+            # cannot grow without bound while the visual is frozen.
+            self._visemes = None
+            self._vis_i = None
+            key = (self.state, self.speaking, self.muted, self.hud_style)
+            if key != self._visual_key:
+                self._visual_key = key
+                if self._on_screen():
+                    self.update()
+            return
         self._tick += 1
         now = time.time()
 
@@ -307,7 +358,11 @@ class HudCanvas(QWidget):
 
         # In 'dual' BOTH models advance off the one audio level. They are one
         # instrument there, not two animations competing on separate clocks.
-        if self._avatar is not None:
+        # The network view uses the same clock but no avatar work at all.
+        if self.hud_style == "neural":
+            self._neural.step(dt, amp, self.state in ("THINKING", "PROCESSING")
+                              or self.speaking)
+        elif self._avatar is not None:
             # Old config values keep working: face=suit, core=arc, dual=hub.
             style = style_for(self.hud_style)
             self._avatar.step(dt, amp, speaking=self.speaking,
@@ -619,7 +674,9 @@ class HudCanvas(QWidget):
 
         main, acc = self._avatar_colours()
         arena = QRectF(cx - fw * 0.46, band_t, fw * 0.92, band_h)
-        if self._avatar is not None and self.hud_style == "face":
+        if self.hud_style == "neural":
+            self._neural.paint(p, arena, main, acc, qcol(C.BG))
+        elif self._avatar is not None and self.hud_style == "face":
             # face is the compatibility name for the Iron Man suit projection.
             self._avatar.paint(p, arena, style="suit", main=main, acc=acc,
                                bg=qcol(C.BG))

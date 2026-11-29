@@ -242,17 +242,18 @@ def save_push_to_talk_enabled(enabled: bool) -> None:
     _save_flag("push_to_talk_enabled", enabled)
 
 
-HUD_STYLES = ("face", "core", "dual")
+HUD_STYLES = ("face", "core", "dual", "neural")
 
 
 def get_hud_style() -> str:
-    """Which centrepiece the HUD draws: the head, the reactor, or both.
+    """Which centrepiece the HUD draws: suit, reactor, hub or network map.
 
-    Taste, not capability — all three render in the same software painter.
-    Defaults to the head because that is what MARK LIV shipped with; anyone
+    Taste, not capability — all four render in the same software painter.
+    Defaults to the suit because that is what MARK LIV shipped with; anyone
     who preferred the older look can switch back in ⚙ and the choice survives
     a restart. 'dual' is the Stark hub: the hologram head above an Arc Reactor
-    platform, with one shared audio level driving both.
+    platform, with one shared audio level driving both. 'neural' is the
+    interactive module-network centrepiece; clicking a node explains it.
     """
     v = str(load_api_keys().get("hud_style", "face")).strip().lower()
     return v if v in HUD_STYLES else "face"
@@ -261,6 +262,39 @@ def get_hud_style() -> str:
 def save_hud_style(style: str) -> None:
     s = str(style or "").strip().lower()
     _save_flag("hud_style", s if s in HUD_STYLES else "face")
+
+
+def get_reduced_motion() -> bool:
+    """Freeze HUD animation. The diagram and state remain fully readable."""
+    return bool(load_api_keys().get("reduced_motion", False))
+
+
+def save_reduced_motion(enabled: bool) -> None:
+    _save_flag("reduced_motion", bool(enabled))
+
+
+def get_launcher_apps() -> list[dict]:
+    """User-added applications for the launcher panel. Never a shell command."""
+    raw = load_api_keys().get("launcher_apps")
+    out = []
+    if isinstance(raw, list):
+        for item in raw[:40]:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()[:80]
+            command = str(item.get("command") or "").strip()[:400]
+            if name and command:
+                out.append({"name": name, "command": command})
+    return out
+
+
+def save_launcher_apps(apps: list) -> None:
+    clean = [{"name": str(a.get("name") or "").strip()[:80],
+              "command": str(a.get("command") or "").strip()[:400]}
+             for a in (apps or []) if isinstance(a, dict)
+             and str(a.get("name") or "").strip()
+             and str(a.get("command") or "").strip()][:40]
+    _save_flag("launcher_apps", clean)
 
 
 def get_ui_scale() -> float:

@@ -115,16 +115,25 @@ are Python functions unless an HTTP path is named. Error outputs use
 ## 6. Holographic Visualization Engine
 
 - **Files:** `core/hologram.py`, `gui/hud.py`, `gui/reactor.py`,
+  `gui/neural.py`, `gui/panels.py`, `gui/workspace_panels.py`,
   `gui/gesture_stage.py`, `mobile/avatar.js`.
 - **Responsibilities:** audio-reactive Arc Reactor / head / hub projections,
-  glow, scanlines, orbiting nodes, mobile Canvas2D twin.
-- **Dependencies:** PyQt6 + numpy; no WebGL/GPU requirement.
-- **I/O:** one smoothed audio level and state → QPainter commands.
-- **State:** `hud_style` (`face`, `core`, `dual`) in config; UI scale.
+  glow, scanlines, orbiting nodes, mobile Canvas2D twin; clickable twelve-module
+  network; general floating panels with launcher and read-only file explorer.
+- **Dependencies:** PyQt6 + numpy; no WebGL/GPU requirement, no new library.
+- **I/O:** one smoothed audio level and state → QPainter commands. Panel requests
+  from worker threads arrive through `MainWindow._panel_sig`.
+- **State:** `hud_style` (`face`, `core`, `dual`, `neural`), `reduced_motion`
+  and `launcher_apps` in config; UI scale. Panel geometry is session-scoped.
 - **Errors:** painting skips cleanly on a zero-size device; hidden/minimised
-  windows throttle or skip repaint.
-- **Gaps:** neural-network centrepiece and general floating-panel manager.
-- **Tests:** `tests/test_hologram_portrait.py`, `tests/test_pwa_browser.py`.
+  windows throttle or skip repaint; unknown panel keys are logged, not built.
+- **Safety:** the file view is read-only and the launcher uses
+  `QProcess.startDetached` with no shell; a click is the explicit approval. No
+  file content or app list is sent anywhere.
+- **Gaps:** mobile Canvas2D twin of the network, model-load/latency telemetry,
+  and a dedicated Second Brain network panel.
+- **Tests:** `tests/test_hologram_portrait.py`, `tests/test_pwa_browser.py`,
+  `tests/test_hologram_ui.py` (10 offscreen Qt tests).
 
 ## 7. AI Second Brain
 

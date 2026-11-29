@@ -26,16 +26,23 @@ test; it does not mean physical-device sign-off.
   without vision being skipped and defaults reaching both call sites.
 - Still open: HUD model-load status and latency display (Phase 2 UI work).
 
-## Phase 2 — Holographic workspace
+## Phase 2 — Holographic workspace (done, with two gaps carried forward)
 
 **Depends on:** Phase 1 for live model/status panels.
 
-- Animated neural-network layer in `core/hologram.py` and the mobile Canvas2D
-  twin, with a reduced-motion switch.
-- General floating-panel manager: move, resize, organise, minimise, restore.
-- Dedicated Second Brain, app launcher and file explorer panels using existing
-  local tools; no webcam or filesystem contents leave the machine.
-- Tests: Qt-thread signal tests, reduced-motion rendering, responsive layouts.
+- `gui/neural.py` draws the twelve-module map as a fourth HUD style. Nodes are
+  clickable and explain their module; motion freezes under the new desktop
+  reduced-motion switch (mobile CSS already honours `prefers-reduced-motion`).
+- `gui/panels.py` provides `FloatingPanel` and `PanelManager`: move, resize,
+  organise, minimise, restore and close. Tools call `player.show_panel()` and
+  the widget is built in a Qt-thread slot.
+- `gui/workspace_panels.py` adds an app launcher (explicit click, no shell) and
+  a read-only file explorer with open/copy-path. No file content leaves the
+  machine.
+- Tests: 10 offscreen Qt tests in `tests/test_hologram_ui.py` plus the existing
+  `test_desktop_console.py` smoke test.
+- Still open: the mobile Canvas2D twin of the network, HUD model-load/latency
+  telemetry, and a dedicated Second Brain network panel (Phase 4).
 
 ## Phase 3 — Gesture completeness
 

@@ -17,6 +17,9 @@
 | `memory.config_manager` | locked getters/setters for config, providers, plugins, devices | Atomic writes. |
 | `memory.memory_manager` | `remember()`, `forget()`, `search_memory()`, `save_session_summary()` | JSON persistence. |
 | `core.second_brain` | `index_folder()`, `search()`, `ask()`, `status()` | Local lexical search. |
+| `gui.neural` | `NeuralLayer.set_graph()`, `step()`, `paint()`, `hit_test()`, `info()` | Qt-thread view; module map or Second Brain graph. |
+| `gui.panels` | `PanelManager.open()`, `toggle()`, `close()`, `close_all()`, `minimize_all()`, `restore_all()`, `organize()` | Floating widgets; Qt thread only. |
+| `JarvisUI` | `show_panel(key, title="")` | Thread-safe: `launcher` or `explorer` panel key; widget built in a Qt-thread slot. |
 
 Tools and plugins expose either `TOOL` + `run(ctx)` (in `actions/`) or
 `PLUGIN` + `run(parameters, player=None, session_memory=None)` (in `plugins/`).

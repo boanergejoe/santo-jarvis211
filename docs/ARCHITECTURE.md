@@ -83,7 +83,7 @@ The user's original shape maps as follows:
 | 3 | Local Inference Engine | working | `providers/engine_pipeline.py` (STT→LLM→TTS), `providers/llm_openai.py` (Ollama at `127.0.0.1:11434/v1`), `core/gemini.py` fallback ladder. `core/router.py` maps a task to a capable provider/model; the stored Ollama defaults are consumed by both one-shot calls and the pipeline LLM slot. |
 | 4 | Voice Processing Engine | working / external-bound | Whisper and Piper providers; VoiceStudio adapter with no bundled weights. Real VoiceStudio synthesis needs a configured external engine. |
 | 5 | Gesture Recognition Engine | partial | Hand landmarks, pinch/palm/flick/two-hand/rotation state machine and synthetic input exist. Full gesture-by-gesture accuracy/latency measurement and physical-device QA are pending. |
-| 6 | Holographic Visualization Engine | partial | Audio-reactive Arc/head/hub projections, drawers and gesture cards work. Animated neural-network layer and a general move/resize/organize/minimise panel manager are gaps. |
+| 6 | Holographic Visualization Engine | working / partial | Audio-reactive Arc/head/hub projections, drawers and gesture cards work. `gui/neural.py` adds a clickable animated module network as a fourth HUD style; `gui/panels.py` adds general move/resize/organise/minimise panels with launcher and read-only explorer content. Mobile Canvas2D twin and live model-load telemetry are still gaps. |
 | 7 | AI Second Brain | working | Local folder index and ranked lexical retrieval; no embeddings/vector DB. |
 | 8 | Computer Automation Agent | working | Element-only accessibility tree via `screenview`/`screenact`; no model-invented pixel coordinates. Personal messaging by blind typing is now refused. |
 | 9 | MCP Integration Gateway | working | Config-owned stdio servers, strict tool names, drained stderr; every call freshly confirm-gated. |
@@ -143,11 +143,11 @@ consequences are recorded in `docs/MODULES.md`.
 | Model categories and capability verification | `core/router.py` ranks providers by task; hard capabilities come from the provider declaration or Ollama's `/api/show`, and unknown never means yes |
 | Task defaults reach real calls | yes: `core.gemini` one-shot calls and the pipeline LLM slot apply the stored Ollama category default |
 | Resource consumption | loaded model bytes + reported VRAM via `/api/ps`, optional host RAM/CPU |
-| Neural-network centrepiece | gap; nearest visuals are particles, orbiting nodes and rings |
-| Floating folders/files and info nodes | scene objects exist; real file explorer panel is a gap |
-| General panel move/resize/organize/minimise | partial; center split, drawers and draggable bubble exist |
+| Neural-network centrepiece | yes: `gui/neural.py` draws the twelve-module map as the fourth HUD style; clicking a node explains it |
+| Floating folders/files and info nodes | scene objects plus a dedicated read-only `FileExplorerPanel` with open/copy-path |
+| General panel move/resize/organize/minimise | yes: `gui/panels.py` `FloatingPanel` + `PanelManager`, opened from the Controls drawer or `player.show_panel()` |
 | Desktop/tablet/mobile responsive | yes; separate PWA/APK shells, no desktop Qt forced onto phones |
-| Reduced motion | mobile CSS honours `prefers-reduced-motion`; desktop toggle is pending |
+| Reduced motion | yes: desktop switch in Controls freezes decorative motion; mobile CSS honours `prefers-reduced-motion` |
 | Offline | shell and local tools work; model replies need local Ollama or a configured service |
 
 See `docs/MODULES.md`, `docs/DB_SCHEMA.md`, `docs/APIS.md`,
