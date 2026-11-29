@@ -135,6 +135,16 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(access_policy.action_of("dev_agent", {"mode": "BUILD"}), "build")
         self.assertEqual(access_policy.action_of("x", {}), "*")
 
+    def test_trusted_source_context_is_bound_and_restored(self):
+        before = access_policy.current_source()
+        with access_policy.source_context("phone"):
+            self.assertEqual(access_policy.current_source(), "phone")
+        self.assertEqual(access_policy.current_source(), before)
+
+    def test_unknown_trusted_source_is_conservative(self):
+        with access_policy.source_context("from a toaster"):
+            self.assertEqual(access_policy.current_source(), "gateway")
+
 
 class SecurityFacadeTests(unittest.TestCase):
     def test_facade_exposes_primitives_and_redacted_status(self):

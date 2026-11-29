@@ -1,0 +1,72 @@
+# API surface
+
+## Internal Python APIs
+
+| Module | Public calls | Notes |
+|---|---|---|
+| `core.gemini` | `text()`, `as_json()`, `call()`, `parse_json()` | FAST/SMART/SEARCH tiers, cooldowns, fallback ladder. May return `None`. |
+| `core.confirm` | `bind()`, `request()`, `resolve()` | One pending action, fresh key, ignores model arguments. |
+| `core.access_policy` | `decide()`, `guard()`, `current_source()`, `set_source()`, `source_context()`, `status()` | Trusted source is a `ContextVar`. |
+| `core.event_bus` | `publish_simple()`, `subscribe()`, `load_config()`, `status()` | Subscribers run on publisher thread. |
+| `core.automation` | `attach()`, `publish()`, `subscribe()`, `watcher()`, `stop()` | Reattach never clears an existing routines host. |
+| `core.mcp` | config-owned server client | Strict names; stderr drained; no `DEVNULL`. |
+| `core.google_calendar` | OAuth helper + `_gate()` writes | Writes confirm-gated every time. |
+| `core.voice_studio` | `configure()`, `status()`, `voices()`, `clone()`, `synthesize()`, `probe()` | External adapter; secret is an env-var name. |
+| `core.ollama` | `config()`, `save_config()`, `ping()`, `models()`, `show()`, `capabilities()`, `pull()`, `delete()`, `running()`, `resources()`, `set_active_model()`, `set_default()`, `status()` | Native Ollama API; stdlib only. |
+| `memory.config_manager` | locked getters/setters for config, providers, plugins, devices | Atomic writes. |
+| `memory.memory_manager` | `remember()`, `forget()`, `search_memory()`, `save_session_summary()` | JSON persistence. |
+| `core.second_brain` | `index_folder()`, `search()`, `ask()`, `status()` | Local lexical search. |
+
+Tools and plugins expose either `TOOL` + `run(ctx)` (in `actions/`) or
+`PLUGIN` + `run(parameters, player=None, session_memory=None)` (in `plugins/`).
+A tool must return a short string and must never raise.
+
+## Ollama native API used by the manager
+
+Default base: `http://127.0.0.1:11434`. The conversation provider uses the
+OpenAI-compatible `/v1` base separately.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/tags` | ping + installed models |
+| POST | `/api/show` | model details and reported capabilities |
+| POST | `/api/pull` | streamed model download (NDJSON) |
+| DELETE | `/api/delete` | remove model |
+| GET | `/api/ps` | loaded models and VRAM reported by Ollama |
+
+`pull` is reported successful only if a line with `status=success` arrives.
+Capability lists are authoritative; if absent, capability is `None` (unknown),
+never assumed `True`.
+
+## Dashboard HTTP / WebSocket API
+
+Serves the PWA and remote control on port 8000 (HTTP) or 8001 (HTTPS when
+configured). Key routes in `dashboard/server.py`:
+
+| Route | Purpose |
+|---|---|
+| `POST /login`, `/auto-login` | one-time pairing key / remembered device |
+| `GET /api/ws-ticket` | 30-second single-use WebSocket ticket |
+| `POST /api/device-login`, `GET /api/devices` | device token and device list |
+| `POST /api/revoke-devices` | revoke one or all paired devices |
+| `GET /api/console/*` | allow-listed console views |
+| `POST /api/command` | authenticated command relay |
+| `POST /api/upload`, `GET /uploads/{filename}` | bounded file transfer |
+| `WS /ws`, `/ws/phone`, `/ws/phone-audio` | desktop state, phone audio, control |
+
+Commands are AES-GCM encrypted only on a secure origin; plain LAN HTTP is
+explicitly marked `NO ENC` and requires an explicit user choice.
+
+## Telegram gateway
+
+`python -m gateway` runs a polling, text-only bridge. It reads only
+`SANTO_TG_BOT_TOKEN`, `SANTO_TG_ALLOWED_USER_IDS`, `SANTO_TG_READ_FOLDER` and
+`SANTO_TG_AUDIT_LOG`. Tools are read-only and confined to the approved folder;
+`/stop` cancels long drafted work. No personal messaging automation is exposed.
+
+## External model APIs
+
+Optional and separately configured: Gemini Live/REST, OpenAI-compatible
+providers (Ollama, LM Studio, llama.cpp, vLLM, Groq, OpenAI, …), Google
+Calendar OAuth, VoiceStudio HTTP/CLI. Local-first is the default; no private
+data is sent externally unless the user selected a cloud provider.

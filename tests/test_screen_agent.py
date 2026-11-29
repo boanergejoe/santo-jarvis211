@@ -112,6 +112,22 @@ class PerformTests(unittest.TestCase):
         self.assertIn("blocked by rule", result)
         look_mock.assert_not_called()
 
+    def test_policy_uses_trusted_source_not_a_model_argument(self):
+        seen = []
+        real_decide = access_policy.decide
+
+        def capture(source, tool, parameters=None, **kw):
+            seen.append(source)
+            return real_decide(source, tool, parameters, **kw)
+
+        with patch.object(access_policy, "decide", side_effect=capture), \
+             patch.object(screenview, "look", return_value=view_with(element(name="Save"))), \
+             patch.object(screenact, "click", return_value=ok_act()), \
+             patch.object(config_manager, "get_plugin_config", return_value=self.cfg), \
+             access_policy.source_context("phone"):
+            agent_core.perform("click", {"name": "Save", "source": "voice"})
+        self.assertEqual(seen, ["phone"])
+
     def test_type_failure_is_reported_honestly(self):
         refused = screenact.Act(ok=False, action="type", error="protected field")
         with patch.object(screenview, "look", return_value=view_with()), \

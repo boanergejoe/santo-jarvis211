@@ -177,6 +177,35 @@ class EventRoutineTests(unittest.TestCase):
                                 "source": "phone", "contains": "reminder", "cooldown": 0})
 
 
+class AutomationAttachTests(unittest.TestCase):
+    def test_partial_reattach_preserves_the_routines_host(self):
+        """event_file.start() calls attach(player=..., log=...) only.
+
+        That must not clear the routines host installed at boot, or every
+        event-triggered routine stops firing after "watch this folder".
+        """
+        old = (automation._routines, automation._player, automation._log_fn,
+               automation._attached)
+        host = Host()
+        player = object()
+        log = lambda msg: None
+        try:
+            automation._routines = host
+            automation._player = None
+            automation._log_fn = None
+            automation._attached = True
+            with patch.object(event_bus, "load_config",
+                              return_value={"enabled": False}), \
+                 patch.object(event_bus, "subscribe", return_value="noop"):
+                automation.attach(player=player, log=log)
+            self.assertIs(automation._routines, host)
+            self.assertIs(automation._player, player)
+            self.assertIs(automation._log_fn, log)
+        finally:
+            (automation._routines, automation._player, automation._log_fn,
+             automation._attached) = old
+
+
 class FileWatcherTests(unittest.TestCase):
     def test_burst_of_writes_becomes_one_event(self):
         with tempfile.TemporaryDirectory() as folder:

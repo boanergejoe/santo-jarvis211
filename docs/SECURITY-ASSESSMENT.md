@@ -1,0 +1,56 @@
+# Security assessment
+
+Scope: read-only audit plus the foundation fixes in this branch. No live
+desktop, phone or Ollama service was used; network boundaries were patched in
+tests. This is an engineering assessment, not a certification.
+
+## Controls that are working
+
+| Control | Evidence |
+|---|---|
+| Thread isolation | One `QApplication`; tools/plugins never import Qt; UI updates go through `JarvisUI` signals/thread-safe methods. |
+| Unforgeable confirmation | `core.confirm.request` issues a UI key; model-written `confirmed=yes` is ignored. MCP, Calendar writes, VoiceStudio clone, policy writes and Ollama writes all use fresh keys. |
+| Central authority | `core.access_policy` decides allow/confirm/deny with exact-over-wildcard rules and `deny > confirm > allow`. Redacted audit lines never contain argument values. |
+| Trusted source | `access_policy.current_source()` is a `ContextVar` set at ingress; screen-agent decisions no longer hardcode `voice` and cannot be changed by tool arguments. |
+| Remote auth | One-time pairing key, PBKDF2 200k, throttled login, 12-hour token TTL, one-time WS tickets, device revoke. |
+| Transport | HTTPS option with local cert generation; AES-GCM commands on secure origins; plain HTTP visibly degraded. |
+| Local-first data | Ollama loopback by default, remote opt-in; no webcam footage leaves the machine; no model weights bundled. |
+| Personal messaging | Blind WhatsApp typing removed. With no verified driver, the send reports `status=failed` and nothing is typed. |
+| Automation safety | Event routines use an event bus + `Path.stat()` polling; file contents are never logged. Reattach no longer clears the routines host. |
+| Screen agent | Element-only actions from the accessibility tree; deny-list for WhatsApp/Telegram/Messenger; protected fields refused. |
+
+## Findings and disposition
+
+| Finding | Severity | Disposition |
+|---|---|---|
+| `plugins/event_file.py` reattached automation without the routines host | high (silent feature loss) | fixed: `attach()` preserves existing host/player/log when callers pass `None`; regression test added. |
+| Missing `plugins/_whatsapp_core.py` + blind typing fallback | high (false delivery / wrong conversation) | fixed: helper refuses when no verified in-process driver exists; no fallback; offline tests added. |
+| Screen agent hardcoded `access_policy.decide("voice", ...)` | medium-high (policy bypass by role) | fixed: trusted `ContextVar` source propagated from main to executor and screen agent; tests added. |
+| Voice tool path enforced deny but not central confirm | medium (opt-in policy asymmetry) | deliberately unchanged: an approved callable cannot return its async result to the conversation. Tool-level gates still enforce sensitive actions; plugin orchestration applies `guard` centrally. Documented here as a known boundary, not claimed as implemented. |
+| Duplicate Telegram surfaces (`gateway/` and `plugins/telegram_bridge.py`) | medium (two auth models) | documented; supported path is `gateway/` (env-token, allow-list, read-only). Removal needs explicit approval. |
+| Default HTTP dashboard | medium | documented in `SECURITY.md`; enable HTTPS for real phones. |
+| One pending confirmation globally | low-medium | known limitation; keys prevent late approvals hitting a newer prompt, but two simultaneous sensitive requests overwrite each other. |
+| Dead native Ollama client with `DEVNULL` subprocess | low (not reachable) | documented; no live caller. Remove only with explicit decision. |
+| Physical Android/iOS QA pending | medium (delivery risk) | recorded in `TESTING-MOBILE.md`; browser and emulator tests pass, physical sign-off does not exist yet. |
+| Placeholder values in docs/config (bot username, country, spending cap) | low | unresolved; must be filled by the user, never invented. |
+
+## Threat notes
+
+- **Prompt injection from tools or web pages** cannot grant policy permission.
+  It can still ask the assistant to call a permitted tool; use source rules for
+  strict roles.
+- **A paired phone is a privileged controller**, not a read-only chat client.
+  Revoke lost devices and keep the HTTPS URL private.
+- **A dropped plugin file runs with the user's OS privileges.** Review plugins
+  before adding them.
+- **Local model capability claims are not trusted.** `core.ollama.capabilities()`
+  returns `None` when Ollama does not report a capability.
+- **Gesture detection is not authority.** No destructive computer action is
+  performed on a gesture alone.
+
+## Test evidence
+
+Focused suites after these fixes: event automation 13 tests, WhatsApp safety
+4 tests, access policy 16 tests, screen agent 16 tests, Ollama manager 11
+tests, confirm gate all OK. The full suite must be re-run before commit; see
+`docs/DEPLOYMENT.md`.

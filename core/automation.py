@@ -180,10 +180,18 @@ def attach(routines: Any = None, player: Any = None,
            log: Callable[[str], None] | None = None) -> None:
     """Wire events to routine triggers and start the configured sources.
 
-    Safe to call more than once; the second call only refreshes the log hook.
+    Safe to call from more than one place. A caller that only wants to start
+    the watcher (for example the ``event_file`` plugin) passes ``None`` for the
+    host and must NOT wipe the routines reference installed at boot: doing so
+    made every event routine silently stop firing after "watch this folder".
     """
     global _routines, _player, _log_fn, _attached, _watcher
-    _routines, _player, _log_fn = routines, player, log
+    if routines is not None:
+        _routines = routines
+    if player is not None:
+        _player = player
+    if log is not None:
+        _log_fn = log
     if not _attached:
         event_bus.subscribe("*", _on_event)
         _attached = True

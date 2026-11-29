@@ -28,6 +28,8 @@ from __future__ import annotations
 import json
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -54,6 +56,13 @@ DEFAULTS: dict[str, Any] = {
 
 _PRIORITY = {"deny": 0, "confirm": 1, "allow": 2}
 _audit_lock = threading.Lock()
+
+# Trusted source of the CURRENT call. This is set by the orchestrator at an
+# ingress (voice mic, phone command, gateway, routine), never from tool
+# arguments: a model-written ``source`` field is just data and cannot change it.
+# A ContextVar keeps concurrent turns and worker threads from borrowing each
+# other's role. Defaulting to voice preserves the existing behaviour.
+_current_source: ContextVar[str] = ContextVar("santo_tool_source", default="voice")
 
 
 @dataclass(frozen=True)
@@ -117,6 +126,31 @@ def load_config() -> dict:
 def normalise_source(source: str) -> str:
     value = str(source or "").strip().lower().replace("-", "_").replace(" ", "_")
     return value if value in SOURCES else UNKNOWN_SOURCE
+
+
+def current_source() -> str:
+    """The trusted source bound to this turn or worker."""
+    return _current_source.get()
+
+
+def set_source(source: str):
+    """Bind a trusted source and return a token for :func:`reset_source`."""
+    return _current_source.set(normalise_source(source))
+
+
+def reset_source(token) -> None:
+    """Undo a :func:`set_source` call."""
+    _current_source.reset(token)
+
+
+@contextmanager
+def source_context(source: str):
+    """Temporarily bind a trusted source (used around executor calls)."""
+    token = set_source(source)
+    try:
+        yield
+    finally:
+        reset_source(token)
 
 
 def action_of(tool: str, parameters: dict | None) -> str:

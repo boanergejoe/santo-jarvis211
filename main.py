@@ -641,6 +641,10 @@ class JarvisLive:
         self._vision_last_time     = 0.0     # monotonic time of last screen_process call (cooldown guard)
         self._vision_busy          = False   # True while a vision capture/inject cycle is in flight
         self._interrupted          = False   # True while draining audio after user interrupt
+        # Trusted source of the current user turn. The model cannot set this:
+        # it is changed only at real ingress points (mic, phone, gateway) and
+        # is what central policy and the screen agent use to choose a role.
+        self._tool_source          = "voice"
         # Which engine is holding the conversation, and what it can do.
         # None means Gemini Live — the default and, unless somebody has gone to
         # the providers settings and chosen otherwise, always the case. Every
@@ -959,13 +963,17 @@ class JarvisLive:
         """
         from core import access_policy, outcome
         parameters = parameters or {}
+        src = access_policy.current_source()
         try:
-            checked = access_policy.guard(
-                "voice", name, parameters,
-                run=lambda: self._run_tool_for_plugin_unchecked(name, parameters))
-            if checked.allowed:
-                return self._run_tool_for_plugin_unchecked(name, parameters)
-            return checked.response or outcome.failed(name, "not allowed")
+            # The source is bound here too, so a screen action taken INSIDE a
+            # plugin keeps the role of the ingress that started the chain.
+            with access_policy.source_context(src):
+                checked = access_policy.guard(
+                    src, name, parameters,
+                    run=lambda: self._run_tool_for_plugin_unchecked(name, parameters))
+                if checked.allowed:
+                    return self._run_tool_for_plugin_unchecked(name, parameters)
+                return checked.response or outcome.failed(name, "not allowed")
         except Exception as e:
             return outcome.failed(name, f"policy check failed: {e}")
 
@@ -1701,13 +1709,16 @@ class JarvisLive:
         self.ui.set_state("THINKING")
 
         # Central access policy: a hard deny stops the call before any executor
-        # work. The shipped policy allows everything, so this is inert until a
-        # user actually writes a rule. Confirm decisions stay with the tool's
-        # own unforgeable gate (and with the plugin-orchestration path in
-        # _run_tool_for_plugin), which is where a callable can be parked safely.
+        # work. The source is set by the real ingress (voice, phone, gateway),
+        # never by a tool argument. Confirm decisions stay with the tool's own
+        # unforgeable gate here: an approved voice tool call must still be able
+        # to hand its asynchronous result back to this conversation, which a
+        # parked callable cannot do. The plugin-orchestration path *can* park
+        # one safely and applies confirm centrally in _run_tool_for_plugin.
+        _src = getattr(self, "_tool_source", "voice")
         try:
             from core import access_policy
-            _pol = access_policy.decide(getattr(self, "_tool_source", "voice"), name, args)
+            _pol = access_policy.decide(_src, name, args)
             if _pol.decision == "deny":
                 return types.FunctionResponse(
                     id=fc.id, name=name,
@@ -1715,6 +1726,17 @@ class JarvisLive:
                                         f"{_pol.reason}\" -- This did NOT happen. Do not claim it did."})
         except Exception:
             pass
+
+        def _with_source(fn):
+            """Carry the trusted source across the executor boundary."""
+            def _run():
+                try:
+                    from core import access_policy as _policy
+                except Exception:
+                    return fn()
+                with _policy.source_context(_src):
+                    return fn()
+            return _run
 
         if name == "save_memory":
             category = args.get("category", "notes")
@@ -1860,7 +1882,8 @@ class JarvisLive:
                     args["mode"] = "improve"
                 _ctx = {"player": self.ui, "speak": self.speak,
                         "response": None, "session_memory": None}
-                r = await loop.run_in_executor(None, lambda: self._action_registry.run(name, args, _ctx))
+                r = await loop.run_in_executor(
+                    None, _with_source(lambda: self._action_registry.run(name, args, _ctx)))
                 result = r or "Done."
                 # web_search: mirror results to the on-screen content panel
                 if (name == "web_search" and r
@@ -1878,7 +1901,8 @@ class JarvisLive:
                 if self._plugin_registry.has(name):
                     r = await loop.run_in_executor(
                         None,
-                        lambda: self._plugin_registry.run(name, args, player=self.ui, session_memory=None)
+                        _with_source(lambda: self._plugin_registry.run(
+                            name, args, player=self.ui, session_memory=None))
                     )
                     result = r or "Done."
                 else:
@@ -2169,6 +2193,9 @@ class JarvisLive:
                         if sc.input_transcription and sc.input_transcription.text:
                             txt = _clean_transcript(sc.input_transcription.text)
                             if txt:
+                                # Real microphone input outranks a stale phone
+                                # or console source from an earlier turn.
+                                self._tool_source = "voice"
                                 in_buf.append(txt)
                                 self._last_user_speech = time.monotonic()
 
@@ -2920,6 +2947,9 @@ class JarvisLive:
                     # has no desktop WAKE button — so it wakes S.A.N.T.O if asleep.
                     if self._wake_enabled and not self._awake:
                         self.wake(reason="remote command")
+                    # A tool call produced by this turn must be judged as a
+                    # phone command, not as something spoken at the desktop.
+                    self._tool_source = "phone"
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,

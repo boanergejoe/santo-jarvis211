@@ -212,7 +212,8 @@ def perform(action: str, params: dict | None = None, player=None,
     if action not in ACTS:
         return outcome.failed("screen_agent", f"unknown action '{action}'")
 
-    decision = access_policy.decide("voice", "screen_agent", {"action": action})
+    decision = access_policy.decide(access_policy.current_source(), "screen_agent",
+                                    {"action": action})
     if decision.decision == "deny":
         return outcome.failed("screen_agent", "not allowed: " + decision.reason)
 
@@ -325,7 +326,8 @@ def run_goal(goal: str, player=None, cfg: dict | None = None) -> str:
             refusal = _app_refusal(view, settings)
             if refusal:
                 return outcome.failed("screen_agent_goal", refusal, step=step + 1)
-            decision = access_policy.decide("voice", "screen_agent", {"action": action})
+            decision = access_policy.decide(access_policy.current_source(), "screen_agent",
+                                            {"action": action})
             if decision.decision == "deny":
                 return outcome.failed("screen_agent_goal", "not allowed: " + decision.reason,
                                       step=step + 1)

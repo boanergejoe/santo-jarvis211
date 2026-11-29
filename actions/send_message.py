@@ -178,48 +178,38 @@ def _desktop_send(app_name: str, receiver: str, message: str) -> str:
     )
 
 def _send_whatsapp(receiver: str, message: str) -> str:
-    """WhatsApp goes through the verified driver when there is one.
+    """Send through a verified driver, or refuse — never type blind.
 
-    _desktop_send below is a sequence of keystrokes with sleeps between them:
-    it presses Win, types the app name, presses Ctrl+F, types the contact,
-    presses Enter twice and reports success — without ever reading back which
-    window received any of that. When the machine is a second slower than the
-    sleeps assume, the whole sequence lands somewhere else and the user is
-    still told the message was sent.
-
-    plugins/_whatsapp_core.py already drives WhatsApp properly for the calling
-    plugins: it finds the real window, opens the conversation, checks the
-    conversation is the right person's, types, and confirms the box emptied
-    before it says "sent". Using it here costs nothing and removes the one
-    failure that matters — a message reported as delivered that never left.
-
-    The blind path stays as the fallback for a machine where the driver cannot
-    run at all (the plugin file removed, a missing dependency, no WhatsApp).
-    But once the driver HAS run, its answer stands: falling back after it
-    refused to send is how a message ends up typed into the wrong
-    conversation, which is worse than not sending it.
+    ``_desktop_send`` opens an app and types with sleeps between keystrokes. It
+    cannot read back which conversation received them, so using it for personal
+    WhatsApp can report a delivery that never happened. That is why the helper
+    has no blind fallback: if no trusted driver is installed, the message did
+    not go and the result says so plainly.
     """
     try:
         from plugins import _whatsapp_core as wa
-    except Exception as e:
-        print(f"[SendMessage] WhatsApp driver unavailable ({e}) — typing blind.")
-        return _desktop_send("WhatsApp", receiver, message)
-
-    try:
         transport, why = wa.get()
     except Exception as e:
-        print(f"[SendMessage] WhatsApp driver failed to start ({e}) — typing blind.")
-        return _desktop_send("WhatsApp", receiver, message)
+        print(f"[SendMessage] WhatsApp driver unavailable ({e})")
+        return outcome.failed("send_message",
+                              f"the driver could not be loaded: {e}",
+                              platform="WhatsApp", to=receiver)
 
     if transport is None:
-        print(f"[SendMessage] {why} — typing blind.")
-        return _desktop_send("WhatsApp", receiver, message)
+        print(f"[SendMessage] {why}")
+        return outcome.failed("send_message", why,
+                              platform="WhatsApp", to=receiver)
 
-    sent, failure = transport.send_message_to(receiver, message)
+    try:
+        sent, failure = transport.send_message_to(receiver, message)
+    except Exception as e:
+        print(f"[SendMessage] WhatsApp driver failed ({e})")
+        return outcome.failed("send_message", f"the driver failed: {e}",
+                              platform="WhatsApp", to=receiver)
+
     if sent:
-        # The one platform that can say `done`: the driver opened the
-        # conversation, proved it was the right person's, typed, and confirmed
-        # the box emptied.
+        # `done` is reserved for a transport that verified the conversation
+        # and confirmed the message left the compose box.
         return outcome.done("send_message", platform="WhatsApp",
                             to=receiver, verified=True)
     return outcome.failed("send_message", failure,
@@ -432,9 +422,11 @@ def _send_and_report(player, platform: str, receiver: str,
 TOOL = {
     "name": "send_message",
     "description": (
-        "Sends a text message via WhatsApp, Telegram, or another messaging "
-        "platform. Write 'message_text' in the USER'S OWN LANGUAGE, exactly "
-        "what they asked to be said. "
+        "Sends a text message via Telegram, Signal, Discord or another "
+        "supported desktop app. WhatsApp is only available when a verified "
+        "driver is installed; with no driver it reports failure and does NOT "
+        "type into a personal chat. Write 'message_text' in the USER'S OWN "
+        "LANGUAGE, exactly what they asked to be said. "
         "This tool answers immediately and sends in the background. On "
         "status=started say only that you are sending it, never that it is "
         "sent. The result follows separately: status=done means it was "
