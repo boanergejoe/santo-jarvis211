@@ -17,11 +17,19 @@ A phone with a valid session can:
 - upload files to the machine and download files the assistant produces;
 - receive assistant replies, which are mirrored to every paired phone.
 
-There is no per-command approval policy and no separate low-privilege phone
-role: an approved device still acts with the desktop user's permissions. The
-desktop now lists paired devices by name and can rename or revoke **one** of
-them; that is device management, not a read-only role. Treat the device token
-as a bearer credential.
+By default there is no per-command approval policy and no separate low-privilege
+phone role: an approved device still acts with the desktop user's permissions.
+A central access policy now exists (`core/access_policy.py`, managed by the
+`permission_policy` plugin): it can decide **allow**, **confirm** or **deny** for
+each source, tool and action, so a low-privilege phone or gateway role can be
+configured. Its shipped rules are permissive — installing it changes nothing
+until you add rules — and every policy change needs its own on-screen Yes. A
+model-written `confirmed` argument never grants permission. The desktop lists
+paired devices by name and can rename or revoke **one** of them; that is device
+management, not a read-only role. Treat the device token as a bearer credential.
+
+Redacted policy decisions are appended to `config/policy_audit.jsonl` when
+auditing is enabled. Argument *values* are never written there.
 
 ## Credentials and storage
 

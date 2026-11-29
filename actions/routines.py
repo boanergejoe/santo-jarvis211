@@ -17,6 +17,11 @@ def _trigger(a: dict) -> dict | None:
     if on == "idle":
         return {"type": "idle", "minutes": int(a.get("idle_minutes") or 15),
                 "cooldown": int(a.get("cooldown_minutes") or 20)}
+    if on == "event" or a.get("event"):
+        return {"type": "event", "event": a.get("event") or "",
+                "source": a.get("event_source") or "",
+                "contains": a.get("event_contains") or "",
+                "cooldown": int(a.get("cooldown_minutes") or 0)}
     if any(a.get(k) for k in ("at", "time", "monthly_day", "every_minutes")):
         return {"type": "time", "rule": R.rule_from_args(a, datetime.now().astimezone().tzinfo)}
     return None
@@ -56,7 +61,7 @@ def routines(parameters: dict, player=None) -> str:
             trigger = _trigger(a)
             if trigger is None:
                 return outcome.failed("routines", "say when: at, time (+ days), monthly_day, "
-                                                  "every_minutes, or on = startup | idle")
+                                                  "every_minutes, or on = startup | idle | event (+ event name)")
             r = eng.add(name=a.get("name") or a.get("text") or "", kind=kind, text=a.get("text") or "",
                         trigger=trigger, deliver=a.get("deliver") or "voice",
                         agent=a.get("agent") or "general", minutes=a.get("minutes") or 10,
@@ -123,7 +128,8 @@ TOOL = {
         "task (text = the task, agent researcher|general, minutes). WHEN, one of: at 'YYYY-MM-DD "
         "HH:MM' (once) | time 'HH:MM' + optional days (numbers 1=Mon…7=Sun; weekdays = [1,2,3,4,5]) | "
         "monthly_day 1-31 + time | every_minutes + optional between 'HH:MM-HH:MM' | on 'startup' | "
-        "on 'idle' + idle_minutes. "
+        "on 'idle' + idle_minutes | on 'event' + event 'file.changed' or 'phone.command' "
+        "(optional event_source, event_contains, cooldown_minutes). "
         "The built-in routines are builtin 'briefing' (the opening briefing: news_topic, extra, "
         "news true/false), 'checkin' (unprompted check-ins: focuses = what they may be about) and "
         "'news_watch' (the watched topics' headlines). list = all routines with ids; update = change "
@@ -131,7 +137,7 @@ TOOL = {
         "run_now = do it now; quiet_hours = 'HH:MM-HH:MM' when unprompted routines stay silent "
         "(empty turns it off). For a one-off reminder at a date and time, the reminder tool also "
         "shows a system notification."),
-    "brief": "Scheduled and automatic routines: add, list, update, remove, run_now, quiet_hours.",
+    "brief": "Scheduled, idle and event-driven routines: add, list, update, remove, run_now, quiet_hours.",
     "tier": "core",
     "parameters": {
         "type": "OBJECT",
@@ -149,8 +155,11 @@ TOOL = {
             "monthly_day": {"type": "INTEGER"},
             "every_minutes": {"type": "INTEGER"},
             "between": {"type": "STRING"},
-            "on": {"type": "STRING", "enum": ["startup", "idle"]},
+            "on": {"type": "STRING", "enum": ["startup", "idle", "event"]},
             "idle_minutes": {"type": "INTEGER"},
+            "event": {"type": "STRING"},
+            "event_source": {"type": "STRING"},
+            "event_contains": {"type": "STRING"},
             "cooldown_minutes": {"type": "INTEGER"},
             "enabled": {"type": "BOOLEAN"},
             "quiet": {"type": "BOOLEAN"},

@@ -114,6 +114,9 @@ It's not just an assistant — it's an extension of your digital life.
 | 🔌 MCP Tools | Connect to user-configured MCP servers over stdio JSON-RPC, list their tools and run each one only behind a fresh Yes/No confirmation |
 | 📅 Google Calendar | OAuth calendar automation for listing, creating and deleting events; every write waits for an on-screen confirmation |
 | 🗣️ VoiceStudio Adapter | Point S.A.N.T.O at an already-installed VoiceStudio/OmniVoice CLI or HTTP service for local voices and cloning — no model weights bundled |
+| 🖥️ Computer Agent | Drive the desktop through the accessibility tree — click and type by control name, not guessed coordinates, with private apps denied and irreversible steps confirmed |
+| 🛡️ Security Engine | A central access policy decides allow / confirm / deny per source, tool and action; every write to that policy needs a fresh on-screen Yes |
+| ⚙️ Automation Engine | An event bus routes file changes and phone commands into event-triggered routines alongside the existing time, startup and idle triggers — no watcher dependency |
 | 🗣️ Local Speech | Whisper on your CPU for hearing, Piper for speaking — **~50 languages**, neural, entirely offline |
 | 🌍 The Voice Follows You | Whisper hears which language you spoke; the answer comes back in that language's voice, switching mid-conversation |
 | 🤫 Reasoning Stays Private | `<think>` blocks from qwen3, deepseek-r1 and their distills are never read aloud |

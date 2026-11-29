@@ -7,6 +7,8 @@ TRIGGERS
     time     a rule from rules.py. Due when its next moment has passed.
     startup  once per run of the app, the first time the assistant can speak.
     idle     when the user has been quiet for N minutes, at most every M minutes.
+    event    when a named event is published through core.event_bus. Event
+             routines are NOT polled by tick(); fire_event() is their clock.
 
 DELIVERY, AND WHAT HAPPENS WHEN IT CANNOT HAPPEN NOW
     A routine that speaks needs a connected, awake assistant that is not
@@ -57,6 +59,8 @@ KINDS = ("say", "prompt", "task", "builtin")
 GRACE = {"say": 2 * 3600, "prompt": 45 * 60, "builtin": 45 * 60, "task": 6 * 3600}
 STARTUP_WINDOW = 3 * 60     # a startup routine that could not speak by then is skipped
 CALM_SECONDS = 10           # a timed routine does not cut into what the user is saying
+MAX_TYPE = 80               # bounds for event-trigger fields, kept local to this engine
+MAX_SOURCE = 40
 
 
 def local_dt(ts: float) -> datetime:
@@ -81,6 +85,7 @@ class RoutineEngine:
         self._startup_awake = False
         self._startup_done: set[str] = set()
         self._idle_last: dict[str, float] = {}
+        self._event_last: dict[str, float] = {}
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread = None
@@ -287,6 +292,13 @@ class RoutineEngine:
             return "when the assistant starts"
         if t["type"] == "idle":
             return f"after {t['minutes']} min of quiet, at most every {t['cooldown']} min"
+        if t["type"] == "event":
+            extra = ""
+            if t.get("source"):
+                extra += f" from {t['source']}"
+            if t.get("contains"):
+                extra += f" containing '{t['contains'][:40]}'"
+            return f"when {t['event']}{extra}"
         return R.describe_rule(t["rule"], self.tz())
 
     # ── the scheduler ────────────────────────────────────────────────────────
@@ -298,11 +310,22 @@ class RoutineEngine:
         if kind == "idle":
             return {"type": "idle", "minutes": max(1, int(trigger.get("minutes") or 15)),
                     "cooldown": max(1, int(trigger.get("cooldown") or 20))}
+        if kind == "event":
+            event = str(trigger.get("event") or "").strip()[:MAX_TYPE]
+            if not event:
+                raise ValueError("an event trigger needs an event name")
+            out = {"type": "event", "event": event,
+                   "cooldown": max(0, int(trigger.get("cooldown") or 0))}
+            if trigger.get("contains"):
+                out["contains"] = str(trigger["contains"])[:200]
+            if trigger.get("source"):
+                out["source"] = str(trigger["source"])[:MAX_SOURCE]
+            return out
         if kind == "time" and isinstance(trigger.get("rule"), dict):
             rule = dict(trigger["rule"])
             R.next_fire(rule, local_dt(time.time()))      # raises on a malformed rule
             return {"type": "time", "rule": rule}
-        raise ValueError("trigger must be time (with a rule), startup or idle")
+        raise ValueError("trigger must be time (with a rule), startup, idle or event")
 
     def _host(self, method: str, *args, default=None):
         fn = getattr(self.host, method, None)
@@ -347,6 +370,56 @@ class RoutineEngine:
                 self._fire(r)
             elif t == "time":
                 self._tick_time(r, now, dt, ready and idle >= CALM_SECONDS)
+
+    def fire_event(self, event) -> list[str]:
+        """Run enabled event routines that match a published event.
+
+        `event` may be a core.event_bus.Event or a plain dict with `type`,
+        `source` and `data`. The engine deliberately accepts both so it stays
+        importable and testable without the bus. Quiet hours and cooldowns are
+        applied the same way as for idle routines; nothing is rescheduled.
+        """
+        if isinstance(event, dict):
+            etype = str(event.get("type") or "")
+            esource = str(event.get("source") or "")
+            data = event.get("data") or {}
+        else:
+            etype = str(getattr(event, "type", "") or "")
+            esource = str(getattr(event, "source", "") or "")
+            data = getattr(event, "data", None) or {}
+        if not etype:
+            return []
+        try:
+            haystack = " ".join(str(v) for v in data.values() if isinstance(v, (str, int, float)))
+        except Exception:
+            haystack = ""
+        dt = self.local_dt(self._clock())
+        ready = bool(self._host("ready", default=False))
+        results: list[str] = []
+        for r in self.list():
+            if not r["enabled"]:
+                continue
+            trig = r["trigger"]
+            if trig["type"] != "event" or trig["event"] != etype:
+                continue
+            if trig.get("source") and trig["source"].lower() != esource.lower():
+                continue
+            if trig.get("contains") and trig["contains"].lower() not in haystack.lower():
+                continue
+            if r["quiet"] and self.in_quiet(dt):
+                self._log(f"[Routines] '{r['name']}' held back by quiet hours")
+                continue
+            cooldown = float(trig.get("cooldown") or 0)
+            key = r["id"]
+            last = self._event_last.get(key)
+            if last is not None and self._mono() - last < cooldown:
+                continue
+            if r["kind"] != "task" and not ready:
+                self._log(f"[Routines] '{r['name']}' skipped: the assistant was not ready")
+                continue
+            self._event_last[key] = self._mono()
+            results.append(self._fire(r))
+        return results
 
     def _tick_time(self, r: dict, now: float, dt: datetime, ready: bool) -> None:
         nxt = float(r.get("next_ts") or 0)

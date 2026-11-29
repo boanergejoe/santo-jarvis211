@@ -789,6 +789,15 @@ class JarvisLive:
         except Exception as e:
             print(f"[Routines] unavailable, using the fixed schedules: {e}")
 
+        # Automation Engine: route published events into event-triggered routines
+        # and start the stat-based file watcher if the user configured folders.
+        # A failure here costs only event automation, never the conversation.
+        try:
+            from core import automation
+            automation.attach(self._routines, self.ui, self.ui.write_log)
+        except Exception as e:
+            print(f"[Automation] unavailable: {e}")
+
         # ── Wake word ────────────────────────────────────────────────────────
         # _awake gates the mic (see _listen_audio) and the background speakers.
         # It is True whenever wake word is OFF, so default behaviour is unchanged.
@@ -943,12 +952,28 @@ class JarvisLive:
             This is the plain version: run the tool, hand back what it said, let
             the caller decide what any of it means. The plugin is already
             narrating its own progress.
+
+        The central access policy is consulted HERE, on the worker thread. A
+        confirm decision parks the real execution behind the on-screen button;
+        the caller never also runs it inline.
         """
+        from core import access_policy, outcome
+        parameters = parameters or {}
+        try:
+            checked = access_policy.guard(
+                "voice", name, parameters,
+                run=lambda: self._run_tool_for_plugin_unchecked(name, parameters))
+            if checked.allowed:
+                return self._run_tool_for_plugin_unchecked(name, parameters)
+            return checked.response or outcome.failed(name, "not allowed")
+        except Exception as e:
+            return outcome.failed(name, f"policy check failed: {e}")
+
+    def _run_tool_for_plugin_unchecked(self, name: str, parameters: dict) -> str:
         # Failures are written in core/outcome's vocabulary, because that is what
         # the caller reads. A plain "Tool 'x' failed" sentence was counted as a
         # tool that RAN by the screen agent, which only recognises status lines.
         from core import outcome
-        parameters = parameters or {}
         try:
             if self._action_registry.has(name):
                 return self._action_registry.run(name, parameters,
@@ -997,6 +1022,11 @@ class JarvisLive:
                 eng.shutdown(wait=2.0)
         except Exception as e:
             print(f"[Tasks] shutdown: {e}")
+        try:
+            from core import automation
+            automation.stop()
+        except Exception as e:
+            print(f"[Automation] shutdown: {e}")
 
     def finish(self, timeout: float = 15.0) -> None:
         """Called on the Qt thread after the window has closed. The window is
@@ -1670,6 +1700,21 @@ class JarvisLive:
         _t_tool = time.monotonic()
         self.ui.set_state("THINKING")
 
+        # Central access policy: a hard deny stops the call before any executor
+        # work. The shipped policy allows everything, so this is inert until a
+        # user actually writes a rule. Confirm decisions stay with the tool's
+        # own unforgeable gate (and with the plugin-orchestration path in
+        # _run_tool_for_plugin), which is where a callable can be parked safely.
+        try:
+            from core import access_policy
+            _pol = access_policy.decide(getattr(self, "_tool_source", "voice"), name, args)
+            if _pol.decision == "deny":
+                return types.FunctionResponse(
+                    id=fc.id, name=name,
+                    response={"result": f"status=failed action={name} reason=\"not allowed: "
+                                        f"{_pol.reason}\" -- This did NOT happen. Do not claim it did."})
+        except Exception:
+            pass
 
         if name == "save_memory":
             category = args.get("category", "notes")
@@ -2881,8 +2926,17 @@ class JarvisLive:
                     )
                     # Commands can contain private content; never echo them
                     # into the on-screen log or stdout. The conversation panel
-                    # on the phone is the only place the text belongs.
+                    # on the phone is the only place the text belongs. Only a
+                    # bounded, redacted excerpt is handed to event routines.
                     self.ui.write_log("[Web]: remote command received")
+                    try:
+                        from core import automation, worklog
+                        automation.publish(
+                            "phone.command", "phone",
+                            {"text": worklog.excerpt(text, 120)},
+                            dedupe_key=f"phone:{worklog.excerpt(text, 80)}")
+                    except Exception:
+                        pass
                 else:
                     print("[Dashboard] Dropped remote command (no session)")
             except asyncio.TimeoutError:
