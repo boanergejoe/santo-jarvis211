@@ -413,6 +413,19 @@ with sync_playwright() as p:
     check(any(a == "research" and p.get("text") == "Find the annual report"
               for a, p in console_actions), "research request reaches the desktop")
 
+    console.log_work("Tool · web_search", "Search the web",
+                     steps=["query: annual report"], result="Found three sources")
+    page.locator('#console-drawer [data-console-action="mode"][data-value="agent"]').click()
+    page.wait_for_function(
+        "window.SantoConsole.state().work_log "
+        "&& window.SantoConsole.state().work_log.length === 1", timeout=5000)
+    check("web_search" in page.locator("#console-work-log").inner_text()
+          and "Found three sources" in page.locator("#console-work-log").inner_text(),
+          "the phone shows what the assistant did and what came back")
+    page.locator('#console-drawer [data-console-action="work-clear"]').click()
+    page.wait_for_function("window.SantoConsole.state().work_log.length === 0", timeout=5000)
+    check(not console.work_log(), "work history can be cleared from the phone")
+
     page.uncheck("#console-gesture-camera")
     page.wait_for_function(
         "document.getElementById('console-status').textContent.includes('Saved')",

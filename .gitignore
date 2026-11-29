@@ -18,6 +18,8 @@ config/whatsapp_web/          # a LINKED WhatsApp session — committing it hand
 # ── Personal data the assistant accumulates about you ─────────────────────────
 memory/long_term.json
 memory/*.db
+# Stark Console state: saved chats, work log, notes
+memory/console/
 
 # ── Python build noise ────────────────────────────────────────────────────────
 __pycache__/

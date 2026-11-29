@@ -82,7 +82,7 @@ else:
 for script in ("test_confirm_gate.py", "test_shell_routes.py",
                "test_phone_ws.py", "test_device_persistence.py",
                "test_device_management.py", "test_dashboard_public_url.py",
-               "test_hud_audio_triage.py", "test_stark_plugins.py", "test_console.py",
+               "test_hud_audio_triage.py", "test_stark_plugins.py", "test_console.py", "test_worklog.py",
                "test_hand_gestures.py", "test_desktop_console.py",
                "test_reference_gaps.py", "test_hologram_portrait.py"):
     run(script, [sys.executable, str(TESTS / script)])

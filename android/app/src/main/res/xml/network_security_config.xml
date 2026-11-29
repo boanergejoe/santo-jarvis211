@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
+    <!-- Cleartext is opt-in here for the native standalone tools only: the user
+         chooses a local model address (Ollama/LM Studio/llama.cpp are plain HTTP
+         by default) and the research reader accepts public http pages. The
+         desktop-remote WebView never uses this permission: UrlRules rejects a
+         non-HTTPS dashboard in release builds, and the standalone WebView has
+         no network access at all. Do not add an http escape hatch there. -->
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

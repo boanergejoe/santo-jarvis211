@@ -58,7 +58,7 @@ class DesktopConsoleTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_all_console_pages_render_and_switch(self):
-        self.assertEqual(len(PAGES), 9)
+        self.assertEqual(len(PAGES), 10)
         self.assertEqual(self.panel._stack.count(), len(PAGES))
         buttons = self.panel.findChildren(__import__(
             "PyQt6.QtWidgets", fromlist=["QPushButton"]).QPushButton)
@@ -81,6 +81,25 @@ class DesktopConsoleTests(unittest.TestCase):
         if rendered is not None:
             self.assertTrue(any(n["title"] == "Browser note"
                                 for n in rendered.get("notes", [])))
+
+    def test_work_log_is_visible_and_explained(self):
+        console.log_work("Tool · fake_search", "Search the web",
+                         steps=["query: circuits"], result="Found three sources")
+        self.ui.show_console("work")
+        self.ui.refresh_console(console.snapshot())
+        self.app.processEvents()
+        from PyQt6.QtWidgets import QLabel
+        widgets = [self.panel._work_list.itemAt(i).widget()
+                   for i in range(self.panel._work_list.count())]
+        labels = [label.text() for widget in widgets if widget is not None
+                  for label in widget.findChildren(QLabel)]
+        self.assertTrue(any("fake_search" in text for text in labels), labels)
+        self.assertTrue(any("query: circuits" in text for text in labels), labels)
+        self.assertTrue(any("Found three sources" in text for text in labels), labels)
+        self.panel._clear_work()
+        self.app.processEvents()
+        self.assertEqual(self.panel._work_list.count(), 1)
+        self.panel.hide()
 
     def test_console_button_is_in_the_window_header(self):
         labels = [b.text() for b in self.win.findChildren(__import__(

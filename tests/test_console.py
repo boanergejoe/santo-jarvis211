@@ -47,7 +47,7 @@ class FakeResponse:
 
 class ConsoleStoreTests(unittest.TestCase):
     def setUp(self):
-        for name in ("notes", "todos", "reminders", "sessions", "artifacts"):
+        for name in ("notes", "todos", "reminders", "sessions", "artifacts", "worklog"):
             (DATA / f"{name}.json").unlink(missing_ok=True)
         routines_desktop.routines_path().unlink(missing_ok=True)
 
@@ -100,7 +100,7 @@ class ConsoleStoreTests(unittest.TestCase):
         console.add_note("Server", "Restart on Fridays.")
         snap = console.snapshot()
         for key in ("mode", "settings", "daily_tasks", "todos", "notes", "reminders",
-                    "sessions", "artifacts", "gestures"):
+                    "sessions", "artifacts", "work_log", "gestures"):
             self.assertIn(key, snap)
         from memory import config_manager
         config = {}
@@ -124,7 +124,7 @@ class SafeDownloadTests(unittest.TestCase):
     def setUp(self):
         self.workdir = Path(TMP.name) / "task"
         self.tools = TaskTools(self.workdir, ["download_file"], log=lambda *_: None)
-        for name in ("notes", "todos", "reminders", "sessions", "artifacts"):
+        for name in ("notes", "todos", "reminders", "sessions", "artifacts", "worklog"):
             (DATA / f"{name}.json").unlink(missing_ok=True)
 
     def test_download_saves_a_sanitised_name_inside_the_task_folder(self):

@@ -399,9 +399,17 @@
     $('speaking').checked = !state.muted;
     $('mute').textContent = state.muted ? '🔇' : '🔊';
     renderPermissions(response.state.permissions || {});
-    setStatus(state.hasKey ? 'LOCAL' : 'ADD KEY', state.hasKey ? 'on' : 'warn');
-    avatarState(state.hasKey ? 'active' : 'sleeping');
-    if (!state.hasKey) openSettings(true);
+    var local = response.state.local || {};
+    if ($('local-endpoint')) $('local-endpoint').value = local.endpoint || '';
+    if ($('local-model')) $('local-model').value = local.model || '';
+    if ($('prefer-local')) $('prefer-local').checked = !!local.prefer;
+    if ($('offline-speech')) $('offline-speech').checked = response.state.offlineSpeech !== false;
+    var speech = response.state.speech || {};
+    if ($('speech-note')) $('speech-note').textContent = speech.note || '';
+    var ready = state.hasKey || !!local.ready;
+    setStatus(ready ? 'LOCAL' : 'ADD KEY', ready ? 'on' : 'warn');
+    avatarState(ready ? 'active' : 'sleeping');
+    if (!ready) openSettings(true);
     return true;
   }
 
@@ -582,10 +590,58 @@
     });
   }
 
+  function renderWorkLog(items) {
+    var list = $('work-list');
+    if (!list) return;
+    list.textContent = '';
+    if (!items.length) {
+      var empty = document.createElement('div');
+      empty.className = 'hint';
+      empty.textContent = 'No work recorded yet. Every tool call and answer appears here.';
+      list.appendChild(empty);
+      return;
+    }
+    items.slice(0, 40).forEach(function (entry) {
+      var detail = String(entry.detail || '').slice(0, 90);
+      var steps = Array.isArray(entry.steps) ? entry.steps : [];
+      var result = String(entry.result || '').slice(0, 160);
+      var label = String(entry.title || 'Task') + ' · ' + String(entry.status || 'done');
+      if (detail) label += ' · ' + detail;
+      if (steps.length) label += '\n' + steps.slice(0, 3).join('\n');
+      if (result) label += '\nOutcome: ' + result;
+      var row = document.createElement('div');
+      row.className = 'perm';
+      var name = document.createElement('div');
+      name.className = 'name';
+      name.style.whiteSpace = 'pre-wrap';
+      name.textContent = label;
+      row.appendChild(name);
+      list.appendChild(row);
+    });
+  }
+
+  function showResearch(result) {
+    var node = $('research-result');
+    if (!node) return;
+    if (!result.ok) {
+      node.textContent = result.text || 'Research could not run.';
+      node.className = 'hint err';
+      return;
+    }
+    node.className = 'hint';
+    node.textContent = String(result.text || '').slice(0, 1200);
+  }
+
   function refreshConsole() {
     var state = call('consoleState');
     renderConsoleTasks(Array.isArray(state.dailyTasks) ? state.dailyTasks : []);
     renderConsoleNotes(Array.isArray(state.notes) ? state.notes : []);
+    renderWorkLog(Array.isArray(state.workLog) ? state.workLog : []);
+    var local = state.local || {};
+    if ($('local-endpoint')) $('local-endpoint').value = local.endpoint || '';
+    if ($('local-model')) $('local-model').value = local.model || '';
+    if ($('prefer-local')) $('prefer-local').checked = !!local.prefer;
+    if ($('offline-speech')) $('offline-speech').checked = state.offlineSpeech !== false;
     var air = state.airGestures || {};
     var status = $('gesture-state');
     if (status) {
@@ -764,6 +820,60 @@
       renderHistory([]);
       closePanel();
       toast('Previous chats deleted from this phone.');
+    });
+    $('call-open').addEventListener('click', function () {
+      var result = call('consoleOpenChat', $('call-app').value, $('call-recipient').value);
+      toast(result.ok ? result.text : (result.text || 'Chat could not be opened.'), !result.ok);
+      refreshConsole();
+    });
+    $('call-dial').addEventListener('click', function () {
+      var result = call('consoleDial', $('call-recipient').value, $('call-app').value);
+      toast(result.ok ? result.text : (result.text || 'Dialler could not be opened.'), !result.ok);
+      refreshConsole();
+    });
+    ['voice', 'video', 'join'].forEach(function (mode) {
+      var button = $('call-' + mode);
+      if (!button) return;
+      button.addEventListener('click', function () {
+        var result = call('consoleCall', $('call-app').value, $('call-recipient').value, mode);
+        toast(result.ok ? result.text : (result.text || 'The call could not be started.'), !result.ok);
+        refreshConsole();
+      });
+    });
+    $('research-run').addEventListener('click', function () {
+      showResearch(call('consoleResearch', $('research-topic').value));
+      refreshConsole();
+    });
+    $('research-search').addEventListener('click', function () {
+      showResearch(call('consoleSearch', $('research-topic').value));
+      refreshConsole();
+    });
+    $('work-clear').addEventListener('click', function () {
+      call('consoleClearWorkLog');
+      refreshConsole();
+      toast('Work log cleared.');
+    });
+    $('local-save').addEventListener('click', function () {
+      var endpoint = call('setLocalEndpoint', $('local-endpoint').value);
+      var model = call('setLocalModel', $('local-model').value);
+      call('setPreferLocal', !!$('prefer-local').checked);
+      toast(endpoint.ok && model.ok ? 'Local model settings saved on this phone.'
+        : 'Local settings could not be saved.', !(endpoint.ok && model.ok));
+      refreshStatus();
+    });
+    $('local-check').addEventListener('click', function () {
+      var result = call('checkLocalModel');
+      var note = $('local-note');
+      if (note) {
+        note.textContent = result.text || '';
+        note.className = result.ok ? 'hint' : 'hint err';
+      }
+      toast(result.ok ? 'Local model answered.' : 'Local model is not ready.', !result.ok);
+    });
+    $('offline-speech').addEventListener('change', function () {
+      var result = call('setOfflineSpeech', !!$('offline-speech').checked);
+      toast(result.ok ? 'Speech preference saved.' : 'Speech preference could not be saved.', !result.ok);
+      refreshStatus();
     });
     $('remote-btn').addEventListener('click', function () { native('openRemote'); });
     $('confirm-allow').addEventListener('click', function () { answerConfirm(true); });

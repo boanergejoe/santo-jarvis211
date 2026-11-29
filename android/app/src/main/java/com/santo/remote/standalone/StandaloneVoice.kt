@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -26,6 +27,31 @@ class StandaloneVoice(
     private var pendingStart = false
     private var pendingSpeech: String? = null
     private var utterance = 0
+    @Volatile private var preferOffline = true
+
+    /** Persisted in the repository; the UI must say when no offline engine exists. */
+    fun setOffline(value: Boolean) {
+        preferOffline = value
+    }
+
+    fun speechStatus(): JSONObject {
+        val voices = try { tts?.voices?.toList().orEmpty() } catch (_: Exception) { emptyList() }
+        val locale = Locale.getDefault().language
+        val offlineVoice = voices.firstOrNull {
+            it.locale.language.equals(locale, true) && !it.isNetworkConnectionRequired
+        }
+        return JSONObject()
+            .put("available", SpeechRecognizer.isRecognitionAvailable(app))
+            .put("preferOffline", preferOffline)
+            .put("offlineVoice", offlineVoice?.name.orEmpty())
+            .put("note", if (preferOffline && offlineVoice == null) {
+                "This phone has no installed offline voice for ${Locale.getDefault().displayLanguage}. Speech may still use the internet."
+            } else if (preferOffline) {
+                "Using the phone's on-device speech engines."
+            } else {
+                "Using the phone's default speech engines; they may use the internet."
+            })
+    }
 
     fun start(requestPermission: () -> Unit) {
         when {
@@ -56,6 +82,7 @@ class StandaloneVoice(
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         try {
             engine.startListening(intent)
@@ -169,6 +196,17 @@ class StandaloneVoice(
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true
                 tts?.setLanguage(Locale.getDefault())
+                if (preferOffline && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    val local = try {
+                        tts?.voices?.firstOrNull {
+                            it.locale.language.equals(Locale.getDefault().language, true)
+                                && !it.isNetworkConnectionRequired
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (local != null) tts?.voice = local
+                }
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         emit(JSONObject().put("ok", true).put("speaking", true))

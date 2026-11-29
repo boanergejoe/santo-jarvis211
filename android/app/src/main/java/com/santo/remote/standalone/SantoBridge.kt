@@ -60,6 +60,7 @@ class SantoBridge(
         // A saved arm preference must survive a restart; otherwise the console
         // says gestures are armed while the sensor listener is gone.
         if (repository.airGestureEnabled()) air.start()
+        voice.setOffline(repository.offlineSpeech())
     }
 
     private class Confirmation(val latch: CountDownLatch, val answer: AtomicBoolean)
@@ -70,6 +71,7 @@ class SantoBridge(
     fun status(): String = okJson()
         .put("state", repository.status()
             .put("permissions", tools.permissionStatus())
+            .put("speech", voice.speechStatus())
             .put("toolCount", tools.descriptors().length()))
         .toString()
 
@@ -293,6 +295,70 @@ class SantoBridge(
     fun consoleDeleteNote(id: String): String =
         okJson().put("ok", repository.deleteConsoleNote(id.trim())).toString()
 
+    // ── Calls, research and work explanations from on-screen buttons ──────
+    @JavascriptInterface
+    fun consoleDial(number: String, app: String): String = runTool("dial_number",
+        JSONObject().put("to", number.trim()).put("app", app.trim())).toString()
+
+    @JavascriptInterface
+    fun consoleOpenChat(app: String, recipient: String): String = runTool("open_chat",
+        JSONObject().put("app", app.trim()).put("recipient", recipient.trim())).toString()
+
+    @JavascriptInterface
+    fun consoleCall(app: String, recipient: String, mode: String): String = runTool("call_in_app",
+        JSONObject().put("app", app.trim()).put("recipient", recipient.trim())
+            .put("mode", mode.trim().ifEmpty { "voice" })).toString()
+
+    @JavascriptInterface
+    fun consoleSearch(query: String): String = runTool("web_search",
+        JSONObject().put("query", query.trim())).toString()
+
+    @JavascriptInterface
+    fun consoleFetch(url: String): String = runTool("fetch_page",
+        JSONObject().put("url", url.trim())).toString()
+
+    @JavascriptInterface
+    fun consoleResearch(topic: String): String = runTool("research_topic",
+        JSONObject().put("topic", topic.trim())).toString()
+
+    @JavascriptInterface
+    fun consoleWorkLog(): String = repository.workLog().toString()
+
+    @JavascriptInterface
+    fun consoleClearWorkLog(): String {
+        repository.clearWorkLog()
+        return okJson().toString()
+    }
+
+    @JavascriptInterface
+    fun setLocalEndpoint(value: String): String {
+        repository.setLocalEndpoint(value)
+        return okJson().put("endpoint", repository.localEndpoint()).toString()
+    }
+
+    @JavascriptInterface
+    fun setLocalModel(value: String): String {
+        repository.setLocalModel(value)
+        return okJson().put("model", repository.localModel()).toString()
+    }
+
+    @JavascriptInterface
+    fun setPreferLocal(value: Boolean): String {
+        repository.setPreferLocal(value)
+        return okJson().put("prefer", repository.preferLocal()).toString()
+    }
+
+    @JavascriptInterface
+    fun checkLocalModel(): String = LocalModelClient().check(
+        repository.localEndpoint(), repository.localModel()).toString()
+
+    @JavascriptInterface
+    fun setOfflineSpeech(value: Boolean): String {
+        repository.setOfflineSpeech(value)
+        voice.setOffline(value)
+        return okJson().put("offline", repository.offlineSpeech()).toString()
+    }
+
     @JavascriptInterface
     fun permissions(): String = tools.permissionStatus().toString()
 
@@ -329,8 +395,9 @@ class SantoBridge(
             return
         }
         val key = repository.loadKey()
-        if (key.isNullOrBlank()) {
-            result(id, json(false, "Add your Gemini API key in Settings first."))
+        val localReady = repository.localReady()
+        if (key.isNullOrBlank() && !localReady) {
+            result(id, json(false, "Add a Gemini key in Settings, or set up a local model server there first."))
             return
         }
 
@@ -338,42 +405,77 @@ class SantoBridge(
         val prior = repository.history()
         val model = repository.model()
         val declarations = tools.descriptors()
+        val workId = repository.recordWork("Ask S.A.N.T.O", text, "running", "") // tracked below
+            .optString("id", "")
         modelThread.execute {
             beginTask()
             try {
-                val reply = GeminiClient(key).generate(text, prior, model, declarations,
-                    object : ToolExecutor {
-                        override fun execute(name: String, args: JSONObject): JSONObject {
-                            val approval = if (tools.needsConfirmation(name, args)) {
-                                confirm(name, tools.summary(name, args))
-                            } else {
-                                Approval.ALLOW
-                            }
-                            if (approval != Approval.ALLOW) {
-                                val denied = json(false, if (approval == Approval.UNAVAILABLE) {
-                                    "This action needs your approval. Open S.A.N.T.O to allow or deny it."
-                                } else {
-                                    "You declined ${tools.label(name)}."
-                                })
-                                fireTool(name, denied)
-                                return denied
-                            }
-                            val outcome = tools.run(name, args)
-                            fireTool(name, outcome)
-                            return outcome
-                        }
-                    })
+                var reply: ModelReply
+                if (localReady && repository.preferLocal()) {
+                    val local = LocalModelClient()
+                    try {
+                        val answer = local.reply(repository.localEndpoint(), repository.localModel(),
+                            text, prior)
+                        repository.updateWork(workId, "done",
+                            "Answered locally with ${answer.model}.", "Local model: ${answer.model}")
+                        reply = ModelReply(answer.text, answer.model)
+                    } catch (localError: Exception) {
+                        if (key.isNullOrBlank()) throw localError
+                        repository.updateWork(workId, "running", "",
+                            "Local model failed: ${localError.message ?: "unreachable"}; falling back to Gemini")
+                        reply = GeminiClient(key).generate(text, prior, model, declarations,
+                            object : ToolExecutor {
+                                override fun execute(name: String, args: JSONObject): JSONObject =
+                                    runTool(name, args)
+                            })
+                        repository.updateWork(workId, "done", "Answered with Gemini after a local fallback.")
+                    }
+                } else {
+                    reply = GeminiClient(key!!).generate(text, prior, model, declarations,
+                        object : ToolExecutor {
+                            override fun execute(name: String, args: JSONObject): JSONObject =
+                                runTool(name, args)
+                        })
+                    repository.updateWork(workId, "done", "Answered with ${reply.model}.")
+                }
                 repository.append("assistant", reply.text)
                 result(id, json(true)
                     .put("text", reply.text)
                     .put("model", reply.model)
                     .put("actions", reply.actions))
             } catch (e: Exception) {
+                repository.updateWork(workId, "failed", e.message ?: "S.A.N.T.O could not answer.")
                 result(id, json(false, e.message ?: "S.A.N.T.O could not answer that request."))
             } finally {
                 endTask()
             }
         }
+    }
+
+    /** One approval path for model tool calls and console buttons. */
+    private fun runTool(name: String, args: JSONObject): JSONObject {
+        val approval = if (tools.needsConfirmation(name, args)) {
+            confirm(name, tools.summary(name, args))
+        } else {
+            Approval.ALLOW
+        }
+        if (approval != Approval.ALLOW) {
+            val denied = json(false, if (approval == Approval.UNAVAILABLE) {
+                "This action needs your approval. Open S.A.N.T.O to allow or deny it."
+            } else {
+                "You declined ${tools.label(name)}."
+            })
+            fireTool(name, denied)
+            repository.recordWork(tools.label(name), tools.summary(name, args), "failed",
+                denied.optString("text"))
+            return denied
+        }
+        val outcome = tools.run(name, args)
+        fireTool(name, outcome)
+        repository.recordWork(tools.label(name), tools.summary(name, args),
+            if (outcome.optBoolean("ok", false)) "done" else "failed",
+            outcome.optString("text"))
+        return outcome
     }
 
     @JavascriptInterface

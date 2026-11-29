@@ -1535,6 +1535,26 @@ class DashboardServer:
             except Exception as e:
                 return JSONResponse({"error": str(e)}, status_code=500)
 
+        @app.get("/api/console/work-log")
+        async def console_work_log(req: Request):
+            """The explanation of what the assistant actually did, newest first."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(_console_store().work_log(),
+                                    headers={"Cache-Control": "no-store"})
+            except Exception as e:
+                return JSONResponse({"error": str(e)}, status_code=500)
+
+        @app.delete("/api/console/work-log")
+        async def console_clear_work_log(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            response = await _console_result(_console_store().clear_work_log)
+            if response.status_code == 200:
+                await self.console_state()
+            return response
+
         async def _console_result(fn, *args, **kwargs):
             try:
                 return JSONResponse({"ok": True, "result": fn(*args, **kwargs)})

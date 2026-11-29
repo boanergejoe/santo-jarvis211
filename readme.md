@@ -505,9 +505,9 @@ Every tool that drives the computer now answers in one of five words, and the mo
 | `ask` | nothing was done, because doing it would have been a guess |
 | `started` | it is under way; the outcome follows separately |
 
-The evidence is real work, not a longer sentence. Opening an application watches the process table for a new process answering to the name. Setting the volume reads it back. Setting the wallpaper reads it back. Sending on WhatsApp goes through the driver that proves the conversation is the right person's. Where nothing can be read back — a keystroke typed blind into Telegram — it says `unverified`, and the assistant tells you it cannot confirm, which is true.
+The evidence is real work, not a longer sentence. Opening an application watches the process table for a new process answering to the name. Setting the volume reads it back. Setting the wallpaper reads it back. A message send goes through a driver that proves the conversation is the right person's, where one is available. Where nothing can be read back — a keystroke typed blind into Telegram — it says `unverified`, and the assistant tells you it cannot confirm, which is true.
 
-> The shape came from `whatsapp_call.py` and `whatsapp_guard.py`, which reached it by hand after a real message was reported as sent when nothing had gone. The comment there is the whole argument: *"A tool that reports only its successes is an invitation to invent the rest."*
+> The shape came from earlier WhatsApp call and guard drivers, which reached it by hand after a real message was reported as sent when nothing had gone. The comment there is the whole argument: *"A tool that reports only its successes is an invitation to invent the rest."*
 
 ### 🚪 "Close the app" closed S.A.N.T.O
 
@@ -1052,26 +1052,33 @@ python main.py
 The canonical repository is **https://github.com/boanergejoe/santo-jarvis211.git**.
 Downloads come from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases).
 
+- **`v1.1.15`:** published Stark Console on the desktop window, the phone PWA
+  and the standalone APK, with daily assignments at a chosen local time,
+  deletable chats, allow-listed webcam/proximity gestures, and safe research
+  downloads capped at 50 MB. Standalone assignments use local inexact alarms
+  restored on boot and need a saved Gemini key for model answers. PWA cache
+  `santo-shell-v11`.
+- **Pending `v1.1.16`:** standalone calls and links (dialler, public chat/meeting
+  links, and opt-in accessibility taps on visible call/join buttons only),
+  native phone research with sources, a credential-redacted work log on all
+  three surfaces, and an optional OpenAI-compatible local server plus
+  on-device-preferred speech on the APK. Android has no universal app-internal
+  call intent, so every call/join opens the real app or meeting and still asks
+  for approval. A local model answers chat but cannot tap phone tools. Not
+  tagged or published until a new commit has green CI.
 - **`v1.1.14`:** the reference Iron Man suit / Arc Reactor hologram
   (MIT attribution in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)) and the
   phone settings drawer mirroring the desktop categories. The phone stores only
   `santo_hologram_style`; desktop values come from an authenticated `no-store`
   endpoint and are marked "Desktop-managed". PWA cache `santo-shell-v10`.
-  `v1.1.13` remains the previous release.
-- **Pending `v1.1.15`:** a Stark Console on the desktop window, the phone PWA
-  and the standalone APK, with daily assignments at a chosen local time,
-  deletable chats, allow-listed webcam/proximity gestures and safe research
-  downloads. Standalone assignments use local inexact alarms restored on boot
-  and need a saved Gemini key for model answers. It is not tagged or published
-  until a new commit has green CI; the PWA cache will move to `santo-shell-v11`.
-- **Latest release:** [`v1.1.14`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.14)
-  publishes the reference Iron Man suit / Arc Reactor hologram and the mirrored
-  phone settings drawer. CI run `46247501736` and Release run `46247674699`
-  succeeded; the signed APK hash is
-  `bbdc0e9b1b739ed40d9544f14b00febb48227b182de448951067a39635a71ace`.
+- **Latest release:** [`v1.1.15`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.15)
+  publishes the Stark Console work. CI run `46257702870` and Release run
+  `46257968610` succeeded; the signed APK hash is
+  `e6f4ebceca1546370dbc971ecc74038f7b4863ddddeaef61e1d45261863928e7`.
 - **Releases:** `v1.0.0` was source-only. [`v1.1.3`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.3) is published with a signed Android remote APK, source archives and `SHA256SUMS.txt`; the downloaded APK hash is `81ab396e8784d6a00e854d286a07cd9c6250eaa27fca75ec7652a56c8aa7f6d6`. `v1.1.4` is published for the same remote-only client. [`v1.1.5`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.5) is published with the standalone mode added, keeping the same signing identity and APK filename pattern; its downloaded APK hash is `9c660d2d8965e90d6600fe1cc8948570fcdba2943d1b8c12119a38ad0ff6d3e7`. `v1.1.6` added confirmation gates, per-device management and BYOK hardening. `v1.1.7` fixes key saving when the live model check is inconclusive and adds user-enabled screen access plus task-scoped background operation with a visible notification. `v1.1.8` makes answers honour a live-discovered model name and keeps password fields and the app's own key settings out of screen readings. `v1.1.9` saves a complete Gemini key on the phone as soon as it is entered and keeps the key visible with the reason when a live check fails; its downloaded APK hash is `47d9d329067d432f07b574659d673e10b6719fbe922e22fe1789ea952d94429a`. `v1.1.10` adds encrypted key storage for phones whose Android Keystore has no RSA; its downloaded APK hash is `1f9fdbaf1babb9310ed08d52dce27c5af05a239bf3b409f016d1349de7088c5e`. [`v1.1.11`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.11) adds native search-then-play YouTube requests, opt-in Android shared-storage file tools and a refined cyan adaptive icon; its downloaded APK hash is `2af9fd0c886af5a752fb7da801185872d3397c8d0b2e1e86d4cc7ef44096ac3a`. [`v1.1.12`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12) completes the portable reference-capability audit: 19 auto-discovered desktop plugins, real task pause/resume/clear-transcript controls and a Qt-free triage renderer, with fake telemetry excluded; its downloaded APK hash is `eb2d2965f7dee842aa59d2586ee1a2b031a455f309737f299568a4d76bc6c752` and no native Android tools changed. [`v1.1.13`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.13) is **published** and rebuilds the desktop and phone voice interface as a lit human hologram while carrying the `v1.1.11`–`v1.1.12` phone behavior forward; it also moves the PWA shell cache to `santo-shell-v9`. Its downloaded APK hash is `e9aa196605b5ef7ea870012a28ea2b14b6cb60133796a6d8f6ce6dbec8e98014`; CI run `46238348740` and Release run `46238550457` both succeeded. Check [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/latest) for the current build. There is no AAB and no Windows/macOS/Linux installer. `setup.py` is the desktop install path, and `python setup.py --check` is the quick integrity check used by CI. The publication, licence and mobile-client decisions are recorded in [RELEASE.md](RELEASE.md).
 - **Desktop:** clone it, run `python setup.py`, then `python main.py`. Nothing secret is committed: `config/api_keys.json`, TLS keys in `config/certs/`, OAuth tokens and learned memories are all git-ignored and stay on the machine.
 - **Phone remote and standalone:** the installable PWA lives in `mobile/` and `dashboard/server.py` serves it on the same origin as the API; `android/` holds the Kotlin app published as a direct-install APK. From `v1.1.5` that APK contains a bundled standalone shell with BYOK storage and direct HTTPS model calls, plus the unchanged remote WebView. From `v1.1.7` it also offers user-enabled screen-text access and background tasks behind a foreground-service notification. A real device needs HTTPS before the PWA can be installed — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) for the tunnel, APK and Add-to-Home-Screen steps.
+- **Mobile calls, research and work:** the standalone APK's console opens a real dialler or WhatsApp/Telegram/Messenger/meeting chat, then (with Screen access on) taps only a visible call/join control after you approve it. It never types, navigates or hangs up, and says plainly that Android has no universal in-app call intent. Native web search/page reading treats page text as evidence, guards every redirect, and writes a credential-redacted work log you can inspect on the desktop, PWA or phone. An optional local OpenAI-compatible server can answer chat; it cannot invoke phone tools, and speech prefers on-device voices when the phone has them.
 - **Before exposing it:** read [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). A paired phone can run desktop commands, and the microphone and text go to the AI provider you configure.
 - **QA status:** automated checks run in CI on Windows, macOS and Linux; browser/emulator results are recorded in [TESTING-MOBILE.md](TESTING-MOBILE.md). Physical Android and iOS sign-off is still required before calling those platforms verified.
 
@@ -1153,33 +1160,22 @@ santo-jarvis211/
 │   ├── brain_dump.py         # Sort messy notes into decisions, actions and questions
 │   ├── system_triage.py      # Real CPU/RAM/temp/GPU/battery readings, no invented score
 │   ├── optical_solver.py     # Solve a screen-visible or typed problem; says so if blind
-│   ├── _whatsapp_core.py     # Shared WhatsApp driver — desktop app or Web, all three OSes
-│   ├── whatsapp_call.py      # Place and end WhatsApp voice / video calls
-│   ├── whatsapp_guard.py     # Answer, decline or auto-reply to INCOMING WhatsApp calls
-│   ├── telegram_remote.py    # Drive S.A.N.T.O from anywhere over Telegram
-│   ├── chat_takeover.py      # Reads an on-screen chat and replies in it
-│   ├── screen_agent.py       # Looks at the screen and works it, step by step
-│   ├── gmail_control.py      # Read, search, send and draft email
-│   ├── calendar_control.py   # Read and create calendar events
-│   ├── obsidian_vault.py     # Read and write notes in an Obsidian vault
-│   ├── document_review.py    # Review a document and report what should change
-│   ├── excel_writer.py       # Spreadsheet output
-│   ├── code_helper.py        # Write and run small programs
-│   ├── dev_agent.py          # Multi-file project work
-│   ├── image_generator.py    # Generate images
-│   ├── upload_video.py       # Upload the video on your Desktop to YouTube
-│   ├── youtube_video.py      # Search, summarise and fetch transcripts
-│   ├── printer_control.py    # 3D printers, over MQTT
-│   ├── home_assistant.py     # Smart-home devices
-│   ├── game_updater.py       # Update or install games through their launcher
-│   ├── flight_finder.py      # Flight search
-│   ├── shopping_list.py      # Shopping list
-│   ├── pomodoro.py           # Pomodoro timer
-│   ├── water_reminder.py     # Hydration reminders with intake tracking
-│   ├── quiz.py               # Spoken quizzes
-│   ├── spaced_repetition.py  # Flashcard review
-│   ├── calorie_counter.py    # Food through the webcam
-│   └── pushup_counter.py     # Counts pushups through the webcam
+│   ├── telegram_bridge.py    # Drive S.A.N.T.O from Telegram with allow-listed questions
+│   ├── hand_gestures.py      # Allow-listed webcam gestures for media controls
+│   ├── screen_summarizer.py  # Read visible text and present it as a review
+│   ├── notes_knowledge.py    # Local notes and knowledge for the console
+│   ├── email_triage.py       # Sort pasted email into decisions and drafts
+│   ├── form_filler.py        # Fill real values into on-screen forms
+│   ├── todo_list.py          # Local to-dos shared with the console
+│   ├── smart_home.py         # User-configured Home Assistant devices
+│   ├── skill_recorder.py     # Consent-gated replay of observed skills
+│   ├── screen_time.py        # Real observed screen-time report
+│   ├── context_evolution.py  # Review-only context proposals
+│   ├── commute_traffic.py    # Live commute routes
+│   ├── crypto_quote.py       # Real CoinGecko quotes
+│   ├── interpreter.py        # Turn-based interpreter
+│   ├── _store.py             # Shared plugin state helpers
+│   └── _hand_gesture_core.py # Shared gesture classifier (loader skips it)
 ├── actions/                  # Bundled skills — each self-describes via a TOOL dict + handler
 │                             #   Everything here drives the COMPUTER, which is what decides
 │                             #   whether a new skill belongs in this folder at all.

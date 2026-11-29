@@ -13,24 +13,27 @@ connected Android device; see the device sections below.
 That script installs nothing. It runs `py_compile`, `node --check` (including
 the APK's standalone JavaScript), the PWA route smoke test, the versioned
 protocol/ticket/revocation test, paired-device persistence, the HTTPS
-QR/manual-URL test, the shared-console and gesture tests, an offscreen Qt
-console test, and two real Chromium browser suites. The remote PWA suite checks
-that the reference hologram paints at every viewport width, that its state
-follows the desktop, that the settings drawer mirrors the desktop categories
-and persists only the hologram style, and that content/review/quiz panels reach
-the phone and return quiz answers as commands. It also opens the console drawer
-and checks daily assignments at a chosen time, to-dos, reminders, notes, gesture
-settings, research requests, single chat/report deletion, whole-history clear
-and a 320px layout with no horizontal overflow. The standalone suite
-loads the exact APK shell with a fake native bridge and checks no-key state,
-live key rejection, BYOK save, chat, local history, phone-permission rows,
-Allow/Deny approvals, tool results, the bundled avatar and its offline hologram
-layers, the three style buttons and review/quiz panels without a desktop or a
-real key. Its source checks cover local daily alarm scheduling, boot restore,
-time validation, no exact-alarm permission, persisted gesture arming and a
-gesture test that does not change a real track; the browser half now opens the
-standalone console and exercises task add/pause/delete, notes and ARM/TEST/
-disarm through the fake bridge.
+QR/manual-URL test, the shared-console, work-log and gesture tests, an offscreen
+Qt console test, and two real Chromium browser suites. The remote PWA suite
+checks that the reference hologram paints at every viewport width, that its
+state follows the desktop, that the settings drawer mirrors the desktop
+categories and persists only the hologram style, and that content/review/quiz
+panels reach the phone and return quiz answers as commands. It also opens the
+console drawer and checks daily assignments at a chosen time, to-dos,
+reminders, notes, gesture settings, research requests, the work log, single
+chat/report deletion, whole-history clear and a 320px layout with no horizontal
+overflow. The standalone suite loads the exact APK shell with a fake native
+bridge and checks no-key state, live key rejection, BYOK save, chat, local
+history, phone-permission rows, Allow/Deny approvals, tool results, the bundled
+avatar and its offline hologram layers, the three style buttons and review/quiz
+panels without a desktop or a real key. Its source checks cover 34 native
+tools, call/link and research boundaries, local model settings, offline speech
+preference and the cleartext boundary that still keeps the remote WebView
+HTTPS-only, alongside local daily alarm scheduling, boot restore, time
+validation, no exact-alarm permission, persisted gesture arming and a gesture
+test that does not change a real track. The browser half opens the standalone
+console and exercises task add/pause/delete, notes, calls/links, research,
+work-log clear and ARM/TEST/disarm through the fake bridge.
 First-time browser setup:
 
 ```bash
@@ -57,7 +60,10 @@ cannot be installed; the Python-side checks still run.
 | `python tests/run_all.py` after the `v1.1.13` hologram portrait | Windows, project `.venv`, `SANTO_SKIP_BROWSER=1`, then separate browser suites | `ALL_OK`; 138 Python files compile, 6 new hologram tests pass including a QImage render check, `node --check mobile/avatar.js` passes, and the source checks confirm the `santo-shell-v9` cache bump. The Chromium remote-PWA and standalone-shell suites both pass; the phone canvas reports painted and warm-toned face pixels, and a QImage render check confirms warm skin survives a cyan desktop theme |
 | `python tests/run_all.py` after the reference-hologram + phone-settings work | Windows, project `.venv`, headless Chromium | `ALL_OK`; QImage render checks confirm the suit, Arc sphere and hub paint distinct cyan/gold layers, `test_shell_routes.py` verifies the allowlisted hologram route and the authenticated no-store settings endpoint, the PWA suite confirms 31 settings fields, three style buttons and `santo-shell-v10` with all five PNGs cached offline, and the standalone suite confirms the bundled style controls. Physical-device QA remains pending. |
 | `python tests/run_all.py` after the Stark Console work | Windows, project `.venv`, headless Chromium | `ALL_OK`; 147 Python files compile, 7 console-store tests (daily rule, redirect loop, 50 MB cap, sanitised filename), 7 gesture classifier/plugin tests and 3 offscreen Qt console tests pass; the PWA suite checks the console drawer, chat deletion, 320px fit and `santo-shell-v11` offline cache; the standalone suite checks task add/pause/delete, notes and gesture arm/test/disarm through the fake bridge, while source checks confirm local alarms, boot restore and no exact-alarm permission |
+| `python tests/run_all.py` after the calls/research/work-log/local-model work | Windows, project `.venv`, headless Chromium | `ALL_OK`; 34 native phone tools, credential-redacted work-log tests, console call/research/work-log controls, local endpoint/model/offline-speech settings, and source checks for visible-only call taps, research redirects and the HTTPS-only remote WebView |
 | `gradlew compileDebugKotlin compileDebugJavaWithJavac` after the standalone alarm/gesture work | Windows, JDK 21 + Android SDK 34 | `BUILD SUCCESSFUL`; `DailyTaskScheduler.kt`, `DailyTaskReceiver.kt`, `AirGestureService.kt` and the bridge changes compile and package; only pre-existing deprecation warnings remain |
+| `gradlew compileDebugKotlin compileDebugJavaWithJavac` after the calls/research/local-model work | Windows, JDK 21 + Android SDK 34 | `BUILD SUCCESSFUL`; `WebTools.kt`, `LocalModelClient.kt`, `SantoScreenService.kt`, the bridge and repository changes compile; only pre-existing deprecation warnings remain |
+| CI matrix after the `v1.1.15` commit | GitHub Actions `ed1f3f7`, run `46257702870` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; 7/7 jobs green, including console/work-log browser suites and Android `assembleDebug` |
 | CI matrix after the `v1.1.14` release-candidate commit | GitHub Actions `c04f8f1`, run `46246548607` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; 7/7 jobs green, including reference hologram, Qt-free alias, full browser suites and Android `assembleDebug` |
 | CI matrix after the `v1.1.13` commit | GitHub Actions `826ec28`, run `46238348740` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; 7/7 jobs green, including hologram tests, full browser suites and Android `assembleDebug` |
 | CI matrix after the `v1.1.12` commit | GitHub Actions `d1bf6f9`, run `46215349500` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; full browser suites, new gap tests and Android `assembleDebug` all passed |
@@ -75,6 +81,7 @@ cannot be installed; the Python-side checks still run.
 | GitHub Release `v1.1.10` | Release run `46205895229`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `1f9fdbaf1babb9310ed08d52dce27c5af05a239bf3b409f016d1349de7088c5e`; signer digest `0b363b3a…79c7bc`, `versionCode='10110'`, `versionName='1.1.10'` verified; RSA → Keystore AES → device-local AES cascade included in the signed build. User later confirmed the phone connects. |
 | GitHub Release `v1.1.11` | Release run `46209093868`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `2af9fd0c886af5a752fb7da801185872d3397c8d0b2e1e86d4cc7ef44096ac3a`; signer digest `0b363b3a…79c7bc`, `versionCode='10111'`, `versionName='1.1.11'` verified; `play_youtube`, shared-storage tools, FileProvider, All files access and the refined launcher art are in the signed build |
 | GitHub Release `v1.1.12` | Release run `46215587765`, public asset downloads | `success` — signed APK, source archives and `SHA256SUMS.txt` published; all four downloaded hashes match; APK hash `eb2d2965f7dee842aa59d2586ee1a2b031a455f309737f299568a4d76bc6c752`; signer digest `0b363b3a…79c7bc` independently read from the APK Signature Block, `versionCode='10112'`, `versionName='1.1.12'` verified; native phone tools unchanged from `v1.1.11`, desktop capability ports included in the source archives |
+| GitHub Release `v1.1.15` | Release run `46257968610`, public asset downloads | `success` — exactly four assets published; all three checksum lines match; APK hash `e6f4ebceca1546370dbc971ecc74038f7b4863ddddeaef61e1d45261863928e7`; signer digest `0b363b3a…79c7bc` independently read from the APK Signature Block, `versionCode='10115'`, `versionName='1.1.15'` verified; source archives and release notes carry the Stark Console, gestures and safe-download work with no stale pending text |
 | GitHub Release `v1.1.14` | Release run `46247674699`, public asset downloads | `success` — exactly four assets published; all three checksum lines match; APK hash `bbdc0e9b1b739ed40d9544f14b00febb48227b182de448951067a39635a71ace`; signer digest `0b363b3a…79c7bc` independently read from the APK Signature Block, `versionCode='10114'`, `versionName='1.1.14'` verified; the APK bundles `assets/standalone/shared/avatar.js` and all five hologram PNGs, source archives and release notes carry the reference design and `santo-shell-v10` with no stale `v1.1.13` portrait paragraph |
 | GitHub Release `v1.1.13` | Release run `46238550457`, public asset downloads | `success` — exactly four assets published; all three checksum lines match; APK hash `e9aa196605b5ef7ea870012a28ea2b14b6cb60133796a6d8f6ce6dbec8e98014`; signer digest `0b363b3a…79c7bc` independently read from the APK Signature Block, `versionCode='10113'`, `versionName='1.1.13'` verified; source archives and the APK's bundled `avatar.js` contain the hologram renderer, the PWA cache is `santo-shell-v9`, and the release notes contain no stale `v1.1.12` paragraph |
 | Physical Android device | Infinix X669 attached, ADB transport unauthorized/offline | Pending — no automated install or display check could run; the `v1.1.11` YouTube, All files access and icon flows carried into `v1.1.14` still need a physical-device test; see [RELEASE.md](RELEASE.md) |
@@ -143,7 +150,10 @@ requests, no embedded key literal, direct HTTPS model calls in native Kotlin,
 Keystore-backed BYOK with no `getKey`-style bridge method, manifest permissions,
 permission checks and
 sandboxed file tools in `PhoneTools.kt`, and Gemini function calling in
-`GeminiClient.kt`. It also proves that an inconclusive live check still stores
+`GeminiClient.kt`. The expanded checks count 34 tools, drive the calls/links,
+research and work-log controls, save the local endpoint/model and offline-speech
+preference, and prove that cleartext is permitted for native local tools while
+`UrlRules` still rejects a non-HTTPS remote dashboard. It also proves that an inconclusive live check still stores
 the key with an honest warning, that screen reading is a user-enabled
 accessibility service behind a permission check, that background tasks use a
 typed foreground service with a notification, and that approval cannot be
@@ -221,6 +231,16 @@ repeatable results, and run only one tunnel process at a time.
   dismissal.
 - Microphone: starts with fake media, survives a dropped socket and a hidden
   tab, resumes visibly, and stops on explicit action or permission denial.
+- Standalone calls and links: dialler and public chat/meeting intents, and
+  visible-only accessibility call/join taps behind on-screen approval; the
+  source checks forbid typing, navigation and hang-up taps.
+- Standalone research: bounded native page fetching, untrusted page text, and
+  public-address rechecks on every redirect; the WebView itself stays offline.
+- Work log: a credential-redacted entry for each tool call and task step, shown
+  in the desktop console, PWA drawer and APK console, with a clear control.
+- Local/offline options: an OpenAI-compatible endpoint/model can answer chat but
+  cannot invoke phone tools; speech prefers on-device engines and says so when
+  no offline voice is available.
 
 ## What still needs a physical device
 
@@ -261,7 +281,7 @@ foreground service, which is a separate project.
 | Android emulator (APK wrapper, debug) | `sdk_gphone64_x86_64`, native WebView app | `adb reverse` to localhost, debug build | `ALL_OK` 2026-11-28; install, pairing, socket, mic permission request/grant and authenticated blob download verified; audio-source start `INFO absent` on the emulator. |
 | Android emulator (APK wrapper, signed) | `sdk_gphone64_x86_64`, native WebView app | Cloudflare quick tunnel to the local dashboard | `ALL_OK` 2026-11-28; same checks over HTTPS with the signed APK, including the blob download bridge. Audio-source start still `INFO absent` on the emulator. |
 | Physical Android (remote mode) | — | — | Pending — plug in a device with USB debugging and run the harness (add `--require-audio`), then complete the 14 checks above. |
-| Physical Android (standalone mode) | — | — | Pending — open the APK, save a real BYOK key (including a rejected one and one with no model-list match), check direct replies, voice input/output, Keystore persistence across restart, key removal and switching back to remote. For phone tools: grant and revoke each Android permission and confirm the tool refuses while off; verify Allow/Deny on text, call, stop app, Wi-Fi and delete; confirm file tools stay in the `S.A.N.T.O` folder. Turn **Screen access** on in Android settings and ask what is on screen, then switch it off and confirm the tool refuses. Start a task, switch apps and confirm the "S.A.N.T.O is working" notification appears and clears when the task ends. Browser fake-bridge checks are not device sign-off. |
+| Physical Android (standalone mode) | — | — | Pending — open the APK, save a real BYOK key (including a rejected one and one with no model-list match), check direct replies, voice input/output, Keystore persistence across restart, key removal and switching back to remote. For phone tools: grant and revoke each Android permission and confirm the tool refuses while off; verify Allow/Deny on text, call, stop app, Wi-Fi and delete; confirm file tools stay in the `S.A.N.T.O` folder. Turn **Screen access** on in Android settings and ask what is on screen, then switch it off and confirm the tool refuses. Start a task, switch apps and confirm the "S.A.N.T.O is working" notification appears and clears when the task ends. Place an approved dialler/chat call and deny another; with Screen access on, confirm a visible call/join button is the only tap target and that S.A.N.T.O never types, navigates or hangs up. Run a bounded research request and read the work log. Switch to a local server and confirm chat works while a tool call honestly reports that it needs Gemini. Browser fake-bridge checks are not device sign-off. |
 | iPhone / iPad | — | — | Pending — physical Safari check required; no iOS automation is included. |
 
 Do not mark the release as physically QA'd until the three pending rows contain

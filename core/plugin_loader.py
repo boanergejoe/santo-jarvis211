@@ -48,6 +48,12 @@ def _opt_text(value) -> Optional[str]:
     return text or None
 
 
+def _work_helpers():
+    """Lazy work-log helpers. A missing log must never break a plugin call."""
+    from core.worklog import work_helpers
+    return work_helpers()
+
+
 @dataclass
 class PluginRecord:
     name: str
@@ -120,9 +126,29 @@ class PluginRegistry:
             return f"Plugin '{name}' is not available."
         if not get_plugin_enabled(name):
             return f"The '{name}' plugin is currently disabled."
+        console, describe, excerpt = _work_helpers()
+        work_id = ""
+        if console is not None:
+            try:
+                work_id = console.begin_work(f"Tool · {name}", source="desktop")
+                for step in describe(parameters):
+                    console.step_work(work_id, step)
+            except Exception:
+                work_id = ""   # logging must never stop a real tool
         try:
-            return _call_run(rec.run, parameters, player, session_memory) or "Done."
+            result = _call_run(rec.run, parameters, player, session_memory) or "Done."
+            if work_id:
+                try:
+                    console.finish_work(work_id, excerpt(result), "done")
+                except Exception:
+                    pass
+            return result
         except Exception as e:
+            if work_id:
+                try:
+                    console.finish_work(work_id, f"{type(e).__name__}: {e}", "failed")
+                except Exception:
+                    pass
             self._logger(f"Plugin '{name}' crashed during run(): {e}")
             self._notify(f"Plugin '{name}' failed — see the console for details.")
             traceback.print_exc()

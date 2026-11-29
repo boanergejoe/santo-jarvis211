@@ -158,9 +158,30 @@ class ActionRegistry:
         rec = self._actions.get(name)
         if rec is None or not rec.valid:
             return f"Action '{name}' is not available."
+        from core.worklog import work_helpers
+        console, describe, excerpt = work_helpers()
+        work_id = ""
+        if console is not None:
+            try:
+                work_id = console.begin_work(f"Tool · {name}", source="desktop")
+                for step in describe(parameters):
+                    console.step_work(work_id, step)
+            except Exception:
+                work_id = ""
         try:
-            return _call_handler(rec.handler, parameters, ctx or {}) or "Done."
+            result = _call_handler(rec.handler, parameters, ctx or {}) or "Done."
+            if work_id:
+                try:
+                    console.finish_work(work_id, excerpt(result), "done")
+                except Exception:
+                    pass
+            return result
         except Exception as e:
+            if work_id:
+                try:
+                    console.finish_work(work_id, f"{type(e).__name__}: {e}", "failed")
+                except Exception:
+                    pass
             self._logger(f"Action '{name}' crashed during run(): {e}")
             traceback.print_exc()
             return f"Tool '{name}' failed: {e}"

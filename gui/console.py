@@ -36,6 +36,7 @@ PAGES = (
     ("notes",     "NOTES & KNOWLEDGE"),
     ("decoupler", "MULTI-TASK DECOUPLER"),
     ("research",  "RESEARCH DOWNLOADS"),
+    ("work",      "WORK LOG"),
     ("chats",     "RECENT CHATS"),
     ("gestures",  "HAND GESTURES"),
     ("settings",  "SETTINGS"),
@@ -188,6 +189,7 @@ class ConsolePanel(QWidget):
             "notes": self._page_notes,
             "decoupler": self._page_decoupler,
             "research": self._page_research,
+            "work": self._page_work,
             "chats": self._page_chats,
             "gestures": self._page_gestures,
             "settings": self._page_settings,
@@ -419,6 +421,29 @@ class ConsolePanel(QWidget):
         box = self._section("REPORTS & DOWNLOADS")
         self._artifact_list = QVBoxLayout(box)
         self._artifact_list.setSpacing(4)
+        lay.addWidget(box)
+        lay.addStretch()
+        return w
+
+    # ── work log ──────────────────────────────────────────────────────────────
+    def _page_work(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(4, 4, 12, 4)
+        lay.setSpacing(12)
+        lay.addWidget(self._label(
+            "Every tool call and background task records what S.A.N.T.O did, "
+            "the steps it took and what came back. API keys and passwords are "
+            "removed before anything is written."
+        ))
+        box = self._section("RECENT WORK")
+        content = QVBoxLayout(box)
+        head = QHBoxLayout()
+        head.addWidget(self._button("CLEAR LOG", self._clear_work))
+        content.addLayout(head)
+        self._work_list = QVBoxLayout()
+        self._work_list.setSpacing(4)
+        content.addLayout(self._work_list)
         lay.addWidget(box)
         lay.addStretch()
         return w
@@ -727,6 +752,7 @@ class ConsolePanel(QWidget):
         self._refresh_todos(state)
         self._refresh_reminders(state)
         self._refresh_notes(state)
+        self._refresh_work(state)
         self._refresh_chats(state)
         self._refresh_artifacts(state)
         self._refresh_gestures(state)
@@ -740,7 +766,8 @@ class ConsolePanel(QWidget):
             f"{len(tasks)} daily assignments · "
             f"{sum(1 for t in todos if not t.get('done'))} open to-dos · "
             f"{len(state.get('notes') or [])} notes · "
-            f"{len(state.get('sessions') or [])} saved chats"
+            f"{len(state.get('sessions') or [])} saved chats · "
+            f"{len(state.get('work_log') or [])} work entries"
         )
         upcoming = sorted(
             (t for t in tasks if t.get("next_ts")), key=lambda t: t["next_ts"])[:3]
@@ -955,6 +982,52 @@ class ConsolePanel(QWidget):
         except Exception:
             pass
         self._refresh_artifacts()
+
+    def _refresh_work(self, state: dict | None = None) -> None:
+        lay = getattr(self, "_work_list", None)
+        if lay is None:
+            return
+        self._clear_layout(lay)
+        items = (state or {}).get("work_log")
+        if items is None:
+            try:
+                items = _store().work_log()
+            except Exception:
+                items = []
+        if not items:
+            lay.addWidget(self._label("No work recorded yet."))
+            return
+        for item in items[:60]:
+            steps = item.get("steps") or []
+            detail = " ".join(str(item.get("detail") or "").split())[:120]
+            if steps:
+                detail += " · " + " → ".join(str(s)[:60] for s in steps[:3])
+            if item.get("result"):
+                detail += " · " + " ".join(str(item["result"]).split())[:160]
+            frame, row = self._row(
+                f"{item.get('title', 'Task')} · {item.get('status', 'done')}", detail)
+            row.addWidget(self._button("OPEN", lambda i=item: self._open_work(i)))
+            lay.addWidget(frame)
+
+    def _open_work(self, item: dict) -> None:
+        lines = [f"{item.get('title', 'Task')} — {item.get('status', 'done')}"]
+        if item.get("detail"):
+            lines.append(str(item["detail"]))
+        for step in item.get("steps") or []:
+            lines.append("· " + str(step))
+        if item.get("result"):
+            lines.append("Result: " + str(item["result"]))
+        try:
+            self._win._show_content("WORK LOG", "\n".join(lines)[:4000])
+        except Exception:
+            pass
+
+    def _clear_work(self) -> None:
+        try:
+            _store().clear_work_log()
+        except Exception as e:
+            self._win._log.append_log(f"SYS: Work log not cleared — {e}")
+        self._refresh_work()
 
     def _refresh_chats(self, state: dict | None = None) -> None:
         lay = getattr(self, "_chat_list", None)

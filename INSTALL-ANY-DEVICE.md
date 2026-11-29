@@ -11,36 +11,34 @@ like a normal app. The optional Android APK is the compiled wrapper described
 below.
 
 `v1.0.0` was source-only: a zip and tar.gz with checksums. The latest release is
-`v1.1.14` at
-[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.14).
+`v1.1.15` at
+[GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.15).
 Each release includes a signed Android APK with standalone and
-desktop-remote modes, source archives and `SHA256SUMS.txt`. `v1.1.14` replaces
-the `v1.1.13` human portrait with the MIT-licensed reference Iron Man suit, Arc
-Reactor sphere and Stark hub described in
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), drawn by the same QPainter
-and Canvas2D renderers on desktop and phone. The phone also has a gear button
-opening a settings drawer that mirrors the desktop categories; values the
-desktop owns are shown read-only as "Desktop-managed", and only the hologram
-style is stored on the phone. Installed PWAs picked that change up under the
-`santo-shell-v10` cache name; the pending Stark Console console drawer uses
-`santo-shell-v11`. The pending APK also adds a local console with daily
-assignments at a chosen time, to-dos/notes, deletable chats and allow-listed
-proximity gestures. Standalone daily assignments use local, doze-tolerant
-inexact alarms restored on boot: no exact-alarm permission is demanded, a fired
-task is recorded in local history and notified, and a model answer needs a
-saved Gemini key. Native phone tools are unchanged: a pasted
-Gemini key saves immediately, phones without RSA in Keystore use the fallback
-tiers, named YouTube songs and videos are searched then played, opt-in Android
-shared-storage access is available, and the refined cyan icon ships. Windows,
-macOS and Linux installers are not built; `python setup.py` is the supported
-desktop install path.
+desktop-remote modes, source archives and `SHA256SUMS.txt`. `v1.1.15` ships the
+MIT-licensed reference Iron Man suit, Arc Reactor sphere and Stark hub described
+in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), the mirrored phone
+settings drawer, and the Stark Console on desktop, PWA and APK: daily
+assignments at a chosen local time, to-dos/notes, deletable chats, safe research
+downloads and allow-listed proximity gestures. Standalone assignments use
+local, doze-tolerant inexact alarms restored on boot; no exact-alarm permission
+is demanded, a fired task is recorded and notified, and a model answer needs a
+saved Gemini key. Installed PWAs pick the console up under `santo-shell-v11`.
+
+The pending `v1.1.16` adds standalone calls and links, native research with
+sources, a visible work log, and local/offline options. A pasted Gemini key
+still saves immediately; phones without RSA in Keystore use the fallback tiers;
+named YouTube songs and videos are searched then played; and opt-in Android
+shared-storage access is available. Windows, macOS and Linux installers are not
+built; `python setup.py` is the supported desktop install path.
 
 From `v1.1.5` the APK opens a chooser with two modes:
 
 - **Standalone assistant** runs on the phone with no desktop, no pairing and no
   dashboard address. Chat and settings stay local, voice uses the phone's own
   speech engines, and replies come from Gemini over the internet with a key you
-  enter yourself. See [Standalone mode on Android](#standalone-mode-on-android).
+  enter yourself — or from an OpenAI-compatible local server you configure in
+  Settings. A local model answers chat but cannot place calls or drive other
+  phone tools. See [Standalone mode on Android](#standalone-mode-on-android).
 - **Desktop remote** is the original mode and is unchanged. S.A.N.T.O must be
   running on your computer and reachable over HTTPS. Type the desktop's HTTPS
   address (or scan the QR code from **Remote Control**) and pair with the key the
@@ -194,15 +192,12 @@ The phone is a real voice endpoint, not just a text dashboard:
 Tap **Standalone assistant** on the APK's first screen. Nothing needs to be
 running on a computer and no address or pairing key is asked for; the interface
 is bundled inside the APK. The live key check, phone tools, screen access,
-background tasks, YouTube playback, opt-in shared-storage tools and the refined
-cyan icon described below are all in the `v1.1.14` APK. These phone
-features were introduced in `v1.1.11` and carried forward unchanged; the
-`v1.1.12` capability ports are desktop/source-side only. `v1.1.14` replaces the
-`v1.1.13` lit human hologram with the reference Iron Man suit / Arc Reactor
-design and adds a `HOLOGRAM` style row to this Settings dialog (suit, arc and
-the combined hub). It is still a renderer-only, offline-asset change: no native
-tool, permission or key-storage behavior changes, and no desktop address or
-fetch is involved.
+background tasks, YouTube playback, opt-in shared-storage tools, Stark Console
+and reference Iron Man suit / Arc Reactor hologram are all in the `v1.1.15`
+APK. The `HOLOGRAM` style row in Settings offers suit, arc and the combined
+hub; it uses bundled art and makes no network request. The pending `v1.1.16`
+adds the calls/links, research, work-log and local-server controls described
+below. The `v1.1.12` capability ports are desktop/source-side only.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
@@ -255,15 +250,36 @@ fetch is involved.
    turn it off at any time. See [SECURITY.md](SECURITY.md) for the boundaries.
 7. **REMOVE** deletes the saved key from the device. **DESKTOP REMOTE** switches
    to the original mode without reinstalling.
+8. Open **CONSOLE → Calls & links**. Type a number for **DIAL NUMBER**, or an app
+   name (`whatsapp`, `telegram`, `messenger`, `meet`) plus a contact or a public
+   meeting link. **OPEN CHAT** opens the real chat; **VOICE CALL**, **VIDEO CALL**
+   and **JOIN MEETING** need **Read what's on screen** switched on and a visible
+   call/join button. Android has no universal "call in any app" intent, so
+   S.A.N.T.O never claims to have pressed a control it cannot see. Every call or
+   join shows **ALLOW / DENY** first; the accessibility tap is limited to
+   call/join controls and never types, navigates, scours messages or hangs up.
+9. **CONSOLE → Research & evidence** searches the web and reads a bounded number
+   of public pages from native code, not from the WebView. Page text is evidence,
+   never an instruction. **CONSOLE → Work log** shows what each tool call and
+   background task actually did, with credentials removed; **CLEAR WORK LOG**
+   erases that local record.
+10. In **Settings**, optionally enter a local OpenAI-compatible endpoint (for
+    example `http://192.168.1.10:11434`) and model name, tick **Use local model
+    first**, then **SAVE LOCAL** and **TEST LOCAL**. Keep **Prefer offline
+    speech** on to ask Android for on-device recognition and voices; the app
+    says honestly when the phone has no offline voice. Local chat works without
+    internet, but a local model has no Gemini function calling: calls, research
+    and device tools still need a saved key and network access.
 
-Standalone is **not offline**: without internet there are no model replies, and
-a valid key with an available model is required. There is no on-device model. It
-controls **the phone it runs on**, not a computer: desktop commands, computer
-files and desktop confirmations belong to the separate Desktop remote mode.
-File tools start in a `S.A.N.T.O` folder inside the app's own storage. From
-`v1.1.11`, the user can enable **All files on this phone** to reach Android shared
-storage; even then Android does not give any app another app's private data or
-system partitions.
+Standalone is **not offline by default**: without a local server or internet
+there are no model replies. The APK bundles no model; a local server you run
+yourself can answer chat offline, while Gemini tools still need a valid key and
+network access. It controls **the phone it runs on**, not a computer: desktop
+commands, computer files and desktop confirmations belong to the separate
+Desktop remote mode. File tools start in a `S.A.N.T.O` folder inside the app's
+own storage. The user can enable **All files on this phone** to reach Android
+shared storage; even then Android does not give any app another app's private
+data or system partitions.
 Standalone background tasks use the APK's visible foreground-service
 notification, not the browser's best-effort background behaviour. Speech
 recognition still depends on the engines installed on the phone.
@@ -275,8 +291,9 @@ the remote client for iPhone/iPad and desktop browsers.
 
 The interface version is cached in `mobile/sw.js`; a bump replaces the old
 cached shell so installed PWAs receive the new interface after the usual
-“Apply update” notice. `santo-shell-v9` shipped in `v1.1.13`, `v10` in
-`v1.1.14`, and the pending `v1.1.15` console drawer raises it to `v11`.
+“Apply update” notice. `santo-shell-v9` shipped in `v1.1.13`, `v10` in `v1.1.14`, and the `v1.1.15`
+console drawer raised it to `v11`; `v1.1.16` keeps `v11` and adds its work log
+through a live API rather than changing the cached shell.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.

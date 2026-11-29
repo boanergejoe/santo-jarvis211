@@ -7,12 +7,56 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
-### Pending — `v1.1.15` Stark Console, gestures and safe research downloads
+### Pending — `v1.1.16` Calls, research, work log and local/offline speech
 
-`v1.1.15` is **not tagged or published**. It will be built from a new commit
-only after a fresh green CI run; `v1.1.13` and `v1.1.14` tags and assets are
-left exactly as published. The pending change adds one Stark Console data store
-(`core/console.py`) shared by all three surfaces:
+`v1.1.16` is **not tagged or published**. It will be built from a new commit
+only after a fresh green CI run; `v1.1.13`, `v1.1.14` and `v1.1.15` tags and
+assets are left exactly as published. It keeps the `v1.1.15` Stark Console and
+adds:
+
+- **Phone calls and links** — standalone Android now exposes 34 native tools.
+  `dial_number` opens the dialler with a reviewed number; `open_chat` opens a
+  WhatsApp, Telegram, Messenger or public meeting chat; `call_in_app` and
+  `click_call_button` use the user-enabled Accessibility service to tap only a
+  visible, allow-listed call/join button. Android has no universal app-internal
+  call intent, so S.A.N.T.O opens the real chat or meeting and asks for on-screen
+  approval before a call/join is placed. The tapping path never types, scrolls,
+  navigates, reads a password field or taps end/hang-up/decline.
+- **Research on the phone** — `web_search`, `fetch_page` and `research_topic`
+  fetch bounded public HTTP(S) text from native Kotlin. The standalone WebView
+  stays network-free, page text is treated as untrusted evidence rather than
+  instructions, and every redirect is checked against the public-address rule.
+- **Visible work** — `core/worklog.py` records what was done with credentials
+  redacted. Plugin and action loaders log every tool call; desktop tasks mirror
+  their started/progress/tool/done/failed events into the same store. The work
+  log appears in the desktop console, the PWA drawer and the APK console, and it
+  can be cleared from any of them.
+- **Local/offline answers** — APK Settings accepts an OpenAI-compatible local
+  server (Ollama, LM Studio, llama.cpp, vLLM, or one running on the phone) and
+  can prefer it for chat. It does not get Gemini function calling, so calls,
+  research and device control still need Gemini; the UI says so instead of
+  pretending an offline model can tap Android APIs. Speech prefers on-device
+  recognition and voices and reports honestly when the phone has no offline
+  voice. The network security config allows cleartext for those native local
+  tools only; the remote WebView still requires HTTPS in release via `UrlRules`.
+- The PWA service worker cache stays at `santo-shell-v11`; its work log comes
+  from authenticated `/api/console/work-log`, never from the offline shell cache.
+
+Coverage is extended by `test_worklog.py`, expanded `test_standalone_ui.py`
+source/browser checks (34 tools, call/research controls, local model settings,
+offline speech and the cleartext boundary), and a successful
+`compileDebugKotlin compileDebugJavaWithJavac` build with JDK 21 and SDK 34.
+The release gate is a new green CI commit; no release notes, tag or asset from
+an earlier version are rewritten.
+
+### Published — `v1.1.15` Stark Console, gestures and safe research downloads
+
+`v1.1.15` is tagged at `ed1f3f7` and published at
+<https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.15>.
+`v1.1.13` and `v1.1.14` remain previous releases; their tags and assets were
+not rewritten. The full CI matrix passed in run `46257702870` at `ed1f3f7` (all
+seven jobs green); Release run `46257968610` succeeded. That release added one
+Stark Console data store (`core/console.py`) shared by all three surfaces:
 
 - **Desktop Qt window** — a `◈ CONSOLE` header button opens a nine-page overlay
   (`gui/console.py`) for daily assignments, to-dos, notes, reminders, research
@@ -38,15 +82,13 @@ left exactly as published. The pending change adds one Stark Console data store
   `files/downloads` folder and caps files at 50 MB.
 - **Stored chats can be deleted** singly or with the whole history; the long-term
   summary goes with a deleted session.
-- The PWA service worker cache moves to `santo-shell-v11` so installed clients
-  receive the console drawer offline. API calls, uploads and downloads stay
+- The PWA service worker cache moved to `santo-shell-v11` so installed clients
+  received the console drawer offline. API calls, uploads and downloads stay
   uncached.
 
 Coverage was extended with `test_console.py`, `test_hand_gestures.py`,
 `test_desktop_console.py`, console sections in `test_pwa_browser.py` and
-standalone console/alarm/gesture checks in `test_standalone_ui.py`. The release
-gate is a new green CI commit; no release notes, tag or asset from an earlier
-version are rewritten.
+standalone console/alarm/gesture checks in `test_standalone_ui.py`.
 
 ### Published — `v1.1.14` reference hologram and phone settings parity
 
@@ -96,6 +138,24 @@ transport race once so it cannot fail a release gate.
 
 ### Published releases
 
+- `v1.1.15` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.15>. It was
+  tagged at `ed1f3f7`; the full CI matrix passed in run `46257702870` (all seven
+  jobs green) and Release run `46257968610` succeeded. The four published assets
+  are exactly `santo-remote-v1.1.15.apk`,
+  `santo-jarvis-v1.1.15-source.zip`, `santo-jarvis-v1.1.15-source.tar.gz` and
+  `SHA256SUMS.txt`. All three downloaded assets matched the checksum file: APK
+  `e6f4ebceca1546370dbc971ecc74038f7b4863ddddeaef61e1d45261863928e7`, source
+  zip `2e9223c087b6b783abc47141ce14bccc7b2f2eadb81e02a5c7c40646d9cfe94e`,
+  source tar.gz
+  `77c349e874ecf7c776ed98b0663be025d7ebd07c370700ce55e112306ec021f0`;
+  `SHA256SUMS.txt` itself hashes to
+  `b04a419e2555a09190af734bd4ac9d29633da0c67eef574f27de75a8dd7c7d2b`.
+  `aapt dump badging` reported `versionCode='10115'` and
+  `versionName='1.1.15'`; the APK Signature Block signer certificate SHA-256 is
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`. The
+  release notes carry the Stark Console, gesture and safe-download work with no
+  stale pending text. Physical-device QA remains pending.
 - `v1.1.14` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.14>. It was
   tagged at `e5ae723`; the full CI matrix passed in run `46247501736` (all seven

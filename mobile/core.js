@@ -1866,6 +1866,7 @@ function _renderConsole(state) {
   const reminders = _consoleState.reminders || [];
   const sessions = _consoleState.sessions || [];
   const artifacts = _consoleState.artifacts || [];
+  const work = _consoleState.work_log || [];
 
   document.querySelectorAll('#console-drawer [data-console-action="mode"]').forEach(b => {
     b.setAttribute('aria-pressed', String(b.getAttribute('data-value') === _consoleState.mode));
@@ -1877,7 +1878,7 @@ function _renderConsole(state) {
   if (summary) {
     const open = todos.filter(t => !t.done).length;
     summary.textContent = `${tasks.length} daily assignments · ${open} open to-dos · `
-      + `${notes.length} notes · ${sessions.length} saved chats`;
+      + `${notes.length} notes · ${sessions.length} saved chats · ${work.length} work entries`;
   }
   const g = _consoleState.gestures || {};
   const gestureLabel = document.getElementById('console-gesture-state');
@@ -1932,6 +1933,15 @@ function _renderConsole(state) {
     a => a.title || 'Research result',
     a => `${a.kind || ''} · ${a.path || ''}`,
     a => [_consoleButton('DELETE', 'artifact-delete', a.id)]);
+  _consoleList('work-log', work, 'No work recorded yet.',
+    w => `${w.title || 'Task'} · ${w.status || 'done'}`,
+    w => {
+      const steps = Array.isArray(w.steps) ? w.steps.slice(0, 3).join(' → ') : '';
+      const detail = [w.detail || '', steps, w.result ? 'Result: ' + w.result : '']
+        .filter(Boolean).join(' · ');
+      return String(detail).replace(/\s+/g, ' ');
+    },
+    () => []);
 }
 
 async function _refreshConsole(quiet) {
@@ -2083,6 +2093,7 @@ async function _consoleClick(button) {
     if (out) { const el = document.getElementById('console-research-text'); if (el) el.value = ''; }
     return out;
   }
+  if (action === 'work-clear') return _consoleWrite('/api/console/work-log', null, 'DELETE');
   if (action === 'chat-import') return _consoleWrite('/api/console/sessions/import', {});
   if (action === 'clear_chat') return _consoleAction(action, { forget_saved: true });
   if (['new_chat', 'gesture_start', 'gesture_stop', 'gesture_test'].includes(action)) {

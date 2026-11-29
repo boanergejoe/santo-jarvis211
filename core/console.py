@@ -517,6 +517,93 @@ def delete_artifact(artifact_id: str) -> bool:
     return True
 
 
+# ── work log: what the assistant actually did ───────────────────────────────
+
+_WORK_STATUSES = ("running", "done", "failed", "skipped")
+
+
+def work_log(limit: int = 120) -> list[dict]:
+    """Recent tool/task runs, newest first. Every surface reads the same log."""
+    data = _doc("worklog", [])
+    rows = data if isinstance(data, list) else []
+    try:
+        limit = max(1, min(300, int(limit)))
+    except (TypeError, ValueError):
+        limit = 120
+    return rows[:limit]
+
+
+def log_work(title: str, detail: str = "", steps=None, status: str = "done",
+             source: str = "desktop", task_id: str = "", result: str = "") -> dict:
+    """Record one finished piece of work in a single call."""
+    with _LOCK:
+        rows = work_log(300)
+        now = time.time()
+        step_list = [_clean(step, 400) for step in (steps or [])
+                     if str(step or "").strip()][:40]
+        entry = {
+            "id": _new_id("w"),
+            "title": _clean(title, 160) or "Task",
+            "detail": _clean(detail, 2000),
+            "steps": step_list,
+            "status": status if status in _WORK_STATUSES else "done",
+            "source": _clean(source, 40) or "desktop",
+            "task_id": _clean(task_id, 80),
+            "result": _clean(result, 2000),
+            "created": now,
+            "updated": now,
+        }
+        rows.insert(0, entry)
+        _save("worklog", rows[:200])
+        return entry
+
+
+def begin_work(title: str, source: str = "desktop", task_id: str = "") -> str:
+    """Start a log entry and return its id so steps can be added as work runs."""
+    return log_work(title, status="running", source=source, task_id=task_id)["id"]
+
+
+def step_work(work_id: str, text: str) -> dict | None:
+    """Add one explanation line to a running work entry."""
+    with _LOCK:
+        rows = work_log(300)
+        for entry in rows:
+            if entry.get("id") != work_id:
+                continue
+            steps = entry.get("steps")
+            if not isinstance(steps, list):
+                steps = []
+            steps.append(_clean(text, 400))
+            entry["steps"] = steps[-40:]
+            entry["updated"] = time.time()
+            _save("worklog", rows)
+            return dict(entry)
+    return None
+
+
+def finish_work(work_id: str, result: str = "", status: str = "done") -> dict | None:
+    """Close a running entry with the outcome the user can see and hear."""
+    with _LOCK:
+        rows = work_log(300)
+        for entry in rows:
+            if entry.get("id") != work_id:
+                continue
+            entry["status"] = status if status in _WORK_STATUSES else "done"
+            entry["result"] = _clean(result, 2000)
+            entry["updated"] = time.time()
+            _save("worklog", rows)
+            return dict(entry)
+    return None
+
+
+def clear_work_log() -> int:
+    """Delete the recorded work history."""
+    with _LOCK:
+        count = len(work_log(300))
+        _save("worklog", [])
+        return count
+
+
 # ── settings ─────────────────────────────────────────────────────────────────
 
 def settings() -> dict:
@@ -593,6 +680,7 @@ def snapshot() -> dict:
         "reminders": reminders(),
         "sessions": sessions(),
         "artifacts": artifacts(),
+        "work_log": work_log(),
         "gestures": gesture_status(),
         "server_time": time.time(),
     }
@@ -664,6 +752,13 @@ class ConsoleStore:
     def artifacts(self): return artifacts()
     def record_artifact(self, *a, **kw): return record_artifact(*a, **kw)
     def delete_artifact(self, aid): return delete_artifact(aid)
+    def work_log(self, limit=120): return work_log(limit)
+    def log_work(self, *a, **kw): return log_work(*a, **kw)
+    def begin_work(self, *a, **kw): return begin_work(*a, **kw)
+    def step_work(self, wid, text): return step_work(wid, text)
+    def finish_work(self, wid, result="", status="done"):
+        return finish_work(wid, result, status)
+    def clear_work_log(self): return clear_work_log()
     def gesture_status(self): return gesture_status()
     def set_gesture_status(self, **kw): return set_gesture_status(**kw)
     def note_gesture(self, gesture, action=""): return note_gesture(gesture, action)

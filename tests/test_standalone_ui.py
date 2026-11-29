@@ -87,8 +87,8 @@ def source_checks():
           "special permissions open Android settings instead of being bypassed")
     check("safeFile" in tools, "file tools are sandboxed to the app folder")
     tool_names = re.findall(r'Tool\("([^"]+)"', tools)
-    check(len(tool_names) == 27 and len(set(tool_names)) == 27,
-          "all 27 native tools are declared exactly once")
+    check(len(tool_names) == 34 and len(set(tool_names)) == 34,
+          "all 34 native tools are declared exactly once")
     check("android.permission.MANAGE_EXTERNAL_STORAGE" in manifest
           and "android.permission.READ_EXTERNAL_STORAGE" in manifest
           and 'android:requestLegacyExternalStorage="true"' in manifest,
@@ -227,10 +227,46 @@ def source_checks():
     check("Screen access" in html and "visible notification" in html,
           "settings disclose screen reading and the background indicator")
 
+    # Calls, research, work explanations and optional offline model must be real.
+    web = (KOTLIN / "standalone" / "WebTools.kt").read_text(encoding="utf-8")
+    local = (KOTLIN / "standalone" / "LocalModelClient.kt").read_text(encoding="utf-8")
+    repository = (KOTLIN / "standalone" / "StandaloneRepository.kt").read_text(encoding="utf-8")
+    check('"open_chat"' in tools and '"call_in_app"' in tools
+          and '"click_call_button"' in tools and '"dial_number"' in tools,
+          "native tools cover dialler, chat handoff and visible call-button taps")
+    check("ACTION_DIAL" in tools and "wa.me" in tools and "t.me" in tools
+          and "m.me" in tools and "https://meet.google.com" in tools,
+          "calls use real public intents for phone, chat and meeting links")
+    check("ACTION_CLICK" in screen_service and "BLOCKED" in screen_service
+          and "end call" in screen_service,
+          "accessibility tapping is allow-listed and refuses hang-up buttons")
+    check("EXTRA_PREFER_OFFLINE" in (KOTLIN / "standalone" / "StandaloneVoice.kt").read_text(encoding="utf-8"),
+          "speech recognition asks for an on-device engine first")
+    check("Chat no universal" not in tools and "no universal Android" in tools,
+          "the tool descriptions are honest about Android's call boundary")
+    check('"web_search"' in tools and '"fetch_page"' in tools
+          and '"research_topic"' in tools and "HttpURLConnection" in web
+          and "isSiteLocalAddress" in web and "safeUrl" in web,
+          "research tools fetch the public web behind an address guard")
+    check("v1/chat/completions" in local and '"choices"' in local
+          and "fun localReady()" in repository and '"workLog"' in repository,
+          "local OpenAI-compatible models and a persistent work log are available")
+    net_config = (ROOT / "android" / "app" / "src" / "main" / "res" / "xml"
+                  / "network_security_config.xml").read_text(encoding="utf-8")
+    url_rules = (KOTLIN / "UrlRules.kt").read_text(encoding="utf-8")
+    check('cleartextTrafficPermitted="true"' in net_config
+          and "isDebugLocalhost" in url_rules and "HTTPS is required" in url_rules,
+          "plain HTTP is available to native local tools, not to the remote WebView")
+    check('id="work-list"' in html and 'id="research-run"' in html
+          and 'id="call-voice"' in html and 'id="prefer-local"' in html,
+          "console and settings expose calls, research, work log and local model")
+    check("consoleClearWorkLog" in js and "consoleResearch" in js
+          and "setLocalEndpoint" in js and "setOfflineSpeech" in js,
+          "the standalone shell wires every new capability to the native bridge")
+
     # Daily console assignments must really run on the phone, not just display.
     scheduler = (KOTLIN / "standalone" / "DailyTaskScheduler.kt").read_text(encoding="utf-8")
     receiver = (KOTLIN / "standalone" / "DailyTaskReceiver.kt").read_text(encoding="utf-8")
-    repository = (KOTLIN / "standalone" / "StandaloneRepository.kt").read_text(encoding="utf-8")
     check("AlarmManager" in scheduler and "setAndAllowWhileIdle" in scheduler
           and "Calendar.DAY_OF_YEAR" in scheduler,
           "daily assignments are scheduled at their chosen local time")
@@ -269,6 +305,9 @@ FAKE_BRIDGE = r"""
   let history = [];
   let tasks = [];
   let notes = [];
+  let work = [{ id: "w1", title: "Tool · web_search", detail: "Search the web",
+    status: "done", steps: ["query: circuits"], result: "Found 3 results",
+    created: Date.now() }];
   let armed = false;
   let gestureCount = 0;
   let nativeSeq = 0;
@@ -282,7 +321,8 @@ FAKE_BRIDGE = r"""
   window.SantoBridge = {
     status: () => JSON.stringify({ ok: true, state: {
       hasKey: hasKey, model: models[0], muted: false, models: models,
-      permissions: perms, toolCount: 27, standalone: true
+      permissions: perms, toolCount: 34, standalone: true,
+      local: { endpoint: "", model: "", prefer: false, ready: false }, offlineSpeech: true
     }}),
     history: () => JSON.stringify(history),
     checkKey: (value, id) => {
@@ -318,7 +358,9 @@ FAKE_BRIDGE = r"""
       return JSON.stringify({ ok: true, error: "" }); },
     consoleState: () => {
       rec("consoleState");
-      return JSON.stringify({ dailyTasks: tasks, notes: notes,
+      return JSON.stringify({ dailyTasks: tasks, notes: notes, workLog: work,
+        local: { endpoint: "http://192.168.1.10:11434", model: "llama3.2",
+          prefer: true, ready: true }, offlineSpeech: true,
         airGestures: { enabled: armed, supported: true, count: gestureCount } });
     },
     consoleAddTask: (goal, time) => {
@@ -359,6 +401,31 @@ FAKE_BRIDGE = r"""
       notes = notes.filter(n => n.id !== id);
       return JSON.stringify({ ok: notes.length !== before, error: "" });
     },
+    consoleWorkLog: () => JSON.stringify(work),
+    consoleClearWorkLog: () => { rec("consoleClearWorkLog"); work = [];
+      return JSON.stringify({ ok: true }); },
+    consoleDial: (number, app) => { rec("consoleDial", number, app);
+      return JSON.stringify({ ok: true, text: "Opened dialler for " + number }); },
+    consoleOpenChat: (app, recipient) => { rec("consoleOpenChat", app, recipient);
+      return JSON.stringify({ ok: true, text: "Opened " + app + " chat" }); },
+    consoleCall: (app, recipient, mode) => { rec("consoleCall", app, recipient, mode);
+      return JSON.stringify({ ok: false, text: "Screen access is off in this browser test." }); },
+    consoleSearch: query => { rec("consoleSearch", query);
+      return JSON.stringify({ ok: true, text: "Found results for " + query }); },
+    consoleFetch: url => { rec("consoleFetch", url);
+      return JSON.stringify({ ok: true, text: "Read " + url }); },
+    consoleResearch: topic => { rec("consoleResearch", topic);
+      return JSON.stringify({ ok: true, text: "Research brief: " + topic }); },
+    setLocalEndpoint: value => { rec("setLocalEndpoint", value);
+      return JSON.stringify({ ok: true, endpoint: value }); },
+    setLocalModel: value => { rec("setLocalModel", value);
+      return JSON.stringify({ ok: true, model: value }); },
+    setPreferLocal: value => { rec("setPreferLocal", value);
+      return JSON.stringify({ ok: true, prefer: value }); },
+    checkLocalModel: () => { rec("checkLocalModel");
+      return JSON.stringify({ ok: false, text: "No local server in this browser test." }); },
+    setOfflineSpeech: value => { rec("setOfflineSpeech", value);
+      return JSON.stringify({ ok: true, offline: value }); },
     airGesture: action => {
       rec("airGesture", action);
       const what = String(action || "").trim().toLowerCase();
@@ -473,6 +540,22 @@ def browser_check():
                   "each hologram style is handed to the shared avatar")
             check(page.locator("#settings").is_visible(),
                   "settings stay open while hologram style is changed")
+            check(page.locator("#local-endpoint").count() == 1
+                  and page.locator("#local-model").count() == 1
+                  and page.locator("#prefer-local").count() == 1,
+                  "settings expose an optional local model server")
+            check(page.locator("#offline-speech").is_checked(),
+                  "offline speech is preferred by default")
+            page.fill("#local-endpoint", "http://192.168.1.10:11434")
+            page.fill("#local-model", "llama3.2")
+            page.check("#prefer-local")
+            page.click("#local-save")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'setLocalEndpoint' && "
+                                "c[1] === 'http://192.168.1.10:11434')"),
+                  "local model address is stored through the native bridge")
+            page.click("#local-check")
+            check("No local server" in page.locator("#local-note").inner_text(),
+                  "a local model check reports failure instead of pretending success")
 
             # A rejected key stays visible with the reason; the field is never
             # silently cleared and a placeholder is never stored.
@@ -553,6 +636,27 @@ def browser_check():
                           "text:'Volume set to 40%.'}))")
             check("Did set volume: Volume set to 40%." in page.locator("#feed").inner_text(),
                   "tool results appear in the conversation")
+
+            page.click("#console-btn")
+            page.fill("#call-app", "whatsapp")
+            page.fill("#call-recipient", "+250788000000")
+            page.click("#call-open")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'consoleOpenChat' && "
+                                "c[1] === 'whatsapp')"),
+                  "the console opens a real chat handoff")
+            page.click("#call-voice")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'consoleCall' && c[3] === 'voice')"),
+                  "voice-call button asks the native bridge to tap the visible call control")
+            page.fill("#research-topic", "solar cells")
+            page.click("#research-run")
+            check("Research brief: solar cells" in page.locator("#research-result").inner_text(),
+                  "research results are shown in the console")
+            check(page.locator("#work-list .perm").count() >= 1,
+                  "the console displays a work log with explanations")
+            page.click("#work-clear")
+            check(page.evaluate("window.__calls.some(c => c[0] === 'consoleClearWorkLog')"),
+                  "work history can be cleared from the console")
+            page.click("#console-close")
 
             page.evaluate("window.__santoToolConfirm(JSON.stringify({id:'c1', name:'send_sms', "
                           "title:'Send text message', detail:'Send to +1: hello'}))")

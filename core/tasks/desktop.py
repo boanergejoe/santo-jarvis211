@@ -19,6 +19,9 @@ _BASE = Path(__file__).resolve().parent.parent.parent
 _lock = threading.Lock()
 _engine = None
 _player = None
+# Task id -> work-log id. The engine hands each event a fresh task dict, so the
+# link cannot live on that dict; it has to live here on the desktop adapter.
+_work_ids = {}
 
 
 def tasks_dir() -> Path:
@@ -70,9 +73,39 @@ def _call(method: str, *args) -> None:
             print(f"[Tasks] {method} failed: {e}")
 
 
+def _record_work(event: str, task: dict, text: str) -> None:
+    """Mirror every background task into the shared work log the phone sees."""
+    try:
+        from core import console
+        tid = str(task.get("id") or "")
+        wid = _work_ids.get(tid, "")
+        if event == "started":
+            wid = console.begin_work(f"Task · {task.get('title') or 'Background job'}",
+                                     source="desktop", task_id=tid)
+            if tid:
+                _work_ids[tid] = wid
+            return
+        if event in ("progress", "tool", "waiting"):
+            if wid:
+                console.step_work(wid, text or event)
+            return
+        if event in ("done", "failed", "cancelled"):
+            if wid:
+                outcome = task.get("result") if event == "done" else (
+                    task.get("error") or text)
+                console.finish_work(wid, outcome or event,
+                                    "done" if event == "done" else "failed")
+                if tid:
+                    _work_ids.pop(tid, None)
+    except Exception as e:
+        # A broken log must never stop a task or its spoken/visible report.
+        print(f"[Tasks] work log failed: {e}")
+
+
 def _notify(event: str, task: dict | None, text: str) -> None:
     if not task:
         return
+    _record_work(event, task, text)
     title = task.get("title") or ""
     deliver = task.get("deliver") or "voice"
     if event == "started":

@@ -165,6 +165,34 @@
       <div class="row"><button id="note-add" type="button">SAVE NOTE</button></div>
       <div id="note-list" class="perms" style="margin-top:10px;"></div>
 
+      <label>Calls &amp; links</label>
+      <input id="call-app" type="text" placeholder="whatsapp, telegram, messenger, meet or https://…">
+      <input id="call-recipient" type="text" placeholder="Contact, number or meeting link">
+      <div class="row">
+        <button id="call-open" type="button">OPEN CHAT</button>
+        <button id="call-dial" type="button">DIAL NUMBER</button>
+      </div>
+      <div class="row">
+        <button id="call-voice" type="button">VOICE CALL</button>
+        <button id="call-video" type="button">VIDEO CALL</button>
+        <button id="call-join" type="button">JOIN MEETING</button>
+      </div>
+      <p class="hint">Android has no universal call button for every app. These buttons open the
+        real chat or meeting from a public link. Voice/video/join need Screen access and a visible
+        call button; every call still asks you to approve it first.</p>
+
+      <label>Research &amp; evidence</label>
+      <input id="research-topic" type="text" placeholder="What should S.A.N.T.O research?">
+      <div class="row">
+        <button id="research-run" type="button">RESEARCH</button>
+        <button id="research-search" type="button">SEARCH</button>
+      </div>
+      <div id="research-result" class="hint"></div>
+
+      <label>Work log</label>
+      <div id="work-list" class="perms" style="margin-top:10px;"></div>
+      <div class="row"><button id="work-clear" type="button">CLEAR WORK LOG</button></div>
+
       <label>Hand gestures</label>
       <div id="gesture-state" class="hint">Checking proximity sensor…</div>
       <div class="row">
@@ -215,6 +243,19 @@
       <p id="key-note" class="hint"></p>
       <label for="model">Model</label>
       <select id="model"></select>
+      <label>Local model (optional)</label>
+      <input id="local-endpoint" type="text" placeholder="http://192.168.1.10:11434">
+      <input id="local-model" type="text" placeholder="llama3.2">
+      <label class="check"><input id="prefer-local" type="checkbox"> Use local model first</label>
+      <div class="row">
+        <button id="local-save" type="button">SAVE LOCAL</button>
+        <button id="local-check" type="button">TEST LOCAL</button>
+      </div>
+      <p id="local-note" class="hint"></p>
+      <label class="check"><input id="offline-speech" type="checkbox" checked> Prefer offline speech</label>
+      <p id="speech-note" class="hint"></p>
+      <p class="hint">Local models answer in chat without internet. They cannot tap phone tools;
+        calls, web research and device control still need Gemini unless you ask for a plain answer.</p>
       <label for="standalone-holo-suit">HOLOGRAM</label>
       <div class="holo-row row" role="group" aria-label="Hologram style">
         <button id="standalone-holo-suit" type="button" data-style="suit" aria-pressed="false">SUIT</button>
@@ -223,8 +264,9 @@
       </div>
       <label>Phone access</label>
       <p class="hint">Tools only work while Android allows them. <strong>Screen access</strong>
-        reads the text on your phone only when you ask about your screen; Android shows it
-        under Accessibility and only you can switch it on. Tasks can run behind other apps
+        reads visible text when you ask about your screen and can tap a visible call/join button
+        when you ask it to; it never types, navigates or taps hang-up. Android shows it under
+        Accessibility and only you can switch it on. Tasks can run behind other apps
         with a visible notification — keep Notifications on for that indicator. Sending
         messages, calls, stopping apps, Wi-Fi and deleting files still ask you to approve
         on screen; an approval is never granted while the app is in the background.

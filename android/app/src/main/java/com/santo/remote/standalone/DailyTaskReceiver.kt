@@ -43,19 +43,40 @@ class DailyTaskReceiver : BroadcastReceiver() {
 
         val key = repository.loadKey()
         val model = repository.model()
+        val workId = repository.recordWork("Daily task", goal, "running", "",
+            org.json.JSONArray().put("Scheduled local time: " + task.optString("time")))
+            .optString("id", "")
         WORKER.execute {
             try {
-                if (key.isNullOrBlank()) {
-                    notify(app, "Daily task: $goal",
-                        "Add a Gemini key in S.A.N.T.O so this task can answer.")
-                } else {
-                    val reply = GeminiClient(key).generate(goal, emptyList(), model)
-                    repository.append("assistant", reply.text)
-                    notify(app, "Daily task: $goal", reply.text.take(180))
+                val answer: String
+                val engine: String
+                when {
+                    repository.localReady() -> {
+                        val reply = LocalModelClient().reply(repository.localEndpoint(),
+                            repository.localModel(), goal, emptyList())
+                        answer = reply.text
+                        engine = "local model ${reply.model}"
+                    }
+                    !key.isNullOrBlank() -> {
+                        val reply = GeminiClient(key).generate(goal, emptyList(), model)
+                        answer = reply.text
+                        engine = reply.model
+                    }
+                    else -> {
+                        answer = "Add a Gemini key or set up a local model in S.A.N.T.O so this task can answer."
+                        engine = "no model configured"
+                    }
                 }
+                repository.append("assistant", answer)
+                val report = repository.writeReport("Daily task: $goal",
+                    "Scheduled time: ${task.optString("time")}\nEngine: $engine\n\nResult:\n$answer")
+                repository.updateWork(workId, if (engine == "no model configured") "failed" else "done",
+                    answer.take(2_000), "Report saved: $report")
+                notify(app, "Daily task: $goal", answer.take(180))
             } catch (e: Exception) {
-                notify(app, "Daily task: $goal",
-                    ("Could not run: " + (e.message ?: "unknown error")).take(180))
+                val message = "Could not run: " + (e.message ?: "unknown error")
+                repository.updateWork(workId, "failed", message.take(2_000))
+                notify(app, "Daily task: $goal", message.take(180))
             } finally {
                 pending.finish()
             }
