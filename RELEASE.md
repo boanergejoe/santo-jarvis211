@@ -7,6 +7,42 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+### Published — `v1.1.17` Private Telegram gateway
+
+`v1.1.17` is tagged at `fbe5be3` and published at
+<https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.17>.
+The full CI matrix passed in run `46275801975` at `fbe5be3` (all seven jobs
+green); Release run `46276146783` succeeded. The `v1.1.13`, `v1.1.14`,
+`v1.1.15` and `v1.1.16` tags still point at their original commits and were not
+retagged. This release adds a headless Telegram gateway for the computer and
+changes no Android source: the signed APK reports version `1.1.17` but behaves
+exactly like `v1.1.16`. It is published so the tagged source has a matching
+signed artifact, not because the phone app gained a feature.
+
+- **Phase 1** — polling bot with the token only in `SANTO_TG_BOT_TOKEN` and the
+  numeric allow-list only in `SANTO_TG_ALLOWED_USER_IDS`; everyone else is
+  logged and ignored. Text answers go through `core.gemini`, with read-only
+  time, battery, system status and name-only folder listing, a headless long
+  task queue with cooperative `/stop`, a redacted audit log and short wrapped
+  replies for small screens.
+- **Phase 2** — inline Yes/No approval built on the desktop app's own
+  `core.confirm` gate: one-shot random tokens, wrong-user and stale-token
+  rejection, 90-second expiry and cooperative execution. The only connected
+  action is the harmless `/approvaltest` dry run. No real message, call, file
+  write or computer control is available, and there are no standing
+  pre-approved rules.
+- **Phase 3** — private contacts in the git-ignored
+  `config/contacts.private.json`, managed locally with
+  `python -m gateway.contacts`. `/contacts` lists names only and `who is <name>`
+  needs a fresh Yes/No tap before the saved detail is shown. Approved private
+  values are audited as `[private detail withheld]`.
+
+The full automated suite stayed green, including 30 Phase 1, 35 Phase 2 and 39
+Phase 3 offline gateway checks, and a local `assembleDebug` build succeeded.
+Live Telegram testing still needs the owner's BotFather token and numeric ID
+in environment variables; neither is stored in the repo. Physical-device QA
+remains pending.
+
 ### Published — `v1.1.16` Calls, research, work log and local/offline speech
 
 `v1.1.16` is tagged at `b1c3fbd` and published at
@@ -140,6 +176,23 @@ transport race once so it cannot fail a release gate.
 
 ### Published releases
 
+- `v1.1.17` is **published** at
+  <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.17>. It was
+  tagged at `fbe5be3`; the full CI matrix passed in run `46275801975` (all seven
+  jobs green) and Release run `46276146783` succeeded. The four published assets
+  are exactly `santo-remote-v1.1.17.apk`,
+  `santo-jarvis-v1.1.17-source.zip`, `santo-jarvis-v1.1.17-source.tar.gz` and
+  `SHA256SUMS.txt`. All three downloaded assets matched the checksum file: APK
+  `889e8bc2deede4e50a5565b48ac75f816926ac5022771a02ee4974df6ec5c28f`, source
+  zip `aee98359fa6221005c5fdebc3bb3b5116b4115a03c1aa44be3c64c3a572980eb`,
+  source tar.gz
+  `63f99f0075a0664233a4a4235ea0f670809076df5b076fbed4203db7df3954a4`;
+  `SHA256SUMS.txt` itself hashes to
+  `7ccf557b210f0b38f289410dda394712a0d573bad0482cc6921b942bd3a55484`.
+  `aapt dump badging` reported `versionCode='10117'` and
+  `versionName='1.1.17'`; the APK Signature Block signer certificate SHA-256 is
+  `0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`. No
+  earlier tag or asset was rewritten. Physical-device QA remains pending.
 - `v1.1.16` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.16>. It was
   tagged at `b1c3fbd`; the full CI matrix passed in run `46264598146` (all seven
