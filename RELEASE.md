@@ -10,7 +10,11 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 ### Unreleased on `main` — reference hologram and phone settings parity
 
 The work below is on `main` but **has not been tagged or released**. `v1.1.13`
-stays the published release; its tag and assets are not rewritten.
+stays the published release; its tag and assets are not rewritten. The full CI
+matrix passed in run `46245590302` at commit `da4ad99` (all seven jobs green).
+The earlier `da29399` run `46243447443` failed only on Ubuntu because the saved
+HUD-style aliases imported Qt, which needs `libEGL.so.1` there; those aliases now
+live in Qt-free `core/hologram_style.py`, so settings checks run headlessly.
 
 - The HUD centrepiece is now the exact hologram design from
   [AbuZar-Ansarii/Jarvis](https://github.com/AbuZar-Ansarii/Jarvis) (MIT, commit
@@ -36,9 +40,12 @@ stays the published release; its tag and assets are not rewritten.
   uploads, downloads and settings snapshots are still never cached.
 - Coverage: `test_hologram_portrait.py`, `test_shell_routes.py`,
   `test_pwa_browser.py` and `test_standalone_ui.py` exercise both renderers, the
-  authenticated settings route and all three style controls. CI must be green
-  before a tag is cut. Physical-device QA remains pending: the attached Infinix
-  X669 stayed ADB unauthorized/offline.
+  authenticated settings route and all three style controls. CI is green at
+  `da4ad99`, but no tag has been cut. Android debug QA on `emulator-5554`
+  exercised the launcher, standalone mode and the remote WebView: no
+  `com.santo.remote` fatal exception was observed, and suit/arc/hub selections
+  persisted in the standalone WebView. Physical-device QA remains pending: the
+  attached Infinix X669 stayed ADB unauthorized/offline.
 
 ### Published releases
 
