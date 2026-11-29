@@ -491,9 +491,16 @@ def index_folder() -> dict:
 
 
 def _same_path(candidate: str, wanted: str) -> bool:
-    """Compare two index paths without trusting spelling or case differences."""
-    a = os.path.normcase(os.path.abspath(os.path.expanduser(str(candidate or ""))))
-    b = os.path.normcase(os.path.abspath(os.path.expanduser(str(wanted or ""))))
+    """Compare two index paths without trusting spelling, case or symlinks.
+
+    macOS reports temp folders as ``/var/...`` while ``Path.resolve()`` stores
+    the real ``/private/var/...`` path in the index. realpath keeps both sides
+    comparable there and still blocks alias-based bypasses of the folder gate.
+    """
+    a = os.path.normcase(os.path.realpath(os.path.abspath(
+        os.path.expanduser(str(candidate or "")))))
+    b = os.path.normcase(os.path.realpath(os.path.abspath(
+        os.path.expanduser(str(wanted or "")))))
     return bool(a) and a == b
 
 

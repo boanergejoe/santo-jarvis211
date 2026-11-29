@@ -65,12 +65,16 @@ def export_3mf(parts: Iterable[Mesh], path: Path, *, overwrite: bool = False) ->
             f'type="model">\n<mesh>\n<vertices>\n{vertices}\n</vertices>\n'
             f'<triangles>\n{triangles}\n</triangles>\n</mesh>\n</object>')
         items.append(f'<item objectid="{object_id}"/>')
+    # Join outside the f-strings: a backslash inside an f-string expression is
+    # only legal from Python 3.12, and this app still supports 3.11.
+    resources = "\n".join(objects)
+    build = "\n".join(items)
     model = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<model unit="millimeter" xml:lang="en-US" '
         'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n'
-        f'<resources>\n{"\n".join(objects)}\n</resources>\n'
-        f'<build>\n{"\n".join(items)}\n</build>\n</model>\n')
+        f'<resources>\n{resources}\n</resources>\n'
+        f'<build>\n{build}\n</build>\n</model>\n')
     content_types = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n'

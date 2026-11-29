@@ -76,7 +76,12 @@ class BrandAssetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="santo-brand-check-") as folder:
             generated = brand.generate_all(Path(folder))["pwa_512"]
             shipped = ROOT / "mobile" / "icon-512.png"
-            self.assertEqual(shipped.read_bytes(), generated.read_bytes())
+            # Compare decoded pixels, not PNG bytes: Pillow/zlib versions may
+            # encode the identical image to different but equally valid bytes.
+            with Image.open(shipped) as original, Image.open(generated) as rebuilt:
+                self.assertEqual(original.size, rebuilt.size)
+                self.assertEqual(original.mode, rebuilt.mode)
+                self.assertEqual(original.tobytes(), rebuilt.tobytes())
 
     def test_manifest_service_worker_and_pages_agree(self):
         manifest = json.loads((ROOT / "mobile" / "manifest.webmanifest").read_text(

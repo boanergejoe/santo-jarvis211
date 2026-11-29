@@ -1,0 +1,8 @@
+# Transitive dependency pin for CI and fresh installs.
+#
+# `ddgs` and `python-pptx` pull in lxml. lxml 6.2.1 shipped source only for
+# Windows on Python 3.14, so a fresh `pip install -r requirements.txt` tried to
+# build it and failed on missing libxml2 headers. 6.2.0 has wheels on every
+# supported OS/Python combination. This file is a pip constraint, not a new
+# project dependency: requirements.txt stays the single source of direct deps.
+lxml==6.2.0

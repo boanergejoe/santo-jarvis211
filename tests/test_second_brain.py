@@ -223,7 +223,7 @@ class SecondBrainTests(unittest.TestCase):
         self.assertTrue(hits)
         self.assertIn("space.txt", hits[0]["path"])
         self.assertEqual(second_brain.search("saturn", mode="keyword")[0]["path"],
-                         str(self.folder / "space.txt"))
+                         str((self.folder / "space.txt").resolve()))
         self.assertEqual(second_brain.search("saturn", mode="unknown"),
                          second_brain.search("saturn", mode="hybrid"))
 

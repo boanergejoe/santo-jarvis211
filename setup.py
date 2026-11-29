@@ -109,9 +109,11 @@ def main() -> None:
         print("\n✅ Setup check passed (nothing installed).")
         return
 
-    # requirements.txt filters OS-specific extras by itself via pip markers.
+    # requirements.txt filters OS-specific extras by itself via pip markers;
+    # constraints.txt pins a transitive wheel that must stay installable.
     _run("Installing Python dependencies (OS-specific extras auto-filtered)…",
-         [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"])
+         [sys.executable, "-m", "pip", "install", "-r", "requirements.txt",
+          "-c", "constraints.txt"])
 
     # Chromium covers Chrome/Edge/Opera/Brave/Vivaldi; Firefox for Firefox.
     # (Safari automation additionally needs: python -m playwright install webkit)
