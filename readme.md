@@ -110,6 +110,10 @@ It's not just an assistant — it's an extension of your digital life.
 | 🪜 Model Ladder | Every Gemini model the key can reach, in one measured order — a quota, a timeout, an outage or a retired model steps to the next rung instead of failing |
 | 🔌 Choose Your Engine | Gemini Live, or your own STT + LLM + TTS — picked in the UI, no file editing |
 | 🏠 Local & Third-Party Models | Ollama · LM Studio · llama.cpp · vLLM · OpenAI · Groq · DeepSeek · Mistral · xAI · OpenRouter — one setting, because they share a protocol |
+| 🧠 AI Second Brain | Index a knowledge folder locally, retrieve ranked excerpts and ask through the existing model ladder — no embeddings or cloud vector store needed |
+| 🔌 MCP Tools | Connect to user-configured MCP servers over stdio JSON-RPC, list their tools and run each one only behind a fresh Yes/No confirmation |
+| 📅 Google Calendar | OAuth calendar automation for listing, creating and deleting events; every write waits for an on-screen confirmation |
+| 🗣️ VoiceStudio Adapter | Point S.A.N.T.O at an already-installed VoiceStudio/OmniVoice CLI or HTTP service for local voices and cloning — no model weights bundled |
 | 🗣️ Local Speech | Whisper on your CPU for hearing, Piper for speaking — **~50 languages**, neural, entirely offline |
 | 🌍 The Voice Follows You | Whisper hears which language you spoke; the answer comes back in that language's voice, switching mid-conversation |
 | 🤫 Reasoning Stays Private | `<think>` blocks from qwen3, deepseek-r1 and their distills are never read aloud |
@@ -1031,7 +1035,7 @@ separate capabilities; they are presentation over the services above.
 | **LVI** | Choose your engine · local & third-party models · Whisper + Piper in ~50 languages · language-following voice · ElevenLabs · tool budget for small models · verified outcomes instead of claimed ones · close an app by name · untrusted-content boundary · platform honesty on Wayland and macOS · hardened phone dashboard |
 | *shared* | The last five above also shipped to LIII, LIV and LV at the same time — moving up a Mark never loses them |
 | **LVII** | Background tasks · agents as files · deep research with quotes checked in code · one routine engine for briefing, check-ins, news watch and reminders · quiet hours · command-center HUD · 3-D reactor core · re-measured model ladder |
-| **LVIII+** | MCP tools · an approval policy for actions · event-driven proactivity · a knowledge folder · conversation history · interrupt by voice |
+| **LVIII+** | MCP tools · approval policy for actions · knowledge folder · Google Calendar · VoiceStudio adapter — now available; event-driven proactivity · conversation history · interrupt by voice — still planned |
 
 ---
 
@@ -1147,6 +1151,7 @@ santo-jarvis211/
 │   ├── tts_piper.py          # Neural voice here, ~50 languages, follows the one you speak
 │   ├── tts_system.py         # Windows SAPI / macOS say / Linux espeak-ng — nothing to download
 │   ├── tts_elevenlabs.py     # One voice, every language, streamed
+│   ├── tts_voicestudio.py    # VoiceStudio / OmniVoice external adapter — local, no bundled model
 │   ├── engine_pipeline.py    # STT -> LLM -> TTS, wearing the Live session's interface
 │   ├── _tests.py             # `python -m providers._tests` — no network, no key needed
 │   └── voices/               # Piper voices, downloaded on demand (git-ignored)
@@ -1165,6 +1170,10 @@ santo-jarvis211/
 │   ├── optical_solver.py     # Solve a screen-visible or typed problem; says so if blind
 │   ├── telegram_bridge.py    # Drive S.A.N.T.O from Telegram with allow-listed questions
 │   ├── hand_gestures.py      # Voice control for the HOLO gesture scene and media gestures
+│   ├── mcp_tools.py          # Stdio MCP client; external tool calls always confirmation-gated
+│   ├── google_calendar.py    # OAuth calendar listing and writes behind a fresh confirmation
+│   ├── second_brain.py       # Local knowledge-folder index and ranked retrieval
+│   ├── voice_studio.py       # External VoiceStudio voice/clone management
 │   ├── screen_summarizer.py  # Read visible text and present it as a review
 │   ├── notes_knowledge.py    # Local notes and knowledge for the console
 │   ├── email_triage.py       # Sort pasted email into decisions and drafts
@@ -1256,6 +1265,10 @@ santo-jarvis211/
 │   ├── action_loader.py      # Bundled-action engine — the built-in twin of plugin_loader
 │   ├── gesture_space.py      # Worker-thread HOLO gesture state machine and scene (MIT)
 │   ├── gesture_vision.py     # Optional MediaPipe landmarks, OpenCV fallback; no Qt
+│   ├── mcp.py                # Stdio JSON-RPC MCP client — config-owned servers only
+│   ├── google_calendar.py    # Already-installed Google OAuth libs; redacted config
+│   ├── second_brain.py       # Bounded local lexical index over a chosen folder
+│   ├── voice_studio.py       # Stdlib HTTP/CLI adapter for an external local voice engine
 │   └── wake_word.py          # Local "Hey Santo" detector — own thread, offline, opt-in
 └── config/
     ├── api_keys.json         # API key, name, voice, colour, toggles — created on first launch (git-ignored)

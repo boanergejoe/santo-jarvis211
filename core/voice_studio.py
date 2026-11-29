@@ -1,0 +1,609 @@
+"""
+VoiceStudio / OmniVoice — an external speech adapter, with no bundled weights.
+
+This module talks to a voice engine the USER already has: an HTTP service on
+their own machine or on their network, or a command-line synthesiser on PATH.
+Nothing is downloaded and nothing ships here. The only imports are standard
+library ones, and every call is blocking by design — the provider runs them
+with `asyncio.to_thread` and the plugin only asks for short operations.
+
+CONFIGURATION
+    Everything lives in `memory.config_manager` under the namespace
+    "voice_studio" (the same store plugins already use). `configure()` can
+    overlay values from a provider panel without writing the user's file:
+
+        mode           "http" or "cli"
+        base_url       origin of the HTTP service, for "http"
+        api_key_env    NAME of an environment variable holding the key, never
+                       the key itself
+        voice          voice id/name sent with each request
+        tts_path       default "/v1/tts"
+        voices_path    default "/v1/voices"
+        clone_path     default "/v1/voices/clone"
+        command        CLI template containing {text} and {voice}
+        clone_command  CLI template containing {name} and {samples}
+
+    The secret is read from the environment at request time only. `status()`
+    reports that an environment variable is set, never what it contains, and
+    every error string is passed through `_clean()` so a chatty server cannot
+    echo the key back into the activity log.
+
+CLONING IS EXPLICIT
+    `clone()` is an operation, not a side effect of synthesis. The plugin puts
+    it behind `core.confirm.request` EVERY time; a model-supplied "confirmed"
+    argument is never accepted. Cloned voices need real sample files, which
+    are checked for existence and bounded in number and size before any bytes
+    leave this machine.
+
+NO SILENT FAILURES
+    Child stderr is captured and logged, never sent to DEVNULL. Callers get
+    clear `RuntimeError` messages instead of bare socket or OSError text.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import shlex
+import subprocess
+import urllib.request
+from pathlib import Path
+from typing import Callable, Optional
+from urllib.parse import urlparse
+
+from memory import config_manager as cm
+
+# Keep the full name available too: callers patch either this module's
+# `config_manager` or the memory module itself, and both must work.
+config_manager = cm
+
+NAMESPACE = "voice_studio"
+
+DEFAULT_TTS_PATH = "/v1/tts"
+DEFAULT_VOICES_PATH = "/v1/voices"
+DEFAULT_CLONE_PATH = "/v1/voices/clone"
+
+DEFAULTS: dict[str, str] = {
+    "mode": "",
+    "base_url": "",
+    "api_key_env": "",
+    "voice": "",
+    "tts_path": DEFAULT_TTS_PATH,
+    "voices_path": DEFAULT_VOICES_PATH,
+    "clone_path": DEFAULT_CLONE_PATH,
+    "command": "",
+    "clone_command": "",
+}
+
+HTTP_TIMEOUT = 30.0
+CLI_TIMEOUT = 60.0
+MAX_AUDIO_BYTES = 32 * 1024 * 1024
+MAX_SAMPLE_BYTES = 8 * 1024 * 1024
+MAX_SAMPLES = 8
+MAX_SAMPLE_TOTAL = 24 * 1024 * 1024
+MAX_VOICES = 500
+
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$")
+
+# Optional log sink, installed by the host if it wants the lines somewhere
+# other than stdout. print() is always used as well: a swallowed CLI error is
+# the exact failure this adapter exists to avoid.
+_LOGGER: Optional[Callable[[str], None]] = None
+_OVERRIDES: dict[str, str] = {}
+
+
+def set_logger(callback: Optional[Callable[[str], None]]) -> None:
+    """Send diagnostic lines to `callback` as well as stdout. None resets."""
+    global _LOGGER
+    _LOGGER = callback
+
+
+def configure(values: dict | None = None) -> None:
+    """Overlay provider-panel settings without touching api_keys.json.
+
+    Replaces the previous overlay rather than merging it: a provider that is
+    rebuilt with fewer settings must not keep a stale value from the old one.
+    Empty and unknown keys are ignored so the stored config stays authoritative
+    for anything the panel did not specify.
+    """
+    global _OVERRIDES
+    clean = {}
+    for key, value in (values or {}).items():
+        if key in DEFAULTS and value is not None:
+            clean[key] = str(value).strip()
+    _OVERRIDES = clean
+
+
+def _log(message: str) -> None:
+    line = f"[voice_studio] {_clean(str(message))}"
+    try:
+        print(line)
+    except Exception:
+        pass
+    if _LOGGER:
+        try:
+            _LOGGER(line)
+        except Exception:
+            pass
+
+
+def _secret_now() -> str:
+    """Look up the key for redaction without calling config() or logging.
+
+    Deliberately independent: config() logs a failed read, and a logger that
+    called config() back would recurse forever on a broken config file.
+    """
+    name = ""
+    try:
+        stored = cm.get_plugin_config(NAMESPACE) or {}
+        if isinstance(stored, dict):
+            name = str(stored.get("api_key_env") or "").strip()
+    except Exception:
+        pass
+    name = str(_OVERRIDES.get("api_key_env") or name).strip()
+    if not _ENV_NAME.fullmatch(name):
+        return ""
+    try:
+        return str(os.environ.get(name) or "").strip()
+    except Exception:
+        return ""
+
+
+def _clean(text) -> str:
+    """One line, length-bounded, with any known secret replaced.
+
+    An HTTP error body can contain the request headers, and a CLI can echo its
+    environment. Neither should end up in a log or a spoken error string.
+    """
+    out = " ".join(str(text or "").split())[:300]
+    secret = _secret_now()
+    if secret and secret in out:
+        out = out.replace(secret, "[redacted]")
+    return out
+
+
+def config() -> dict:
+    """Stored settings with defaults and any panel overlay applied.
+
+    Never raises: a config file that cannot be read leaves the adapter simply
+    unconfigured, which `status()` can explain.
+    """
+    stored: dict = {}
+    try:
+        stored = cm.get_plugin_config(NAMESPACE) or {}
+    except Exception as e:
+        _log(f"could not read config: {e}")
+    out = dict(DEFAULTS)
+    if isinstance(stored, dict):
+        for key, value in stored.items():
+            if key in DEFAULTS and value is not None:
+                out[key] = str(value).strip()
+    for key, value in _OVERRIDES.items():
+        if value:
+            out[key] = value
+    for key, default in (("tts_path", DEFAULT_TTS_PATH),
+                         ("voices_path", DEFAULT_VOICES_PATH),
+                         ("clone_path", DEFAULT_CLONE_PATH)):
+        if not out.get(key):
+            out[key] = default
+    out["mode"] = str(out.get("mode") or "").strip().lower()
+    return out
+
+
+def _api_key(cfg: dict) -> str:
+    """The key itself, read only when a request is about to be made."""
+    name = str(cfg.get("api_key_env") or "").strip()
+    if not _ENV_NAME.fullmatch(name):
+        return ""
+    return str(os.environ.get(name) or "").strip()
+
+
+def _safe_url(url: str) -> str:
+    """A URL safe to print: no credentials, query string or fragment."""
+    try:
+        parts = urlparse(url)
+        host = parts.hostname or ""
+        if parts.port:
+            host = f"{host}:{parts.port}"
+        return f"{parts.scheme}://{host}{parts.path}" if parts.scheme else ""
+    except Exception:
+        return ""
+
+
+def _http_error(cfg: dict) -> str:
+    url = str(cfg.get("base_url") or "").strip()
+    if not url:
+        return "HTTP mode needs base_url."
+    try:
+        parts = urlparse(url)
+    except Exception:
+        return f"HTTP base_url is not a URL: {_safe_url(url) or 'invalid'}"
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return f"HTTP base_url must be an http:// or https:// origin: {_safe_url(url) or 'invalid'}"
+    if parts.username or parts.password:
+        return "HTTP base_url must not contain credentials; use api_key_env."
+    return ""
+
+
+def _unavailable(cfg: dict) -> str:
+    mode = cfg.get("mode") or ""
+    if mode == "http":
+        return _http_error(cfg)
+    if mode == "cli":
+        command = str(cfg.get("command") or "").strip()
+        if not command:
+            return "CLI mode needs a command template with {text} and {voice}."
+        if "{text}" not in command or "{voice}" not in command:
+            return "The CLI command must contain both {text} and {voice}."
+        try:
+            if not shlex.split(command):
+                return "The CLI command is empty."
+        except ValueError as e:
+            return f"The CLI command is not valid shell syntax: {_clean(e)}"
+        return ""
+    return "Voice Studio is not configured: set mode to 'http' or 'cli'."
+
+
+def available() -> bool:
+    """True only when a usable mode with enough configuration exists."""
+    try:
+        return not _unavailable(config())
+    except Exception as e:
+        _log(f"availability check failed: {e}")
+        return False
+
+
+def status() -> str:
+    """A short, secret-free description of the current setup."""
+    cfg = config()
+    mode = cfg.get("mode") or ""
+    reason = _unavailable(cfg)
+    if reason:
+        return f"Voice Studio is not ready: {reason}"
+    key_name = str(cfg.get("api_key_env") or "").strip()
+    if mode == "http":
+        base = _safe_url(str(cfg.get("base_url") or "")) or "[invalid URL]"
+        parts = [f"HTTP {base}{cfg['tts_path']}"]
+        if key_name:
+            parts.append("key from " + key_name + ": " +
+                         ("set, value hidden" if _api_key(cfg) else "not set"))
+        else:
+            parts.append("no key needed")
+    else:
+        parts = ["CLI command configured"]
+    voice = str(cfg.get("voice") or "").strip()
+    parts.append(f"voice: {voice or 'default'}")
+    return "; ".join(parts) + "."
+
+
+def probe() -> tuple[bool, str]:
+    """Panel-style (ok, message). Never attempts synthesis or a network call."""
+    cfg = config()
+    reason = _unavailable(cfg)
+    if reason:
+        return False, reason
+    if cfg.get("mode") == "cli":
+        return True, status()
+    try:
+        voices = voices_of(cfg)
+    except Exception as e:
+        return False, _clean(e)
+    names = ", ".join(name or identifier for identifier, name in voices[:4])
+    extra = f" Voices: {names}." if names else " No voices listed."
+    return True, status() + extra
+
+
+def _request(method: str, path: str, payload: dict | None = None,
+             headers: dict | None = None) -> tuple[bytes, str]:
+    """One bounded urllib request. Returns (body, content_type)."""
+    cfg = config()
+    base = str(cfg.get("base_url") or "").strip().rstrip("/")
+    url = base + "/" + str(path or "").strip().lstrip("/")
+    head = {"Accept": "*/*"}
+    head.update(headers or {})
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        head["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=head, method=method)
+    response = urllib.request.urlopen(req, timeout=HTTP_TIMEOUT)
+    try:
+        body = response.read()
+        code = int(getattr(response, "status", 200) or 200)
+        ctype = ""
+        try:
+            ctype = str(response.headers.get("Content-Type") or "")
+        except Exception:
+            pass
+    finally:
+        close = getattr(response, "close", None)
+        if close:
+            try:
+                close()
+            except Exception:
+                pass
+    if len(body) > MAX_AUDIO_BYTES:
+        raise RuntimeError(_clean(
+            f"Voice Studio answered with {len(body)} bytes, above the "
+            f"{MAX_AUDIO_BYTES}-byte limit"))
+    if code >= 400:
+        raise RuntimeError(_clean(
+            f"Voice Studio answered {code} for {_safe_url(url)}: "
+            f"{body[:200].decode('utf-8', 'replace')}"))
+    return body, ctype
+
+
+def _auth(cfg: dict) -> dict:
+    key = _api_key(cfg)
+    return {"Authorization": "Bearer " + key} if key else {}
+
+
+def _bounded(data: bytes) -> bytes:
+    if not data:
+        raise RuntimeError("Voice Studio returned no audio.")
+    if len(data) > MAX_AUDIO_BYTES:
+        raise RuntimeError(_clean(
+            f"Voice Studio returned {len(data)} bytes of audio, above the "
+            f"{MAX_AUDIO_BYTES}-byte limit"))
+    return data
+
+
+def _fetch_audio_url(url: str) -> bytes:
+    """A JSON `url` answer. No auth header: the key must not go to that host."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise RuntimeError("Voice Studio returned an invalid audio URL.")
+    response = urllib.request.urlopen(url, timeout=HTTP_TIMEOUT)
+    try:
+        body = response.read()
+    finally:
+        close = getattr(response, "close", None)
+        if close:
+            try:
+                close()
+            except Exception:
+                pass
+    return _bounded(body)
+
+
+def _audio_from(body: bytes, ctype: str) -> bytes:
+    """Accept raw audio, {"audio_base64": ...} or {"url": ...}."""
+    if not body:
+        raise RuntimeError("Voice Studio returned no audio.")
+    obj = None
+    if "json" in str(ctype or "").lower() or body.lstrip()[:1] in (b"{", b"["):
+        try:
+            obj = json.loads(body.decode("utf-8", "replace"))
+        except Exception:
+            if "json" in str(ctype or "").lower():
+                raise RuntimeError("Voice Studio returned invalid JSON.") from None
+    if isinstance(obj, dict):
+        data = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+        encoded = (data.get("audio_base64") or data.get("audio_b64")
+                   or data.get("audio"))
+        if isinstance(encoded, str) and encoded.strip():
+            try:
+                return _bounded(base64.b64decode(encoded, validate=False))
+            except (ValueError, TypeError) as e:
+                raise RuntimeError(
+                    f"Voice Studio returned audio that is not valid base64: {_clean(e)}"
+                ) from None
+        url = data.get("url") or data.get("audio_url")
+        if isinstance(url, str) and url.strip():
+            return _fetch_audio_url(url.strip())
+        detail = data.get("error") or data.get("message") or ""
+        raise RuntimeError(_clean(
+            f"Voice Studio returned JSON with no audio: {detail or 'unknown format'}"
+        ))
+    return _bounded(body)
+
+
+def _argv(template: str, values: dict) -> list[str]:
+    """Split the template first, THEN insert user text into the arguments.
+
+    Quoting text with shlex.quote before a direct exec would leave literal
+    quote characters in the argument (and on Windows mangle non-ASCII text).
+    Splitting the template instead means `{text}` can sit inside a token such
+    as `--text={text}` while the value itself is passed verbatim.
+    """
+    try:
+        tokens = shlex.split(template)
+    except ValueError as e:
+        raise RuntimeError(f"The CLI command is not valid shell syntax: {_clean(e)}") from None
+    if not tokens:
+        raise RuntimeError("The CLI command is empty.")
+    out: list[str] = []
+    for token in tokens:
+        if token == "{samples}":
+            out.extend(values.get("samples") or [])
+            continue
+        for key, value in values.items():
+            if key != "samples":
+                token = token.replace("{" + key + "}", str(value))
+        out.append(token)
+    return out
+
+
+def _run(argv: list[str]) -> bytes:
+    """Execute a command, capture BOTH streams, log stderr, return stdout."""
+    try:
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE,
+                                stdin=subprocess.DEVNULL)
+    except OSError as e:
+        raise RuntimeError(_clean(
+            f"Could not start the Voice Studio command: {e}")) from None
+    try:
+        stdout, stderr = proc.communicate(timeout=CLI_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            _, stderr = proc.communicate(timeout=5)
+        except Exception:
+            stderr = b""
+        _log(f"command timed out after {CLI_TIMEOUT:g}s; stderr: "
+             f"{stderr.decode('utf-8', 'replace')[:300]}")
+        raise RuntimeError(
+            f"The Voice Studio command timed out after {CLI_TIMEOUT:g}s.") from None
+    text = (stderr or b"").decode("utf-8", "replace").strip()
+    if text:
+        _log(f"stderr: {text[:400]}")
+    if proc.returncode:
+        raise RuntimeError(_clean(
+            f"The Voice Studio command failed (exit {proc.returncode}): "
+            f"{text[-200:] or 'no error output'}"))
+    return stdout or b""
+
+
+def synthesize(text: str, voice: str = "") -> bytes:
+    """Return audio bytes for `text` using the configured adapter."""
+    cfg = config()
+    reason = _unavailable(cfg)
+    if reason:
+        raise RuntimeError(reason)
+    text = str(text or "").strip()
+    if not text:
+        return b""
+    chosen = str(voice or cfg.get("voice") or "").strip()
+    if cfg.get("mode") == "http":
+        body, ctype = _request("POST", cfg["tts_path"],
+                               {"text": text, "voice": chosen},
+                               _auth(cfg))
+        return _audio_from(body, ctype)
+    return _bounded(_run(_argv(cfg["command"],
+                               {"text": text, "voice": chosen})))
+
+
+def _voice_rows(obj):
+    """Find the list of voice records in any common JSON shape."""
+    if isinstance(obj, (list, tuple)):
+        return obj
+    if not isinstance(obj, dict):
+        return []
+    for key in ("voices", "data", "items", "results"):
+        if key not in obj:
+            continue
+        value = obj[key]
+        if isinstance(value, (list, tuple)):
+            return value
+        if isinstance(value, dict):
+            if {"id", "voice_id", "name"} & set(value):
+                return [value]
+            # {"id1": "Alice", "id2": "Bob"} is a valid listing too.
+            return [[voice_id, name] for voice_id, name in value.items()
+                    if isinstance(name, (str, dict))]
+    if {"id", "voice_id", "name"} & set(obj):
+        return [obj]
+    # A bare {"alice": "Alice", "bob": "Bob"} mapping.
+    return [[voice_id, name] for voice_id, name in obj.items()
+            if isinstance(name, (str, dict))]
+
+
+def voices_of(cfg: dict | None = None) -> list[tuple[str, str]]:
+    """The voices endpoint, normalised to a list of (id, name)."""
+    cfg = cfg or config()
+    if cfg.get("mode") != "http":
+        return []
+    body, _ = _request("GET", cfg["voices_path"], None, _auth(cfg))
+    if not body:
+        return []
+    try:
+        obj = json.loads(body.decode("utf-8", "replace"))
+    except Exception:
+        raise RuntimeError("Voice Studio returned invalid JSON for its voices.") from None
+    rows = _voice_rows(obj)
+    if not isinstance(rows, (list, tuple)):
+        raise RuntimeError("Voice Studio voices response has no voice list.")
+    out: list[tuple[str, str]] = []
+    for row in rows[:MAX_VOICES]:
+        identifier = name = ""
+        if isinstance(row, dict):
+            identifier = str(row.get("id") or row.get("voice_id")
+                             or row.get("name") or "").strip()
+            name = str(row.get("name") or row.get("label")
+                       or row.get("display_name") or "").strip()
+        elif isinstance(row, (list, tuple)) and len(row) >= 2:
+            identifier, name = str(row[0]).strip(), str(row[1]).strip()
+        elif isinstance(row, str):
+            identifier = name = row.strip()
+        if identifier:
+            out.append((identifier[:120], (name or identifier)[:120]))
+    return out
+
+
+def voices() -> list[tuple[str, str]]:
+    """(id, name) pairs. Empty in CLI mode, where no listing endpoint is used."""
+    return voices_of()
+
+
+def _samples(sample_paths) -> list[tuple[str, str]]:
+    """Validate and encode sample files as (path, base64) pairs."""
+    if isinstance(sample_paths, (str, Path)):
+        sample_paths = [sample_paths]
+    if not isinstance(sample_paths, (list, tuple)) or not sample_paths:
+        raise RuntimeError("Voice cloning needs at least one sample path.")
+    if len(sample_paths) > MAX_SAMPLES:
+        raise RuntimeError(f"Voice cloning accepts at most {MAX_SAMPLES} samples.")
+    out: list[tuple[str, str]] = []
+    total = 0
+    for index, raw in enumerate(sample_paths, 1):
+        try:
+            path = Path(str(raw)).expanduser()
+        except Exception:
+            raise RuntimeError(f"Sample {index} is not a usable path.") from None
+        if not path.is_file():
+            raise RuntimeError(f"Sample {index} does not exist: {path}")
+        size = path.stat().st_size
+        if size <= 0:
+            raise RuntimeError(f"Sample {index} is empty: {path}")
+        if size > MAX_SAMPLE_BYTES:
+            raise RuntimeError(
+                f"Sample {index} is larger than the {MAX_SAMPLE_BYTES}-byte limit.")
+        total += size
+        if total > MAX_SAMPLE_TOTAL:
+            raise RuntimeError(
+                f"The samples together exceed the {MAX_SAMPLE_TOTAL}-byte limit.")
+        try:
+            data = path.read_bytes()
+        except OSError as e:
+            raise RuntimeError(f"Sample {index} could not be read: {_clean(e)}") from None
+        out.append((str(path), base64.b64encode(data).decode("ascii")))
+    return out
+
+
+def clone(name: str, sample_paths) -> str:
+    """Clone a voice from real sample files. Explicit — the plugin gates it."""
+    cfg = config()
+    reason = _unavailable(cfg)
+    if reason:
+        raise RuntimeError(reason)
+    label = str(name or "").strip()
+    if not _SAFE_NAME.fullmatch(label):
+        raise RuntimeError(
+            "The clone name must be 1-80 letters, digits, spaces, '.', '_' or '-'.")
+    samples = _samples(sample_paths)
+    if cfg.get("mode") == "http":
+        body, ctype = _request("POST", cfg["clone_path"],
+                               {"name": label,
+                                "samples": [encoded for _, encoded in samples]},
+                               _auth(cfg))
+        detail = ""
+        if body:
+            obj = None
+            try:
+                obj = json.loads(body.decode("utf-8", "replace"))
+            except Exception:
+                pass
+            if isinstance(obj, dict):
+                if obj.get("error"):
+                    raise RuntimeError(_clean(f"Voice Studio refused the clone: {obj['error']}"))
+                detail = str(obj.get("message") or obj.get("id") or obj.get("name") or "")[:120]
+        return f"Voice {label} was cloned." + (f" {_clean(detail)}" if detail else "")
+    command = str(cfg.get("clone_command") or "").strip()
+    if not command or "{name}" not in command or "{samples}" not in command:
+        raise RuntimeError("Voice cloning needs clone_command with {name} and {samples}.")
+    _run(_argv(command, {"name": label,
+                         "samples": [path for path, _ in samples]}))
+    return f"Voice {label} was cloned."

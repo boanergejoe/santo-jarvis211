@@ -34,6 +34,10 @@ runtime data are listed in `.gitignore`.
 | Commands and conversation context | The active AI provider | Text commands from the phone enter the same conversation as spoken ones. |
 | Uploaded files | Your desktop; then possibly the active provider or a plugin | When the assistant reads or acts on them. |
 | Search queries, e-mail/calendar requests, smart-home commands | Only the plugins you configure and enable | Plugin-dependent; each plugin uses credentials you supply. |
+| Tool names and arguments sent to an MCP server | Only a server you configured yourself | Every call waits for a fresh Yes/No confirmation; the model cannot approve it. |
+| Calendar event details | Google Calendar, after you complete OAuth yourself | Listing is read-only; create and delete wait for a fresh confirmation. |
+| Text sent to a VoiceStudio/OmniVoice service | The local endpoint or CLI you configured | No key is stored in the app; an env-var name is stored instead. |
+| Knowledge-folder excerpts | The active model, only when you ask | The lexical index stays on this device; excerpts are bounded before they enter a prompt. |
 
 Third-party providers process data under their own terms and retention rules.
 S.A.N.T.O does not operate those services and cannot promise their deletion
