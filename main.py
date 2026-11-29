@@ -961,21 +961,23 @@ class JarvisLive:
         confirm decision parks the real execution behind the on-screen button;
         the caller never also runs it inline.
         """
-        from core import access_policy, outcome
+        from core import access_policy, guardian, outcome
         parameters = parameters or {}
         src = access_policy.current_source()
         try:
             # The source is bound here too, so a screen action taken INSIDE a
             # plugin keeps the role of the ingress that started the chain.
             with access_policy.source_context(src):
-                checked = access_policy.guard(
+                checked = guardian.guard(
                     src, name, parameters,
                     run=lambda: self._run_tool_for_plugin_unchecked(name, parameters))
                 if checked.allowed:
-                    return self._run_tool_for_plugin_unchecked(name, parameters)
+                    # guardian.guard already ran the callable on allow, and on
+                    # confirm parked that same callable behind the human gate.
+                    return checked.response or outcome.failed(name, "no result")
                 return checked.response or outcome.failed(name, "not allowed")
         except Exception as e:
-            return outcome.failed(name, f"policy check failed: {e}")
+            return outcome.failed(name, f"guardian check failed: {e}")
 
     def _run_tool_for_plugin_unchecked(self, name: str, parameters: dict) -> str:
         # Failures are written in core/outcome's vocabulary, because that is what
@@ -1717,13 +1719,19 @@ class JarvisLive:
         # one safely and applies confirm centrally in _run_tool_for_plugin.
         _src = getattr(self, "_tool_source", "voice")
         try:
-            from core import access_policy
+            from core import access_policy, guardian
             _pol = access_policy.decide(_src, name, args)
-            if _pol.decision == "deny":
+            # The Guardian is independent of the editable policy: a hard deny
+            # here stops the call before any executor work, including when the
+            # global emergency stop is engaged. A confirm decision stays with
+            # the tool's own gate on this path (see the comment above).
+            _guard = guardian.decide(_src, name, args)
+            _blocked = _pol if _pol.decision == "deny" else _guard
+            if _blocked.decision == "deny":
                 return types.FunctionResponse(
                     id=fc.id, name=name,
                     response={"result": f"status=failed action={name} reason=\"not allowed: "
-                                        f"{_pol.reason}\" -- This did NOT happen. Do not claim it did."})
+                                        f"{_blocked.reason}\" -- This did NOT happen. Do not claim it did."})
         except Exception:
             pass
 

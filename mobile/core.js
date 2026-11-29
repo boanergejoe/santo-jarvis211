@@ -874,6 +874,7 @@ async function connect() {
         if (!m.key || m.key === _confirmKey) _dismissConfirm();
         break;
       case 'content':        _renderContent({ ...m, kind: 'content' }); break;
+      case 'graph':          _renderContent({ title: 'Knowledge graph', text: m.text || '', kind: 'content' }); break;
       case 'review':         _renderReview({ ...m, kind: 'review' }); break;
       case 'quiz':           _renderQuiz({ ...m, kind: 'quiz' }); break;
       case 'quiz_clear':     closePanel(); break;

@@ -105,6 +105,7 @@ class MainWindow(QMainWindow):
     _log_sig        = pyqtSignal(str)
     _state_sig      = pyqtSignal(str)
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
+    _graph_sig      = pyqtSignal(object)     # knowledge graph snapshot, from a worker
     _engineering_sig = pyqtSignal(object)    # Project Lab preview snapshot, from a worker
     _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
@@ -442,6 +443,7 @@ class MainWindow(QMainWindow):
         self._log_sig.connect(self._log.append_log)
         self._state_sig.connect(self._apply_state)
         self._content_sig.connect(self._show_content)
+        self._graph_sig.connect(self._show_graph)
         self._engineering_sig.connect(self._show_engineering)
         self._codejob_sig.connect(self._show_code_job)
         self._reconfig_sig.connect(self._show_setup)
@@ -2035,6 +2037,29 @@ class MainWindow(QMainWindow):
             self._content_display.textCursor().MoveOperation.Start
         )
         self._reveal_below_hud(self._content_panel, 220)
+
+    def _show_graph(self, snapshot) -> None:
+        """Slot — runs on the Qt main thread. Draw the bounded graph as plain
+        text in the existing content panel; no second window and no widget from
+        a worker thread."""
+        snap = snapshot if isinstance(snapshot, dict) else {}
+        nodes = snap.get("nodes") or []
+        edges = snap.get("edges") or []
+        lines = [f"{len(nodes)} facts, {len(edges)} connections", ""]
+        for node in nodes[:60]:
+            if not isinstance(node, dict):
+                continue
+            lines.append(f"• {node.get('label', '')[:60]}  [{node.get('type', 'note')}]")
+        by_id = {n.get("id"): n.get("label", "") for n in nodes if isinstance(n, dict)}
+        if edges:
+            lines += ["", "Connections:"]
+        for edge in edges[:120]:
+            if not isinstance(edge, dict):
+                continue
+            a = by_id.get(edge.get("from"), "?")
+            b = by_id.get(edge.get("to"), "?")
+            lines.append(f"{a} —{edge.get('kind', '')}→ {b}")
+        self._show_content("Knowledge graph", "\n".join(lines)[:4000])
 
     # ── the coding agent, live ───────────────────────────────────────────────
     # The panel under the head shows a coding job while it runs: what was asked,

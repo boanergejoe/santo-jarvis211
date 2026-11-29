@@ -330,6 +330,17 @@ class JarvisUI:
         self._win._content_sig.emit(title, text)
         self._to_phone("content", {"title": title, "text": text})
 
+    def show_graph(self, snapshot) -> None:
+        """Thread-safe: draw a bounded knowledge-graph snapshot on the Qt thread
+        and send a plain-text summary to connected phones."""
+        snap = dict(snapshot or {})
+        self._win._graph_sig.emit(snap)
+        nodes = snap.get("nodes") or []
+        edges = snap.get("edges") or []
+        text = "\n".join(f"• {n.get('label', '')[:60]}" for n in nodes[:30]
+                         if isinstance(n, dict))
+        self._to_phone("graph", {"text": f"{len(nodes)} facts, {len(edges)} connections\n{text}"})
+
     def show_engineering(self, snapshot) -> None:
         """Thread-safe: open/refresh the interactive Project Lab preview.
 
