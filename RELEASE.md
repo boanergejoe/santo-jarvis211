@@ -7,6 +7,41 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-29
 
+### Unreleased on `main` — reference hologram and phone settings parity
+
+The work below is on `main` but **has not been tagged or released**. `v1.1.13`
+stays the published release; its tag and assets are not rewritten.
+
+- The HUD centrepiece is now the exact hologram design from
+  [AbuZar-Ansarii/Jarvis](https://github.com/AbuZar-Ansarii/Jarvis) (MIT, commit
+  `c1f5fb5`; full notice in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)):
+  the translucent Iron Man suit over an emitter pedestal, the levitating Arc
+  Reactor sphere, and the two combined as the Stark hub. `core/hologram.py`
+  paints it on the desktop with QPainter; `mobile/avatar.js` paints the same
+  layers with Canvas2D in both the PWA and the APK's standalone WebView. The five
+  original PNG layers ship in `assets/hologram/`, `mobile/hologram/` and the
+  APK's bundled `standalone/hologram/`. Saved `hud_style` values keep their
+  meaning (`face → suit`, `core → arc`, `dual → hub`). No WebGL, Flutter or new
+  pip dependency is added, and no fake telemetry or stock imagery is introduced.
+- The phone shows the same settings surface as the desktop. A gear button opens
+  a drawer covering hologram, assistant, controls, audio, engine, plugins,
+  memory, devices and tasks. Authenticated `GET /api/desktop-settings` returns a
+  read-only, `no-store` snapshot of real desktop values built by
+  `memory.config_manager.desktop_settings_summary()`; desktop-owned values are
+  labelled "Desktop-managed" instead of pretending to be editable. The phone
+  persists only `santo_hologram_style` locally. API keys, tokens, pairing IDs
+  and provider credentials are never sent to or cached by the PWA.
+- The PWA shell cache moves to `santo-shell-v10` and pre-caches the five
+  hologram layers, so installed clients get the new design offline. API calls,
+  uploads, downloads and settings snapshots are still never cached.
+- Coverage: `test_hologram_portrait.py`, `test_shell_routes.py`,
+  `test_pwa_browser.py` and `test_standalone_ui.py` exercise both renderers, the
+  authenticated settings route and all three style controls. CI must be green
+  before a tag is cut. Physical-device QA remains pending: the attached Infinix
+  X669 stayed ADB unauthorized/offline.
+
+### Published releases
+
 - `v1.1.13` is **published** at
   <https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.13>. It was
   tagged at `826ec28`; the full CI matrix passed in run `46238348740` (all seven

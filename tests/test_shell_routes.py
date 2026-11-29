@@ -3,6 +3,7 @@
 Run from the repo root with:  python tests/test_shell_routes.py
 """
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -21,6 +22,8 @@ checks = [
     ("/sw.js", 200, "application/javascript"),
     ("/icon-192.png", 200, "image/png"),
     ("/icon-maskable-512.png", 200, "image/png"),
+    ("/hologram/jarvis_core_cyan.png", 200, "image/png"),
+    ("/api/desktop-settings", 401, "application/json"),
 ]
 ok = True
 for path, status, ctype in checks:
@@ -39,6 +42,23 @@ for path, status, ctype in checks:
     except Exception as e:
         print(f"FAIL {path}: {type(e).__name__}: {e}")
         ok = False
+
+# Authenticated desktop-settings should be no-store and non-secret.
+try:
+    srv._tokens["test-settings-token"] = time.time()
+    r = client.get("/api/desktop-settings", headers={"Authorization": "Bearer test-settings-token"})
+    good = r.status_code == 200 and "no-store" in r.headers.get("cache-control", "").lower()
+    body = r.json() if good else {}
+    # Basic secret-safety smoke check: no key/token fields.
+    dumped = str(body).lower()
+    no_secrets = "api_key" not in dumped and "token" not in dumped and "secret" not in dumped
+    good = good and no_secrets and isinstance(body.get("hologram"), dict)
+    print(f"{'PASS' if good else 'FAIL'} /api/desktop-settings auth: {r.status_code} {r.headers.get('cache-control')}")
+    ok &= good
+except Exception as e:
+    print(f"FAIL /api/desktop-settings auth: {type(e).__name__}: {e}")
+    ok = False
+
 client.close()
 print("ALL_OK" if ok else "SOME_FAILED")
 raise SystemExit(0 if ok else 1)

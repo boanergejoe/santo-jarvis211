@@ -1,8 +1,10 @@
-"""Tests for the v1.1.13 human-hologram portrait.
+"""Tests for the reference hologram projection port.
 
-The source checks run everywhere, including headless Linux CI. The render check
-uses QImage directly (no QWidget, no event loop) and skips cleanly if Qt cannot
-be imported at all.
+The filename is kept for runner compatibility with v1.1.13; the old warm-skin
+portrait has been replaced by the MIT-licensed Iron Man suit and Arc Reactor
+design from AbuZar-Ansarii/Jarvis. Source checks run everywhere; the render
+check uses QImage directly (no QWidget, no event loop) and skips cleanly if Qt
+cannot be imported.
 """
 import sys
 import unittest
@@ -11,83 +13,133 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+ART = ("jarvis_core_cyan.png", "jarvis_core_gold.png",
+       "jarvis_male_hologram.png", "jarvis_male_hologram_purple.png",
+       "jarvis_male_hologram_gold.png")
+
 
 def _read(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-class HologramSourceTests(unittest.TestCase):
-    def test_desktop_renderer_lights_real_geometry(self):
-        src = _read("core/avatar.py").lower()
+class ReferenceHologramSourceTests(unittest.TestCase):
+    def test_desktop_renderer_matches_reference_layers(self):
+        src = _read("core/hologram.py").lower()
         for token in (
-            "_skin_warm", "_hair_warm", "def _paint_hair",
-            "def _paint_hair_strands", "sclera", "catchlight",
-            "nose landmarks", "lower-lip highlight", "qradialgradient",
+            "jarvis_male_hologram.png", "jarvis_core_cyan.png",
+            "jarvis_core_gold.png", "emitter pedestal", "torso rings",
+            "chest arc reactor", "42 radial", "orbital rings",
+            "raster scanlines", "crossfaded", "0x00, 0xe5, 0xff",
+            "0xba, 0x68, 0xc8", "0xff, 0xb3, 0x00",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, src)
 
-    def test_phone_renderer_uses_the_same_portrait_language(self):
+    def test_phone_renderer_uses_the_same_projection_language(self):
         src = _read("mobile/avatar.js").lower()
         for token in (
-            "hairv", "skinrgb", "hairrgb", "createradialgradient",
-            "catchlight", "nostril shadows", "lips keep the articulation",
-            "projection scaffolding",
+            "hologram/", "jarvis_male_hologram.png", "jarvis_core_cyan.png",
+            "setstyle", "drawpedestal", "drawtorso", "drawarc",
+            "42 radial", "raster scanlines", "crossfade",
+            "santo_hologram_style",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, src)
 
-    def test_stage_adds_a_projection_scan_without_touching_controls(self):
+    def test_original_artwork_is_staged_for_every_shell(self):
+        for rel in ("assets/hologram", "mobile/hologram",
+                    "android/app/src/main/assets/standalone/hologram"):
+            base = ROOT / rel
+            for name in ART:
+                with self.subTest(path=rel, name=name):
+                    path = base / name
+                    self.assertTrue(path.is_file(), f"missing {path}")
+                    self.assertGreater(path.stat().st_size, 10000)
+
+    def test_third_party_notice_is_present(self):
+        notice = _read("THIRD_PARTY_NOTICES.md")
+        self.assertIn("AbuZar-Ansarii/Jarvis", notice)
+        self.assertIn("Copyright (c) 2026 AbuZar Ansarii", notice)
+        self.assertIn("MIT License", notice)
+
+    def test_stage_scan_and_offline_hologram_assets(self):
         html = _read("mobile/index.html")
         self.assertIn("#avatar-stage::after", html)
         self.assertIn("pointer-events: none", html)
         self.assertIn("repeating-linear-gradient", html)
-
-    def test_installed_pwas_get_the_new_shell(self):
         sw = _read("mobile/sw.js")
-        self.assertIn("const CACHE = 'santo-shell-v9';", sw)
-        self.assertIn("'/avatar.js'", sw)
+        self.assertIn("const CACHE = 'santo-shell-v10';", sw)
+        for name in ART:
+            self.assertIn(f"'/hologram/{name}'", sw)
 
-    def test_hud_button_names_the_new_portrait(self):
+    def test_hud_button_names_the_reference_projections(self):
         src = _read("gui/window.py")
-        self.assertIn("HUD: HOLOGRAM PORTRAIT", src)
-        self.assertIn("A lit human hologram", src)
+        self.assertIn("HUD: IRON MAN SUIT", src)
+        self.assertIn("HUD: ARC REACTOR", src)
+        self.assertIn("HUD: STARK HUB", src)
+        self.assertIn("translucent Stark suit", src)
+
+    def test_old_hud_config_values_keep_their_meaning(self):
+        from core.hologram import HoloAvatar
+        self.assertEqual(HoloAvatar.style_for("face"), "suit")
+        self.assertEqual(HoloAvatar.style_for("core"), "arc")
+        self.assertEqual(HoloAvatar.style_for("dual"), "hub")
+        self.assertEqual(HoloAvatar.style_for("unknown"), "suit")
 
 
 class HologramRenderTests(unittest.TestCase):
-    def test_portrait_paints_a_lit_volume(self):
+    def _render(self, style: str, speaking: bool = False):
         try:
+            from PyQt6.QtCore import QRectF
             from PyQt6.QtGui import QColor, QImage, QPainter
-            from core.avatar import HoloAvatar
+            from core.hologram import HoloAvatar
         except Exception as exc:  # pragma: no cover - depends on the runner
             self.skipTest(f"Qt renderer unavailable: {exc}")
 
-        bg = QColor(0, 5, 10)
         img = QImage(320, 360, QImage.Format.Format_ARGB32)
-        img.fill(bg)
+        img.fill(QColor(0, 0, 0))
         avatar = HoloAvatar()
-        for _ in range(12):
-            avatar.step(1 / 60, 0.22, speaking=True, state="LISTENING")
+        for _ in range(24):
+            avatar.step(1 / 60, 0.35, speaking=speaking,
+                        state="LISTENING", style=style)
         painter = QPainter(img)
         try:
-            avatar.paint(painter, 160, 145, 108,
-                         QColor(87, 215, 255), QColor(167, 139, 250), bg)
+            avatar.paint(painter, QRectF(10, 10, 300, 300), style=style)
         finally:
             painter.end()
+        return img
 
-        colours = set()
-        warm_pixels = 0
-        for y in range(30, 300, 5):
-            for x in range(40, 280, 5):
-                colours.add(img.pixel(x, y))
+    def test_suit_paints_cyan_reference_layers(self):
+        img = self._render("suit")
+        colours, cyan = set(), 0
+        for y in range(0, 360, 5):
+            for x in range(0, 320, 5):
                 c = img.pixelColor(x, y)
-                # A cyan theme must not repaint the face blue: skin stays warm.
-                if (c.red() > c.green() + 2 and c.green() >= c.blue() - 3
-                        and c.red() > 60):
-                    warm_pixels += 1
-        self.assertGreater(len(colours), 40, "portrait should have lit shading")
-        self.assertGreater(warm_pixels, 80,
-                           "the face should have warm skin under a cyan theme")
+                colours.add(img.pixel(x, y))
+                if c.blue() > 140 and c.green() > 120 and c.red() < 100:
+                    cyan += 1
+        self.assertGreater(len(colours), 100, "suit should have lit layers")
+        self.assertGreater(cyan, 20, "the suit should read as cyan projection art")
+
+    def test_arc_sphere_paints_the_gold_speaking_state(self):
+        img = self._render("arc", speaking=True)
+        colours, gold = set(), 0
+        for y in range(0, 360, 5):
+            for x in range(0, 320, 5):
+                c = img.pixelColor(x, y)
+                colours.add(img.pixel(x, y))
+                if c.red() > 150 and c.green() > 100 and c.blue() < 100:
+                    gold += 1
+        self.assertGreater(len(colours), 100, "sphere should have lit layers")
+        self.assertGreater(gold, 10, "the speaking sphere should shift to gold")
+
+    def test_hub_composites_both_projections(self):
+        img = self._render("hub")
+        colours = set()
+        for y in range(0, 360, 5):
+            for x in range(0, 320, 5):
+                colours.add(img.pixel(x, y))
+        self.assertGreater(len(colours), 100, "hub should draw suit and reactor")
 
 
 if __name__ == "__main__":

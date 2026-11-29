@@ -14,12 +14,15 @@ That script installs nothing. It runs `py_compile`, `node --check` (including
 the APK's standalone JavaScript), the PWA route smoke test, the versioned
 protocol/ticket/revocation test, paired-device persistence, the HTTPS
 QR/manual-URL test, and two real Chromium browser suites. The remote PWA suite
-checks that the 3-D head paints at every viewport width, that its state follows
-the desktop, and that content/review/quiz panels reach the phone and return quiz
-answers as commands. The standalone suite loads the exact APK shell with a fake
-native bridge and checks no-key state, live key rejection, BYOK save, chat, local
-history, phone-permission rows, Allow/Deny approvals, tool results, the bundled
-avatar and review/quiz panels without a desktop or a real key.
+checks that the reference hologram paints at every viewport width, that its
+state follows the desktop, that the settings drawer mirrors the desktop
+categories and persists only the hologram style, and that content/review/quiz
+panels reach the phone and return quiz answers as commands. The standalone suite
+loads the exact APK shell with a fake native bridge and checks no-key state,
+live key rejection, BYOK save, chat, local history, phone-permission rows,
+Allow/Deny approvals, tool results, the bundled avatar and its offline hologram
+layers, the three style buttons and review/quiz panels without a desktop or a
+real key.
 First-time browser setup:
 
 ```bash
@@ -44,6 +47,7 @@ cannot be installed; the Python-side checks still run.
 | `python tests/run_all.py` after the `v1.1.11` tool additions | Windows, project `.venv`, headless Chromium | `ALL_OK`; 27 native tool declarations, shared-storage setting disclosure, search-then-play prompt guidance, canonical-path checks, icon resources and all earlier key/permission/panel checks pass |
 | `python tests/run_all.py` after the `v1.1.12` reference-gap ports | Windows, project `.venv`, `SANTO_SKIP_BROWSER=1` | `ALL_OK`; 137 Python files compile, 20 new reference-gap tests pass with no network/model/display, 7 headless HUD/audio tests pass, and plugin discovery reports 19 active plugins |
 | `python tests/run_all.py` after the `v1.1.13` hologram portrait | Windows, project `.venv`, `SANTO_SKIP_BROWSER=1`, then separate browser suites | `ALL_OK`; 138 Python files compile, 6 new hologram tests pass including a QImage render check, `node --check mobile/avatar.js` passes, and the source checks confirm the `santo-shell-v9` cache bump. The Chromium remote-PWA and standalone-shell suites both pass; the phone canvas reports painted and warm-toned face pixels, and a QImage render check confirms warm skin survives a cyan desktop theme |
+| `python tests/run_all.py` after the unreleased reference-hologram + phone-settings work | Windows, project `.venv`, headless Chromium | `ALL_OK`; QImage render checks confirm the suit, Arc sphere and hub paint distinct cyan/gold layers, `test_shell_routes.py` verifies the allowlisted hologram route and the authenticated no-store settings endpoint, the PWA suite confirms 31 settings fields, three style buttons and `santo-shell-v10` with all five PNGs cached offline, and the standalone suite confirms the bundled style controls. Physical-device QA remains pending. |
 | CI matrix after the `v1.1.13` commit | GitHub Actions `826ec28`, run `46238348740` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; 7/7 jobs green, including hologram tests, full browser suites and Android `assembleDebug` |
 | CI matrix after the `v1.1.12` commit | GitHub Actions `d1bf6f9`, run `46215349500` | `success` on Windows/macOS/Linux with Python 3.11 and 3.14; full browser suites, new gap tests and Android `assembleDebug` all passed |
 | Phone avatar + assistant panels | Same Chromium run | `ALL_OK`; head paints at 320–1440px, follows sleep state, panel/quiz events render and quiz answers return as commands |

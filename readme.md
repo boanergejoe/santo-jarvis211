@@ -81,9 +81,9 @@ It's not just an assistant — it's an extension of your digital life.
 | 🌙 Quiet Hours | A window in which nothing unprompted speaks. What you set for an exact time still does |
 | 🛰️ Command-Center HUD | Glass panels, ring gauges, network sparkline, a transcript-style log and one TASKS / ROUTINES panel |
 | ⚛️ 3-D Reactor Core | A depth-cued sphere with gyro rings, drawn in software at ~5 ms a frame — the classic face is still one setting away |
-| ⚛️ Stark Hub HUD | `face → core → dual`: the hologram head floats in the Arc Reactor's projection beam, driven by one audio level, with scanlines and an energy link between them |
+| ⚛️ Stark Hub HUD | `face → core → dual`: the reference Iron Man suit is projected over its Arc Reactor emitter, driven by one audio level, with pedestal motes, torso rings and chest ripples |
 | 🫧 Arc Reactor Bubble | A draggable, always-on-top bubble that tracks the real session state and expands into a triage card when a tool has something to report |
-| 🧑‍🎤 Human Hologram Portrait | A lit human face in the HUD — real facial geometry with skin, hair and eye detail, accent-tinted and drawn in software, no GPU or extra packages |
+| 🦾 Hologram Projections | The exact AbuZar-Ansarii/Jarvis design (MIT): translucent Iron Man suit, Arc Reactor sphere, or both — QPainter on desktop, Canvas2D on phone, no GPU or extra packages |
 | 👄 Real Lip-Sync | ~50 mouth shapes a second from the audio's formants **and** the transcript — closures, spreads and rounds, not a volume meter |
 | 🌍 Language-Free Mouth | Articulation is derived by Unicode reduction, so Latin, Cyrillic and Greek scripts all work from one rule set — and scripts that hide pronunciation fall back cleanly |
 | 🙂 Facial Acting | Brows track the phrase, gaze saccades between fixations, natural blinking, a small nod on stressed syllables |
@@ -177,10 +177,12 @@ standalone replies, and no AAB for Google Play is published. See
 
 It is a full remote assistant console, not just a text remote: the phone streams
 its microphone to Gemini Live and plays the assistant's reply back through its
-own speaker (muteable per device). The same measured 3-D head the desktop shows
+own speaker (muteable per device). The same reference hologram the desktop shows
 is rendered on the phone at every screen size, animating with assistant state and
-speech; desktop content, document reviews and interactive quizzes are mirrored
-into a panel, and quiz results go back through the same command channel. One
+speech; the gear button opens a settings drawer mirroring the desktop categories
+(only the hologram style is stored on the phone), and desktop content, document
+reviews and interactive quizzes are mirrored into a panel, with quiz results
+going back through the same command channel. One
 versioned `/ws/phone` socket carries commands, logs, status, files and audio
 **in both directions**, with backoff, heartbeat and token renewal. Socket
 authentication uses a short-lived, one-time ticket, so the bearer token is not
@@ -620,6 +622,19 @@ afterwards** rather than assumed. When the prompt is declined, the QR panel says
 so on screen — the person scanning the code is looking at the HUD, not at a
 terminal.
 
+**The phone now sees the same settings surface as the desktop.** The gear button
+in the PWA header opens a drawer with the hologram, assistant, controls, audio,
+engine, plugins, memory, devices and tasks categories. It reads a `no-store`,
+Bearer-authenticated `/api/desktop-settings` snapshot built through
+`memory/config_manager.desktop_settings_summary()`; values the desktop owns are
+marked "Desktop-managed" rather than presented as phone-editable. No API key,
+token, pairing ID or provider credential is in that snapshot or cached in the
+PWA shell. The one local preference is `santo_hologram_style` (`suit`, `arc` or
+`hub`), which applies immediately to the phone renderer. The APK's standalone
+shell offers the same three styles entirely offline, with no desktop address or
+fetch. Both are unreleased work on `main`; `v1.1.13` is still the published
+build.
+
 ### ⚡ Nothing heavy is loaded for a feature you did not use
 
 `pyautogui` is 394 ms and OpenCV is 224 ms, and both were paid at **every** launch by the folder scan that discovers actions and plugins — whether or not anyone asked for a keystroke or pointed a webcam at anything.
@@ -688,16 +703,25 @@ smoothed audio level, paints the reactor first, draws the projection beam and
 scanlines between them, then paints the head last and brightest. Saved as
 `hud_style` in the normal config, so the choice survives a restart.
 
-**Human hologram portrait.** The face mode is no longer a cyan wire egg. It is
-still the same measured MediaPipe geometry and the same real-audio lip-sync, but
-it now reads as a person: a warm skin base tinted by the live accent, a dark
-hairline that follows the cranium, sclera, graded irises, pupils and
-catchlights, a nose highlight and lips that keep articulating while S.A.N.T.O
-speaks. A much quieter lattice sits on top as projection scaffolding. The phone
-PWA and the bundled standalone shell draw the same portrait with Canvas2D, and
-`mobile/sw.js` moves to `santo-shell-v9` so an installed PWA replaces its cached
-shell instead of showing the old wireframe. No stock photo, WebGL or new
-package is involved — a theme change simply repaints the hologram.
+**Reference hologram.** The HUD centrepiece is now the exact design from
+[AbuZar-Ansarii/Jarvis](https://github.com/AbuZar-Ansarii/Jarvis) (MIT; notice in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)), reimplemented in software
+rather than ported as a Flutter widget:
+
+- `suit` — the translucent Iron Man bust on an elliptical emitter pedestal, with
+  a projection beam, rising motes, torso rings, a breathing chest Arc Reactor,
+  ripples and raster scanlines;
+- `arc` — the levitating reactor sphere: 42 acoustic spikes, crossfaded core
+  artwork, three tilted orbital rings, shockwaves, flares and orbiting sparks;
+- `hub` — both together, the suit projected above its reactor.
+
+Saved `hud_style` values keep working (`face → suit`, `core → arc`,
+`dual → hub`). The desktop draws them with QPainter in `core/hologram.py`; the
+phone PWA and the APK's bundled standalone shell draw the same layers with
+Canvas2D in `mobile/avatar.js`, using the five original PNGs shipped with both.
+`mobile/sw.js` moves to `santo-shell-v10` so an installed PWA replaces its
+cached shell instead of showing the old portrait. No WebGL, Flutter or new
+package is involved — the live audio level still drives every projection.
 
 **Arc Reactor Bubble.** 🎛 **CONTROLS → ARC BUBBLE** opens a frameless,
 always-on-top Qt window. The reactor changes colour with the live state —
@@ -1029,6 +1053,12 @@ python main.py
 The canonical repository is **https://github.com/boanergejoe/santo-jarvis211.git**.
 Downloads come from [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases).
 
+- **Unreleased on `main`:** the reference Iron Man suit / Arc Reactor hologram
+  (MIT attribution in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)) and the
+  phone settings drawer mirroring the desktop categories. The phone stores only
+  `santo_hologram_style`; desktop values come from an authenticated `no-store`
+  endpoint and are marked "Desktop-managed". PWA cache `santo-shell-v10`.
+  **Not tagged or published:** `v1.1.13` remains the released build.
 - **Releases:** `v1.0.0` was source-only. [`v1.1.3`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.3) is published with a signed Android remote APK, source archives and `SHA256SUMS.txt`; the downloaded APK hash is `81ab396e8784d6a00e854d286a07cd9c6250eaa27fca75ec7652a56c8aa7f6d6`. `v1.1.4` is published for the same remote-only client. [`v1.1.5`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.5) is published with the standalone mode added, keeping the same signing identity and APK filename pattern; its downloaded APK hash is `9c660d2d8965e90d6600fe1cc8948570fcdba2943d1b8c12119a38ad0ff6d3e7`. `v1.1.6` added confirmation gates, per-device management and BYOK hardening. `v1.1.7` fixes key saving when the live model check is inconclusive and adds user-enabled screen access plus task-scoped background operation with a visible notification. `v1.1.8` makes answers honour a live-discovered model name and keeps password fields and the app's own key settings out of screen readings. `v1.1.9` saves a complete Gemini key on the phone as soon as it is entered and keeps the key visible with the reason when a live check fails; its downloaded APK hash is `47d9d329067d432f07b574659d673e10b6719fbe922e22fe1789ea952d94429a`. `v1.1.10` adds encrypted key storage for phones whose Android Keystore has no RSA; its downloaded APK hash is `1f9fdbaf1babb9310ed08d52dce27c5af05a239bf3b409f016d1349de7088c5e`. [`v1.1.11`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.11) adds native search-then-play YouTube requests, opt-in Android shared-storage file tools and a refined cyan adaptive icon; its downloaded APK hash is `2af9fd0c886af5a752fb7da801185872d3397c8d0b2e1e86d4cc7ef44096ac3a`. [`v1.1.12`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.12) completes the portable reference-capability audit: 19 auto-discovered desktop plugins, real task pause/resume/clear-transcript controls and a Qt-free triage renderer, with fake telemetry excluded; its downloaded APK hash is `eb2d2965f7dee842aa59d2586ee1a2b031a455f309737f299568a4d76bc6c752` and no native Android tools changed. [`v1.1.13`](https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.13) is **published** and rebuilds the desktop and phone voice interface as a lit human hologram while carrying the `v1.1.11`–`v1.1.12` phone behavior forward; it also moves the PWA shell cache to `santo-shell-v9`. Its downloaded APK hash is `e9aa196605b5ef7ea870012a28ea2b14b6cb60133796a6d8f6ce6dbec8e98014`; CI run `46238348740` and Release run `46238550457` both succeeded. Check [GitHub Releases](https://github.com/boanergejoe/santo-jarvis211/releases/latest) for the current build. There is no AAB and no Windows/macOS/Linux installer. `setup.py` is the desktop install path, and `python setup.py --check` is the quick integrity check used by CI. The publication, licence and mobile-client decisions are recorded in [RELEASE.md](RELEASE.md).
 - **Desktop:** clone it, run `python setup.py`, then `python main.py`. Nothing secret is committed: `config/api_keys.json`, TLS keys in `config/certs/`, OAuth tokens and learned memories are all git-ignored and stay on the machine.
 - **Phone remote and standalone:** the installable PWA lives in `mobile/` and `dashboard/server.py` serves it on the same origin as the API; `android/` holds the Kotlin app published as a direct-install APK. From `v1.1.5` that APK contains a bundled standalone shell with BYOK storage and direct HTTPS model calls, plus the unchanged remote WebView. From `v1.1.7` it also offers user-enabled screen-text access and background tasks behind a foreground-service notification. A real device needs HTTPS before the PWA can be installed — see [INSTALL-ANY-DEVICE.md](INSTALL-ANY-DEVICE.md) for the tunnel, APK and Add-to-Home-Screen steps.
@@ -1228,6 +1258,7 @@ santo-jarvis211/
 | Asset | Source | Licence |
 | --- | --- | --- |
 | `core/face_model.obj` | [MediaPipe](https://github.com/google-ai-edge/mediapipe) canonical face model — 468 vertices of measured human face geometry | Apache License 2.0 |
+| `assets/hologram/*.png`, `core/hologram.py`, `mobile/avatar.js` | [AbuZar-Ansarii/Jarvis](https://github.com/AbuZar-Ansarii/Jarvis), commit `c1f5fb5` — hologram artwork and suit / Arc Reactor projection design, reimplemented for Qt and Canvas2D; full notice in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | MIT License |
 
 ---
 

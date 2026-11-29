@@ -60,7 +60,10 @@ from PyQt6.QtWidgets import (
 )
 
 try:
-    from core.avatar import HoloAvatar
+    # The reference hologram projections replaced the measured portrait in the
+    # HUD centre. The old renderer is kept in core/avatar.py for compatibility,
+    # but only this class is drawn by gui/hud.py.
+    from core.hologram import HoloAvatar
 except Exception:      # pragma: no cover — HUD must never die over cosmetics
     HoloAvatar = None
 

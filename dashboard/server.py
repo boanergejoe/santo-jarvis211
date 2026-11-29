@@ -1235,6 +1235,23 @@ class DashboardServer:
             app.add_api_route(f"/{_icon}", _icon_route(),
                               methods=["GET"], include_in_schema=False)
 
+        _HOLOGRAM_ALLOWED = {
+            "jarvis_core_cyan.png",
+            "jarvis_core_gold.png",
+            "jarvis_male_hologram.png",
+            "jarvis_male_hologram_purple.png",
+            "jarvis_male_hologram_gold.png",
+        }
+
+        @app.get("/hologram/{name}", include_in_schema=False)
+        async def hologram_asset(name: str):
+            if name not in _HOLOGRAM_ALLOWED:
+                return JSONResponse({"error": "Not found"}, status_code=404)
+            path = STATIC_DIR / "hologram" / name
+            if not path.is_file():
+                return JSONResponse({"error": "Not found"}, status_code=404)
+            return FileResponse(path, media_type="image/png")
+
         @app.get("/", response_class=HTMLResponse)
         async def index():
             # Auth is handled client-side via sessionStorage bearer token.
@@ -1468,6 +1485,17 @@ class DashboardServer:
                     "sample_width": AUDIO_SAMPLE_WIDTH,
                 },
             })
+
+        @app.get("/api/desktop-settings")
+        async def desktop_settings(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            try:
+                from memory.config_manager import desktop_settings_summary
+                data = desktop_settings_summary()
+            except Exception:
+                data = {}
+            return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
         @app.post("/api/device-control")
         async def device_control(req: Request):

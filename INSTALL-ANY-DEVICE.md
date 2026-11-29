@@ -24,6 +24,15 @@ videos are searched then played, opt-in Android shared-storage access is
 available, and the refined cyan icon ships. Windows, macOS and Linux installers
 are not built; `python setup.py` is the supported desktop install path.
 
+**Unreleased on `main`:** the hologram is now the reference Iron Man suit / Arc
+Reactor design described in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md),
+drawn by the same QPainter and Canvas2D renderers on desktop and phone. The
+phone also has a gear button opening a settings drawer that mirrors the desktop
+categories; values the desktop owns are shown read-only as "Desktop-managed",
+and only the hologram style is stored on the phone. These changes are on `main`
+but are **not** in a published release: keep using `v1.1.13` until a new tag is
+cut. Installed PWAs pick up the change under the `santo-shell-v10` cache name.
+
 From `v1.1.5` the APK opens a chooser with two modes:
 
 - **Standalone assistant** runs on the phone with no desktop, no pairing and no
@@ -188,7 +197,11 @@ cyan icon described below are all in the published `v1.1.13` APK. These phone
 features were introduced in `v1.1.11` and carried forward unchanged; the
 `v1.1.12` capability ports are desktop/source-side only. `v1.1.13` bundles the
 lit human hologram as a renderer-only change: no native tool, permission or
-key-storage behavior changes.
+key-storage behavior changes. The unreleased work on `main` replaces it with the
+reference Iron Man suit / Arc Reactor design and adds a `HOLOGRAM` style row to
+this Settings dialog (suit, arc and the combined hub). It is still a renderer-
+only, offline-asset change: no native tool, permission or key-storage behavior
+changes, and no desktop address or fetch is involved.
 
 1. Open **Settings** and paste your own **Gemini API key**. From `v1.1.9` a
    complete key is saved on the phone immediately — you can close Settings and
@@ -259,9 +272,11 @@ the remote client for iPhone/iPad and desktop browsers.
 
 ## 4. Updating
 
-The interface version is cached under `santo-shell-v9` in `mobile/sw.js`; the
-bump replaces the old cached shell so the hologram portrait reaches installed
-PWAs after the usual “Apply update” notice.
+The interface version is cached under `santo-shell-v10` in `mobile/sw.js`; the
+bump replaces the old cached shell so the reference hologram, its five offline
+PNG layers and the new settings drawer reach installed PWAs after the usual
+“Apply update” notice. `santo-shell-v9` is the cache name in the published
+`v1.1.13`; `v10` is the unreleased change on `main`.
 When you change the HTML/CSS/JS, bump that name so devices pick up the new shell
 on their next visit; the client detects the update and offers **Apply update**.
 API calls, tokens, commands, uploads and downloads are never cached.

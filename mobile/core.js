@@ -1652,3 +1652,146 @@ async function installApp() {
   _installPrompt = null;
   _hideInstall();
 }
+
+// ── Settings drawer (desktop mirror, no secrets cached) ─────────────────────
+const _SETTINGS_STYLE_KEY = 'santo_hologram_style';
+const _HOLO_STYLES = ['suit', 'arc', 'hub'];
+
+function _getHologramStyle() {
+  try {
+    const v = localStorage.getItem(_SETTINGS_STYLE_KEY);
+    return _HOLO_STYLES.includes(v) ? v : 'suit';
+  } catch (_) { return 'suit'; }
+}
+
+function _applyHologramStyle(style) {
+  const v = _HOLO_STYLES.includes(style) ? style : 'suit';
+  try { localStorage.setItem(_SETTINGS_STYLE_KEY, v); } catch (_) {}
+  const api = window.SantoAvatar || avatar;
+  if (api && typeof api.setStyle === 'function') {
+    try { api.setStyle(v); } catch (_) {}
+  }
+  document.querySelectorAll('[data-holo-style]').forEach(btn => {
+    const on = btn.getAttribute('data-holo-style') === v;
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  return v;
+}
+
+function _fmtSettingValue(value) {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '—';
+  if (typeof value === 'string') return value.trim() ? value : '—';
+  if (Array.isArray(value)) return value.length ? value.join(', ') : '—';
+  if (typeof value === 'object') {
+    try { return JSON.stringify(value); } catch (_) { return '—'; }
+  }
+  return String(value);
+}
+
+function _getSettingPath(obj, path) {
+  return String(path || '').split('.').reduce((cur, key) => {
+    if (cur && typeof cur === 'object' && key in cur) return cur[key];
+    return undefined;
+  }, obj);
+}
+
+function _renderSettings(data) {
+  document.querySelectorAll('[data-setting]').forEach(el => {
+    const path = el.getAttribute('data-setting') || '';
+    const value = _getSettingPath(data, path);
+    if (path === 'plugins.items') {
+      const items = Array.isArray(value) ? value : [];
+      if (!items.length) { el.textContent = 'No plugins reported.'; return; }
+      el.textContent = items.map(p => {
+        const name = p && p.name ? String(p.name) : 'plugin';
+        const on = p && p.enabled ? 'on' : 'off';
+        return `${name}: ${on}`;
+      }).join(' • ');
+      return;
+    }
+    if (path === 'devices.labels') {
+      const labels = Array.isArray(value) ? value.filter(v => String(v || '').trim()) : [];
+      el.textContent = labels.length ? labels.map(v => String(v)).join(', ') : 'No labeled devices.';
+      return;
+    }
+    if (path === 'controls.turn_tuning') {
+      const t = value && typeof value === 'object' ? value : {};
+      const enabled = !!t.enabled;
+      el.textContent = enabled
+        ? `On (${t.silence_ms ?? '?'}ms silence, ${t.prefix_ms ?? '?'}ms prefix, end=${t.end_sensitivity ?? '?'}, start=${t.start_sensitivity ?? '?'})`
+        : 'Off';
+      return;
+    }
+    el.textContent = _fmtSettingValue(value);
+  });
+}
+
+async function _refreshSettings() {
+  const status = document.getElementById('settings-status');
+  if (status) { status.textContent = 'Loading desktop settings…'; status.className = 'settings-status'; }
+  const out = await _authFetch('/api/desktop-settings', {
+    method: 'GET',
+    headers: Object.assign({}, _noStore()),
+  }, 'json', _FETCH_TIMEOUT_MS);
+  const r = out.response;
+  if (r && r.ok && out.data && typeof out.data === 'object') {
+    _renderSettings(out.data);
+    if (status) { status.textContent = 'Desktop-managed values are read-only on mobile.'; status.className = 'settings-status'; }
+    return true;
+  }
+  if (status) {
+    const msg = !r ? 'Cannot load desktop settings while offline or unreachable.'
+      : (r.status === 401 ? 'Unauthorized — pair this device again to view settings.'
+      : `Could not load desktop settings (${r.status}).`);
+    status.textContent = msg;
+    status.className = 'settings-status error';
+  }
+  return false;
+}
+
+function _openSettings() {
+  const drawer = document.getElementById('settings-drawer');
+  if (!drawer) return;
+  drawer.hidden = false;
+  drawer.classList.add('open');
+  _applyHologramStyle(_getHologramStyle());
+  _refreshSettings();
+  const close = document.getElementById('settings-close');
+  if (close) close.focus({ preventScroll: true });
+}
+
+function _closeSettings() {
+  const drawer = document.getElementById('settings-drawer');
+  if (!drawer) return;
+  drawer.classList.remove('open');
+  drawer.hidden = true;
+  const btn = document.getElementById('settings-btn');
+  if (btn) btn.focus({ preventScroll: true });
+}
+
+document.getElementById('settings-btn')?.addEventListener('click', _openSettings);
+document.getElementById('settings-close')?.addEventListener('click', _closeSettings);
+document.getElementById('settings-drawer')?.addEventListener('click', (e) => {
+  if (e.target && e.target.id === 'settings-drawer') _closeSettings();
+});
+document.addEventListener('keydown', (e) => {
+  const drawer = document.getElementById('settings-drawer');
+  if (e.key === 'Escape' && drawer && !drawer.hidden) _closeSettings();
+});
+document.querySelectorAll('[data-holo-style]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const style = btn.getAttribute('data-holo-style') || 'suit';
+    _applyHologramStyle(style);
+  });
+});
+
+window.SantoSettings = {
+  open: _openSettings,
+  close: _closeSettings,
+  refresh: _refreshSettings,
+  getHologramStyle: _getHologramStyle,
+};
+
+_applyHologramStyle(_getHologramStyle());

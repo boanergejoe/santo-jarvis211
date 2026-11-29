@@ -230,15 +230,61 @@ with sync_playwright() as p:
                 "document.documentElement.style.removeProperty('--app-h');"
                 "window.dispatchEvent(new Event('resize'))")
 
-    # ── the desktop head is really rendered, not a hidden placeholder ──────
+    # ── the reference hologram is really rendered, not a hidden placeholder ─
     painted = stable_eval(
         "window.SantoAvatar && window.SantoAvatar.ready "
         "? window.SantoAvatar._painted() : 0")
-    check(painted > 5, f"3D avatar canvas paints pixels ({painted})")
-    warm = stable_eval(
+    check(painted > 5, f"hologram canvas paints pixels ({painted})")
+    cyan = stable_eval(
         "window.SantoAvatar && window.SantoAvatar.ready "
-        "? window.SantoAvatar._warmPixels() : 0")
-    check(warm > 5, f"avatar face keeps warm skin under the theme ({warm})")
+        "? window.SantoAvatar._cyanPixels() : 0")
+    check(cyan > 5, f"Iron Man suit renders in reference cyan ({cyan})")
+
+    # ── the phone exposes the desktop settings surface and style switch ────
+    page.click("#settings-btn")
+    page.wait_for_selector("#settings-drawer:not([hidden])", timeout=5000)
+    page.wait_for_function(
+        "document.querySelector('[data-setting=\"assistant.name\"]')?.textContent !== '—'",
+        timeout=5000)
+    fields = page.locator("[data-setting]").count()
+    check(fields >= 25, f"settings drawer mirrors desktop categories ({fields} fields)")
+    check("Desktop-managed" in page.locator("#settings-drawer").inner_text(),
+          "desktop-owned values are honestly marked read-only")
+    page.click("#holo-style-arc")
+    page.wait_for_function("window.SantoAvatar.getStyle() === 'arc'", timeout=5000)
+    check(stable_eval("localStorage.getItem('santo_hologram_style')") == "arc",
+          "hologram style persists locally without caching desktop settings")
+    page.click("#settings-close")
+    page.wait_for_function("document.getElementById('settings-drawer').hidden",
+                           timeout=5000)
+    page.click("#settings-btn")
+    check(page.locator("#holo-style-arc").get_attribute("aria-pressed") == "true",
+          "saved hologram style is active when the drawer reopens")
+    page.click("#settings-close")
+
+    # The drawer must not introduce horizontal overflow on a 320 px phone,
+    # even with every desktop-managed value rendered.
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.wait_for_function("window.innerWidth === 320", timeout=5000)
+    page.click("#settings-btn")
+    page.wait_for_selector("#settings-drawer:not([hidden])", timeout=5000)
+    stable_frames()
+    overflow = stable_eval("""(() => {
+      const d = document.documentElement;
+      const p = document.querySelector('.settings-panel');
+      const b = document.querySelector('.settings-body');
+      return {
+        doc: d.scrollWidth, inner: window.innerWidth,
+        panel: p ? p.getBoundingClientRect().width : 0,
+        bodyScroll: b ? b.scrollWidth - b.clientWidth : 0
+      };
+    })()""")
+    check(overflow["doc"] <= overflow["inner"] + 1
+          and overflow["panel"] <= 321
+          and overflow["bodyScroll"] <= 1,
+          f"settings drawer fits 320px with no horizontal overflow: {overflow}")
+    page.click("#settings-close")
+    page.set_viewport_size({"width": 390, "height": 844})
 
     # ── rich assistant panels mirror the desktop board ─────────────────────
     post("/test/panel", {"type": "content",

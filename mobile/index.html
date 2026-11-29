@@ -272,19 +272,100 @@
     #wake.show { display:block; color:var(--green); border-color:rgba(34,197,94,0.35); }
     #install { display:none; }
     #install.show { display:block; }
-    .btn-attach, #mic-btn, #spk-btn {
+    .btn-attach, #mic-btn, #spk-btn, #settings-btn {
       background: var(--surface); border: 1px solid var(--border); color: var(--muted);
       padding: 10px 12px; font-size: 16px; line-height:1; border-radius:12px;
       cursor:pointer; display:inline-flex; align-items:center; justify-content:center;
       flex-shrink:0; transition:opacity 0.15s, transform 0.1s, background 0.2s, border-color 0.2s;
     }
-    .btn-attach:hover, #mic-btn:hover, #spk-btn:hover { opacity:0.82; border-color:var(--accent); color:var(--accent); }
-    .btn-attach:active, #mic-btn:active { transform: scale(0.96); }
+    .btn-attach:hover, #mic-btn:hover, #spk-btn:hover, #settings-btn:hover { opacity:0.82; border-color:var(--accent); color:var(--accent); }
+    .btn-attach:active, #mic-btn:active, #settings-btn:active { transform: scale(0.96); }
     #mic-btn.recording { background:rgba(239,68,68,0.15); border-color:rgba(239,68,68,0.45); color:#ef4444; animation:mic-pulse 1s ease-in-out infinite; }
     #mic-btn.unsupported { opacity:0.4; cursor:not-allowed; }
     @keyframes mic-pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.65;transform:scale(0.97)} }
     #spk-btn.recording { background:rgba(239,68,68,0.15); border-color:rgba(239,68,68,0.45); color:#ef4444; }
     :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+    /* ── SETTINGS DRAWER ── */
+    #settings-drawer {
+      position: fixed; inset: 0; z-index: 30; display: none;
+      background: rgba(0,0,0,0.45);
+    }
+    #settings-drawer.open { display: flex; justify-content: flex-end; }
+    .settings-panel {
+      width: min(100%, 28rem); max-width: 100%; height: 100%;
+      background: rgba(10,13,20,0.98); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .settings-head {
+      display: flex; align-items: center; gap: 10px;
+      padding: 14px max(14px, env(safe-area-inset-right)) 12px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .settings-head h2 {
+      font-size: 0.75rem; font-weight: 700; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--text); margin: 0;
+    }
+    #settings-close {
+      margin-left: auto; min-height: 44px; min-width: 44px; padding: 0 12px;
+      border-radius: 10px; cursor: pointer;
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      font-size: 0.625rem; font-weight: 700; letter-spacing: 1px;
+    }
+    .settings-body {
+      flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+      padding: 12px 14px 20px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .settings-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px; min-width: 0;
+    }
+    .settings-card h3 {
+      margin: 0 0 10px; font-size: 0.625rem; font-weight: 700; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--accent);
+    }
+    .setting-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px; align-items: start; padding: 7px 0;
+      border-top: 1px solid rgba(255,255,255,0.04);
+    }
+    .setting-row:first-of-type { border-top: none; padding-top: 0; }
+    .setting-label {
+      font-size: 0.6875rem; color: var(--muted); line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+    .setting-value {
+      font-size: 0.75rem; color: var(--text); line-height: 1.35;
+      text-align: right; overflow-wrap: anywhere; min-width: 0;
+    }
+    .setting-managed {
+      display: inline-block; margin-top: 4px; font-size: 0.5625rem;
+      font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;
+      color: var(--muted); opacity: 0.85;
+    }
+    .holo-style-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .holo-style-btn {
+      flex: 1 1 7rem; min-height: 44px; padding: 8px 10px; border-radius: 10px;
+      cursor: pointer; background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border); color: var(--text);
+      font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.5px;
+    }
+    .holo-style-btn[aria-pressed="true"] {
+      background: var(--adim); border-color: rgba(99,102,241,0.45); color: #c7d2fe;
+    }
+    .holo-style-btn span { display: block; font-size: 0.5625rem; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-top: 2px; }
+    .settings-note, .settings-status {
+      font-size: 0.6875rem; line-height: 1.45; color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+    .settings-status.error { color: var(--red); }
+    @media (max-width: 359px) {
+      .setting-row { grid-template-columns: 1fr; }
+      .setting-value { text-align: left; }
+    }
 
     /* ── CONFIRMATION ── */
     .confirm-card {
@@ -376,6 +457,7 @@
     <span class="enc-badge" id="enc" title="Command encryption">AES-GCM</span>
     <div class="spacer"></div>
     <button id="spk-btn" type="button" onclick="toggleMute()" aria-label="Mute assistant voice on this phone" aria-pressed="false" title="Mute assistant voice on this phone">🔊</button>
+    <button id="settings-btn" type="button" aria-label="Open settings" title="Settings">⚙</button>
     <button class="btn btn-wake" id="install" type="button" onclick="installApp()" aria-label="Install S.A.N.T.O">INSTALL</button>
     <span class="url" aria-hidden="true">__IP__:__PORT__</span>
   </header>
@@ -404,6 +486,97 @@
     <button class="btn btn-wake" id="wake" type="button" onclick="doWake()" aria-label="Wake S.A.N.T.O">WAKE</button>
     <button class="btn btn-send" id="send-btn" type="button" onclick="doSend()" aria-label="Send command">SEND</button>
   </footer>
+
+  <div id="settings-drawer" role="dialog" aria-modal="true" aria-label="Settings" hidden>
+    <div class="settings-panel">
+      <div class="settings-head">
+        <h2>Settings</h2>
+        <button id="settings-close" type="button" aria-label="Close settings">CLOSE</button>
+      </div>
+      <div class="settings-body">
+        <div id="settings-status" class="settings-status" role="status" aria-live="polite"></div>
+
+        <section class="settings-card" aria-labelledby="settings-hologram-title">
+          <h3 id="settings-hologram-title">Hologram</h3>
+          <div class="setting-row">
+            <div class="setting-label">Desktop style<div class="setting-managed">Desktop-managed</div></div>
+            <div class="setting-value" data-setting="hologram.style">—</div>
+          </div>
+          <div class="setting-label" style="margin-top:10px;">Mobile hologram style</div>
+          <div class="holo-style-row" role="group" aria-label="Mobile hologram style">
+            <button id="holo-style-suit" class="holo-style-btn" type="button" data-holo-style="suit" aria-pressed="false">Iron Man suit<span>suit</span></button>
+            <button id="holo-style-arc" class="holo-style-btn" type="button" data-holo-style="arc" aria-pressed="false">Arc Reactor<span>arc</span></button>
+            <button id="holo-style-hub" class="holo-style-btn" type="button" data-holo-style="hub" aria-pressed="false">Suit + reactor<span>hub</span></button>
+          </div>
+          <div class="settings-note" style="margin-top:8px;">Saved only on this device.</div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-assistant-title">
+          <h3 id="settings-assistant-title">Assistant</h3>
+          <div class="setting-row"><div class="setting-label">Name<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="assistant.name">—</div></div>
+          <div class="setting-row"><div class="setting-label">User<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="assistant.user">—</div></div>
+          <div class="setting-row"><div class="setting-label">Voice<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="assistant.voice">—</div></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-controls-title">
+          <h3 id="settings-controls-title">Controls</h3>
+          <div class="setting-row"><div class="setting-label">Wake word<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="controls.wake_word">—</div></div>
+          <div class="setting-row"><div class="setting-label">Push to talk<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="controls.push_to_talk">—</div></div>
+          <div class="setting-row"><div class="setting-label">Thinking<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="controls.thinking">—</div></div>
+          <div class="setting-row"><div class="setting-label">Proactive audio<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="controls.proactive_audio">—</div></div>
+          <div class="setting-row"><div class="setting-label">Morning brief<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="controls.morning_brief">—</div></div>
+          <div class="setting-row"><div class="setting-label">Media resolution<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="controls.media_resolution">—</div></div>
+          <div class="setting-row"><div class="setting-label">UI scale<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="controls.ui_scale">—</div></div>
+          <div class="setting-row"><div class="setting-label">Turn tuning<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="controls.turn_tuning">—</div></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-audio-title">
+          <h3 id="settings-audio-title">Audio</h3>
+          <div class="setting-row"><div class="setting-label">Input device<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="audio.input_device">—</div></div>
+          <div class="setting-row"><div class="setting-label">Output device<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="audio.output_device">—</div></div>
+          <div class="setting-row"><div class="setting-label">Mic gain<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="audio.mic_gain">—</div></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-engine-title">
+          <h3 id="settings-engine-title">Engine</h3>
+          <div class="setting-row"><div class="setting-label">Provider mode<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="engine.provider_mode">—</div></div>
+          <div class="setting-row"><div class="setting-label">Pipeline STT<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="engine.pipeline.stt">—</div></div>
+          <div class="setting-row"><div class="setting-label">Pipeline LLM<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="engine.pipeline.llm">—</div></div>
+          <div class="setting-row"><div class="setting-label">Pipeline TTS<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="engine.pipeline.tts">—</div></div>
+          <div class="setting-row"><div class="setting-label">Sidecar<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="engine.sidecar">—</div></div>
+          <div class="setting-row"><div class="setting-label">Sidecar first<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="engine.sidecar_first">—</div></div>
+          <div class="setting-row"><div class="setting-label">Coding<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="engine.coding">—</div></div>
+          <div class="setting-row"><div class="setting-label">Gemini configured<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="engine.gemini_configured">—</div></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-plugins-title">
+          <h3 id="settings-plugins-title">Plugins</h3>
+          <div class="setting-row"><div class="setting-label">Count<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="plugins.count">—</div></div>
+          <div class="setting-label" style="margin-top:8px;">Enabled flags<div class="setting-managed">Desktop-managed</div></div>
+          <div id="settings-plugins-list" class="settings-note" data-setting="plugins.items">—</div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-memory-title">
+          <h3 id="settings-memory-title">Memory</h3>
+          <div class="setting-row"><div class="setting-label">Routines<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="memory.routines">—</div></div>
+          <div class="setting-row"><div class="setting-label">Notes<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="memory.notes">—</div></div>
+          <div class="setting-row"><div class="setting-label">Todos<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="memory.todos">—</div></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-devices-title">
+          <h3 id="settings-devices-title">Devices</h3>
+          <div class="setting-row"><div class="setting-label">Paired devices<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="devices.count">—</div></div>
+          <div class="setting-label" style="margin-top:8px;">Labels<div class="setting-managed">Desktop-managed</div></div>
+          <div id="settings-devices-list" class="settings-note" data-setting="devices.labels">—</div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-tasks-title">
+          <h3 id="settings-tasks-title">Tasks</h3>
+          <div class="setting-row"><div class="setting-label">Routine count<div class="setting-managed">Desktop-managed</div></div><div class="setting-value" data-setting="tasks.routine_count">—</div></div>
+        </section>
+      </div>
+    </div>
+  </div>
 
   <script src="/avatar-mesh.js" defer></script>
   <script src="/avatar.js" defer></script>

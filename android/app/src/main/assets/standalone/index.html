@@ -108,6 +108,9 @@
       border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:16px; }
     .row { display:flex; gap:8px; margin-top:10px; }
     .row button { flex:1; }
+    .holo-row { margin-top:6px; }
+    .holo-row button { min-height:34px; padding:5px 6px; font-size:.5625rem; }
+    .holo-row button.active { background:var(--adim); border-color:rgba(34,211,238,.45); color:var(--accent); }
     .check { display:flex; align-items:center; gap:10px; margin-top:14px; font-size:.8125rem; }
     .check input { width:18px; height:18px; accent-color:var(--accent); }
     .perms { display:grid; gap:7px; }
@@ -172,6 +175,12 @@
       <p id="key-note" class="hint"></p>
       <label for="model">Model</label>
       <select id="model"></select>
+      <label for="standalone-holo-suit">HOLOGRAM</label>
+      <div class="holo-row row" role="group" aria-label="Hologram style">
+        <button id="standalone-holo-suit" type="button" data-style="suit" aria-pressed="false">SUIT</button>
+        <button id="standalone-holo-arc" type="button" data-style="arc" aria-pressed="false">ARC</button>
+        <button id="standalone-holo-hub" type="button" data-style="hub" aria-pressed="false">HUB</button>
+      </div>
       <label>Phone access</label>
       <p class="hint">Tools only work while Android allows them. <strong>Screen access</strong>
         reads the text on your phone only when you ask about your screen; Android shows it

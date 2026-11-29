@@ -1,6 +1,7 @@
 import functools
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -755,3 +756,147 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
 
     data["providers"] = block
     _write_config(data)
+
+
+def desktop_settings_summary() -> dict:
+    """A safe, non-secret snapshot of desktop settings for the mobile PWA.
+
+    Reads through existing accessors only, never writes, never raises, and never
+    includes API keys, tokens, paired-device identifiers, or provider credentials.
+    """
+    def _safe(fn, default):
+        try:
+            return fn()
+        except Exception:
+            return default
+
+    def _safe_dict(fn):
+        return _safe(fn, {})
+
+    # ── hologram ──
+    hologram = {
+        "style": _safe(get_hud_style, "face"),
+    }
+
+    # ── assistant ──
+    assistant = {
+        "name": _safe(get_assistant_name, DEFAULT_ASSISTANT_NAME),
+        "user": _safe(get_user_name, ""),
+        "voice": _safe(get_voice, DEFAULT_VOICE),
+    }
+
+    # ── controls ──
+    controls = {
+        "wake_word": _safe(get_wake_word_enabled, False),
+        "push_to_talk": _safe(get_push_to_talk_enabled, False),
+        "thinking": _safe(get_thinking_enabled, False),
+        "proactive_audio": _safe(get_proactive_audio_enabled, True),
+        "morning_brief": _safe(get_brief_enabled, True),
+        "media_resolution": _safe(get_media_resolution, "medium"),
+        "ui_scale": _safe(get_ui_scale, 0.0),
+        "turn_tuning": _safe(get_turn_tuning, {}),
+    }
+
+    # ── audio ──
+    audio = {
+        "input_device": _safe(get_input_device, ""),
+        "output_device": _safe(get_output_device, ""),
+        "mic_gain": _safe(get_mic_gain, 1.5),
+    }
+
+    # ── engine (no credentials) ──
+    pipeline = _safe(get_pipeline, {})
+    engine = {
+        "provider_mode": _safe(get_provider_mode, PROVIDER_MODE_GEMINI),
+        "pipeline": {
+            "stt": str((pipeline or {}).get("stt", "") or ""),
+            "llm": str((pipeline or {}).get("llm", "") or ""),
+            "tts": str((pipeline or {}).get("tts", "") or ""),
+        },
+        "sidecar": _safe(get_sidecar_provider, ""),
+        "sidecar_first": _safe(get_sidecar_first, False),
+        "coding": _safe(get_coding_provider, ""),
+        "gemini_configured": bool(_safe(is_configured, False)),
+    }
+
+    # ── plugins (enabled flags only, no config values) ──
+    plugins = {"count": 0, "enabled": {}, "items": []}
+    try:
+        plugins_dir = BASE_DIR / "plugins"
+        files = sorted(plugins_dir.glob("*.py")) if plugins_dir.is_dir() else []
+        for path in files:
+            if path.name.startswith("_"):
+                continue
+            name = path.stem
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+                m = re.search(r'"name"\s*:\s*"([a-zA-Z_][a-zA-Z0-9_]*)"', text)
+                if m:
+                    name = m.group(1)
+            except Exception:
+                pass
+            enabled = bool(_safe(lambda n=name: get_plugin_enabled(n), True))
+            plugins["items"].append({"name": name, "enabled": enabled})
+            plugins["enabled"][name] = enabled
+        plugins["count"] = len(plugins["items"])
+    except Exception:
+        plugins = {"count": 0, "enabled": {}, "items": []}
+
+    # ── memory counts (safe only) ──
+    memory = {"routines": 0, "notes": 0, "todos": 0}
+    try:
+        routines_path = BASE_DIR / "memory" / "routines.json"
+        if routines_path.exists():
+            data = json.loads(routines_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                items = data.get("routines")
+                if isinstance(items, list):
+                    memory["routines"] = len(items)
+            elif isinstance(data, list):
+                memory["routines"] = len(data)
+    except Exception:
+        pass
+    try:
+        cfg = load_api_keys()
+        pc = cfg.get("plugin_config") if isinstance(cfg, dict) else {}
+        if isinstance(pc, dict):
+            notes = (pc.get("notes_knowledge") or {}).get("notes")
+            todos = (pc.get("todo_list") or {}).get("items")
+            if isinstance(notes, list):
+                memory["notes"] = len(notes)
+            if isinstance(todos, list):
+                memory["todos"] = len(todos)
+    except Exception:
+        pass
+
+    # ── devices (labels/count only, no tokens/ids) ──
+    devices = {"count": 0, "labels": []}
+    try:
+        paired = get_paired_devices()
+        if isinstance(paired, dict):
+            labels = []
+            for rec in paired.values():
+                if not isinstance(rec, dict):
+                    continue
+                label = str(rec.get("label") or rec.get("device_name") or rec.get("name") or "").strip()
+                if label:
+                    labels.append(label[:64])
+            devices["count"] = len(paired)
+            devices["labels"] = labels
+    except Exception:
+        devices = {"count": 0, "labels": []}
+
+    # ── tasks ──
+    tasks = {"routine_count": memory.get("routines", 0)}
+
+    return {
+        "hologram": hologram,
+        "assistant": assistant,
+        "controls": controls,
+        "audio": audio,
+        "engine": engine,
+        "plugins": plugins,
+        "memory": memory,
+        "devices": devices,
+        "tasks": tasks,
+    }

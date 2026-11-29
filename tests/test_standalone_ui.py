@@ -18,6 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets" / "standalone"
+HOLOGRAM_ASSETS = (
+    "jarvis_core_cyan.png", "jarvis_core_gold.png", "jarvis_male_hologram.png",
+    "jarvis_male_hologram_gold.png", "jarvis_male_hologram_purple.png",
+)
+HOLO_STYLES = ("suit", "arc", "hub")
 MOBILE = ROOT / "mobile"
 KOTLIN = ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "santo" / "remote"
 MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
@@ -57,6 +62,16 @@ def source_checks():
           "native bridge never returns the stored key")
     check("copyStandaloneAssets" in gradle and "avatar-mesh.js" in gradle,
           "Gradle bundles the shared avatar assets into the APK")
+    check("assets.srcDirs += [generatedStandaloneAssets]" in gradle,
+          "Gradle keeps the bundled standalone asset tree, hologram art included")
+    for name in HOLOGRAM_ASSETS:
+        check((ASSETS / "hologram" / name).is_file(),
+              f"hologram art {name} ships in standalone assets")
+    check(all(f'id="standalone-holo-{style}"' in html for style in HOLO_STYLES)
+          and ">HOLOGRAM<" in html,
+          "settings expose three compact hologram style buttons")
+    check("santo_hologram_style" in js and "setStyle(" in js,
+          "hologram choice is persisted and applied to the shared avatar")
 
     for permission in ("SEND_SMS", "CALL_PHONE", "CAMERA", "VIBRATE",
                        "CHANGE_WIFI_STATE", "WRITE_SETTINGS",
@@ -316,6 +331,10 @@ def browser_check():
         shared.mkdir()
         for name in ("avatar-mesh.js", "avatar.js", "icon-192.png", "icon-512.png"):
             shutil.copy2(MOBILE / name, shared / name)
+        hologram = root / "hologram"
+        hologram.mkdir()
+        for name in HOLOGRAM_ASSETS:
+            shutil.copy2(ASSETS / "hologram" / name, hologram / name)
 
         with sync_playwright() as p:
             browser = p.chromium.launch(
@@ -339,6 +358,30 @@ def browser_check():
                   "phone permissions are listed in settings")
             check("All files on this phone" in page.locator("#permissions").inner_text(),
                   "shared-storage access is disclosed in Phone access")
+            check(page.locator("#settings label").filter(has_text="HOLOGRAM").count() == 1,
+                  "hologram label sits inside the standalone settings dialog")
+            for style in HOLO_STYLES:
+                check(page.locator(f"#standalone-holo-{style}").count() == 1,
+                      f"hologram style button {style} exists")
+            page.click("#standalone-holo-arc")
+            check(page.evaluate("localStorage.getItem('santo_hologram_style')") == "arc",
+                  "hologram choice is stored locally without the native bridge")
+            page.reload()
+            check(page.locator("#standalone-holo-arc").get_attribute("aria-pressed") == "true",
+                  "saved hologram style is active on startup")
+            page.evaluate("""() => {
+              window.__holoStyles = [];
+              const avatar = window.SantoAvatar || (window.SantoAvatar = {});
+              avatar.setStyle = style => window.__holoStyles.push(style);
+            }""")
+            for style in HOLO_STYLES:
+                page.click(f"#standalone-holo-{style}")
+                check(page.locator(f"#standalone-holo-{style}").get_attribute("aria-pressed") == "true",
+                      f"clicking {style} marks its button active")
+            check(page.evaluate("window.__holoStyles.join(',')") == "suit,arc,hub",
+                  "each hologram style is handed to the shared avatar")
+            check(page.locator("#settings").is_visible(),
+                  "settings stay open while hologram style is changed")
 
             # A rejected key stays visible with the reason; the field is never
             # silently cleared and a placeholder is never stored.

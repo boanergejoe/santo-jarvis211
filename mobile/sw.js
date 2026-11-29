@@ -8,7 +8,7 @@
  * A new shell version replaces the old cache on activate. The client listens
  * for `updatefound`, shows an "Apply update" notice, and posts SKIP_WAITING.
  */
-const CACHE = 'santo-shell-v9';
+const CACHE = 'santo-shell-v10';
 const SHELL = [
   '/',
   '/login',
@@ -19,7 +19,12 @@ const SHELL = [
   '/icon-192.png',
   '/icon-512.png',
   '/icon-maskable-192.png',
-  '/icon-maskable-512.png'
+  '/icon-maskable-512.png',
+  '/hologram/jarvis_core_cyan.png',
+  '/hologram/jarvis_core_gold.png',
+  '/hologram/jarvis_male_hologram.png',
+  '/hologram/jarvis_male_hologram_purple.png',
+  '/hologram/jarvis_male_hologram_gold.png'
 ];
 
 self.addEventListener('install', (event) => {

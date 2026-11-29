@@ -25,6 +25,9 @@
   var seq = 0;
   var toastTimer = null;
   var keyTimer = null;
+  var HOLO_KEY = 'santo_hologram_style';
+  var HOLO_STYLES = ['suit', 'arc', 'hub'];
+  var hologramStyle = 'suit';
 
   function $(id) { return document.getElementById(id); }
 
@@ -97,6 +100,34 @@
 
   function avatarState(name) {
     if (window.SantoAvatar && window.SantoAvatar.ready) window.SantoAvatar.setState(name);
+  }
+
+  // Hologram art is bundled with the APK and the shared avatar renderer owns
+  // the images. This shell only remembers the choice and hands it over; the
+  // avatar may be unavailable in tests, so applying a style never throws.
+  function applyHologramStyle(style, persist) {
+    hologramStyle = HOLO_STYLES.indexOf(style) === -1 ? 'suit' : style;
+    if (persist) {
+      try { localStorage.setItem(HOLO_KEY, hologramStyle); } catch (e) { /* private mode */ }
+    }
+    try {
+      if (window.SantoAvatar && typeof window.SantoAvatar.setStyle === 'function') {
+        window.SantoAvatar.setStyle(hologramStyle);
+      }
+    } catch (e) { /* the avatar keeps its current style */ }
+    HOLO_STYLES.forEach(function (name) {
+      var button = $('standalone-holo-' + name);
+      if (!button) return;
+      var active = name === hologramStyle;
+      button.className = active ? 'active' : '';
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function loadHologramStyle() {
+    var saved = null;
+    try { saved = localStorage.getItem(HOLO_KEY); } catch (e) { /* private mode */ }
+    applyHologramStyle(saved, false);
   }
 
   function scrollBottom() {
@@ -479,6 +510,10 @@
     $('settings-btn').addEventListener('click', function () { openSettings(true); refreshPermissions(); });
     $('close-settings').addEventListener('click', function () { openSettings(false); });
     $('panel-close').addEventListener('click', closePanel);
+    HOLO_STYLES.forEach(function (name) {
+      var button = $('standalone-holo-' + name);
+      if (button) button.addEventListener('click', function () { applyHologramStyle(name, true); });
+    });
     // Save as soon as a complete key is entered. The debounce keeps partial
     // typing from replacing a working key already stored on the phone.
     $('key').addEventListener('input', function () {
@@ -602,5 +637,6 @@
     return;
   }
   wire();
+  loadHologramStyle();
   if (refreshStatus()) loadHistory();
 })();
