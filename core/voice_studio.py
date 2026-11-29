@@ -12,21 +12,29 @@ CONFIGURATION
     "voice_studio" (the same store plugins already use). `configure()` can
     overlay values from a provider panel without writing the user's file:
 
-        mode           "http" or "cli"
-        base_url       origin of the HTTP service, for "http"
-        api_key_env    NAME of an environment variable holding the key, never
-                       the key itself
-        voice          voice id/name sent with each request
-        tts_path       default "/v1/tts"
-        voices_path    default "/v1/voices"
-        clone_path     default "/v1/voices/clone"
-        command        CLI template containing {text} and {voice}
-        clone_command  CLI template containing {name} and {samples}
+        mode            "http" or "cli"
+        base_url        origin of the HTTP service, default 127.0.0.1:3900
+        api             "openai" (default) or "elevenlabs" route family
+        api_key_env     NAME of an environment variable holding the key, never
+                        the key itself
+        voice           voice id/name sent with each request
+        tts_path        "/v1/audio/speech" for openai; "/elevenlabs/v1/
+                        text-to-speech/{voice}" for elevenlabs
+        stt_path        "/v1/audio/transcriptions" (multipart, not JSON)
+        voices_path     optional listing route, service-dependent
+        clone_path      "/elevenlabs/v1/voices/add" (multipart, not JSON)
+        tts_model       optional model field on the OpenAI speech route
+        response_format default "pcm": 24 kHz, 16-bit LE, mono
+        speed           documented speech rate, default 1.0
+        instruct        style/pitch hint (pitch has no standalone field)
+        command         CLI template containing {text}
+        clone_command   CLI template containing {name} and {samples}
 
-    The secret is read from the environment at request time only. `status()`
-    reports that an environment variable is set, never what it contains, and
-    every error string is passed through `_clean()` so a chatty server cannot
-    echo the key back into the activity log.
+    Language belongs on the transcription route and in the CLI; it is NOT sent
+    to the OpenAI-compatible speech route. Volume has no documented field and
+    is deliberately not offered. `status()` reports that an environment
+    variable is set, never what it contains, and every error string is passed
+    through `_clean()` so a chatty server cannot echo the key into the log.
 
 CLONING IS EXPLICIT
     `clone()` is an operation, not a side effect of synthesis. The plugin puts
@@ -50,7 +58,7 @@ import subprocess
 import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from memory import config_manager as cm
 
@@ -60,18 +68,29 @@ config_manager = cm
 
 NAMESPACE = "voice_studio"
 
-DEFAULT_TTS_PATH = "/v1/tts"
+# The real service is a separate local app, not part of this repository.
+DEFAULT_BASE_URL = "http://127.0.0.1:3900"
+DEFAULT_TTS_PATH = "/v1/audio/speech"
+DEFAULT_STT_PATH = "/v1/audio/transcriptions"
 DEFAULT_VOICES_PATH = "/v1/voices"
-DEFAULT_CLONE_PATH = "/v1/voices/clone"
+DEFAULT_CLONE_PATH = "/elevenlabs/v1/voices/add"
+ELEVENLABS_TTS_PATH = "/elevenlabs/v1/text-to-speech/{voice}"
+PCM_RATE = 24_000                     # raw PCM is 16-bit LE mono at 24 kHz
 
 DEFAULTS: dict[str, str] = {
     "mode": "",
-    "base_url": "",
+    "base_url": DEFAULT_BASE_URL,
+    "api": "openai",
     "api_key_env": "",
     "voice": "",
     "tts_path": DEFAULT_TTS_PATH,
+    "stt_path": DEFAULT_STT_PATH,
     "voices_path": DEFAULT_VOICES_PATH,
     "clone_path": DEFAULT_CLONE_PATH,
+    "tts_model": "",
+    "response_format": "pcm",
+    "speed": "1.0",
+    "instruct": "",
     "command": "",
     "clone_command": "",
 }
@@ -183,12 +202,17 @@ def config() -> dict:
     for key, value in _OVERRIDES.items():
         if value:
             out[key] = value
-    for key, default in (("tts_path", DEFAULT_TTS_PATH),
+    for key, default in (("base_url", DEFAULT_BASE_URL),
+                         ("tts_path", DEFAULT_TTS_PATH),
+                         ("stt_path", DEFAULT_STT_PATH),
                          ("voices_path", DEFAULT_VOICES_PATH),
                          ("clone_path", DEFAULT_CLONE_PATH)):
         if not out.get(key):
             out[key] = default
     out["mode"] = str(out.get("mode") or "").strip().lower()
+    out["api"] = str(out.get("api") or "").strip().lower()
+    if out["api"] not in ("openai", "elevenlabs"):
+        out["api"] = "openai"
     return out
 
 
@@ -234,9 +258,9 @@ def _unavailable(cfg: dict) -> str:
     if mode == "cli":
         command = str(cfg.get("command") or "").strip()
         if not command:
-            return "CLI mode needs a command template with {text} and {voice}."
-        if "{text}" not in command or "{voice}" not in command:
-            return "The CLI command must contain both {text} and {voice}."
+            return "CLI mode needs a command template with {text}."
+        if "{text}" not in command:
+            return "The CLI command must contain {text}."
         try:
             if not shlex.split(command):
                 return "The CLI command is empty."
@@ -265,7 +289,7 @@ def status() -> str:
     key_name = str(cfg.get("api_key_env") or "").strip()
     if mode == "http":
         base = _safe_url(str(cfg.get("base_url") or "")) or "[invalid URL]"
-        parts = [f"HTTP {base}{cfg['tts_path']}"]
+        parts = [f"HTTP {base} ({cfg['api']} routes)"]
         if key_name:
             parts.append("key from " + key_name + ": " +
                          ("set, value hidden" if _api_key(cfg) else "not set"))
@@ -288,23 +312,28 @@ def probe() -> tuple[bool, str]:
         return True, status()
     try:
         voices = voices_of(cfg)
+        extra = ""
     except Exception as e:
-        return False, _clean(e)
+        voices = []
+        extra = f" Voice list unavailable: {_clean(e)}"
     names = ", ".join(name or identifier for identifier, name in voices[:4])
-    extra = f" Voices: {names}." if names else " No voices listed."
+    if names and not extra:
+        extra = f" Voices: {names}."
+    elif not voices and not extra:
+        extra = " No voices listed; set the voice explicitly."
     return True, status() + extra
 
 
 def _request(method: str, path: str, payload: dict | None = None,
-             headers: dict | None = None) -> tuple[bytes, str]:
-    """One bounded urllib request. Returns (body, content_type)."""
+             headers: dict | None = None, raw: bytes | None = None) -> tuple[bytes, str]:
+    """One bounded request. JSON or raw bytes in; (body, content_type) out."""
     cfg = config()
     base = str(cfg.get("base_url") or "").strip().rstrip("/")
     url = base + "/" + str(path or "").strip().lstrip("/")
     head = {"Accept": "*/*"}
     head.update(headers or {})
-    data = None
-    if payload is not None:
+    data = raw
+    if data is None and payload is not None:
         data = json.dumps(payload).encode("utf-8")
         head["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=head, method=method)
@@ -457,8 +486,24 @@ def _run(argv: list[str]) -> bytes:
     return stdout or b""
 
 
+def _speed(cfg: dict) -> float | None:
+    """The documented speed field, or None when unset/invalid."""
+    try:
+        value = float(str(cfg.get("speed") or "1.0"))
+    except (TypeError, ValueError):
+        return None
+    return value if 0.25 <= value <= 4.0 else None
+
+
 def synthesize(text: str, voice: str = "") -> bytes:
-    """Return audio bytes for `text` using the configured adapter."""
+    """Return 24 kHz mono audio for `text` using the configured adapter.
+
+    Two documented HTTP route families exist in VoiceStudio: the OpenAI
+    compatible speech route and the ElevenLabs compatible one. They take
+    different field names, so the request is built from `api` rather than
+    sending a guessed hybrid payload. No language is sent to the OpenAI route,
+    and volume is not sent at all — neither is documented there.
+    """
     cfg = config()
     reason = _unavailable(cfg)
     if reason:
@@ -467,13 +512,95 @@ def synthesize(text: str, voice: str = "") -> bytes:
     if not text:
         return b""
     chosen = str(voice or cfg.get("voice") or "").strip()
-    if cfg.get("mode") == "http":
-        body, ctype = _request("POST", cfg["tts_path"],
-                               {"text": text, "voice": chosen},
-                               _auth(cfg))
-        return _audio_from(body, ctype)
-    return _bounded(_run(_argv(cfg["command"],
-                               {"text": text, "voice": chosen})))
+    if cfg.get("mode") != "http":
+        return _bounded(_run(_argv(cfg["command"],
+                                   {"text": text, "voice": chosen})))
+
+    if cfg["api"] == "elevenlabs":
+        if not chosen:
+            raise RuntimeError("The ElevenLabs route needs a voice id.")
+        path = str(cfg.get("tts_path") or ELEVENLABS_TTS_PATH)
+        if "{voice}" in path:
+            path = path.replace("{voice}", quote(chosen, safe=""))
+        else:
+            path = ELEVENLABS_TTS_PATH.format(voice=quote(chosen, safe=""))
+        payload: dict = {"text": text}
+        model = str(cfg.get("tts_model") or "").strip()
+        if model:
+            payload["model_id"] = model
+    else:
+        path = str(cfg.get("tts_path") or DEFAULT_TTS_PATH)
+        payload = {"input": text, "voice": chosen,
+                   "response_format": str(cfg.get("response_format") or "pcm")}
+        model = str(cfg.get("tts_model") or "").strip()
+        if model:
+            payload["model"] = model
+        speed = _speed(cfg)
+        if speed is not None:
+            payload["speed"] = speed
+        instruct = str(cfg.get("instruct") or "").strip()
+        if instruct:
+            payload["instruct"] = instruct   # pitch/style hint, service extension
+
+    body, ctype = _request("POST", path, payload, _auth(cfg))
+    return _audio_from(body, ctype)
+
+
+def transcribe(audio: bytes, *, language: str = "", model: str = "") -> str:
+    """Transcribe local PCM/WAV bytes through the real STT route.
+
+    `POST /v1/audio/transcriptions` is multipart, not JSON. Only the bytes the
+    caller already holds are uploaded; the key is sent to this one configured
+    origin and never forwarded to a URL found in a reply. Returns the plain
+    transcript, or raises a bounded RuntimeError with the reason.
+    """
+    cfg = config()
+    reason = _unavailable(cfg)
+    if reason:
+        raise RuntimeError(reason)
+    if cfg.get("mode") != "http":
+        raise RuntimeError("Voice Studio transcription needs HTTP mode.")
+    data = bytes(audio or b"")
+    if not data:
+        return ""
+    if len(data) > MAX_AUDIO_BYTES:
+        raise RuntimeError(_clean(
+            f"The audio is {len(data)} bytes, above the {MAX_AUDIO_BYTES}-byte limit"))
+    boundary = "santo-" + os.urandom(16).hex()
+    fields: list[tuple[str, str]] = []
+    chosen_model = str(model or cfg.get("tts_model") or "").strip()
+    if chosen_model:
+        fields.append(("model", chosen_model))
+    chosen_language = str(language or "").strip()
+    if chosen_language:
+        fields.append(("language", chosen_language))
+    parts = []
+    for name, value in fields:
+        parts.append((f"--{boundary}\r\n"
+                      f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+                      f"{value}\r\n").encode("utf-8"))
+    parts.append((f"--{boundary}\r\n"
+                  'Content-Disposition: form-data; name="file"; '
+                  'filename="speech.wav"\r\n'
+                  "Content-Type: audio/wav\r\n\r\n").encode("utf-8"))
+    parts.append(data)
+    parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+    headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+    headers.update(_auth(cfg))
+    body, ctype = _request(
+        "POST", str(cfg.get("stt_path") or DEFAULT_STT_PATH), None,
+        headers, raw=b"".join(parts))
+    text = ""
+    if "json" in str(ctype or "").lower() or body.lstrip()[:1] in (b"{", b"["):
+        try:
+            obj = json.loads(body.decode("utf-8", "replace"))
+            if isinstance(obj, dict):
+                text = str(obj.get("text") or "")
+        except Exception:
+            raise RuntimeError("Voice Studio returned invalid STT JSON.") from None
+    else:
+        text = body.decode("utf-8", "replace")
+    return " ".join(text.split())
 
 
 def _voice_rows(obj):
@@ -506,7 +633,14 @@ def voices_of(cfg: dict | None = None) -> list[tuple[str, str]]:
     cfg = cfg or config()
     if cfg.get("mode") != "http":
         return []
-    body, _ = _request("GET", cfg["voices_path"], None, _auth(cfg))
+    try:
+        body, _ = _request("GET", cfg["voices_path"], None, _auth(cfg))
+    except RuntimeError as exc:
+        # Listing is optional: the documented routes do not promise one. A 404
+        # means "set the voice explicitly", not "the speech service is broken".
+        if "404" in str(exc):
+            return []
+        raise
     if not body:
         return []
     try:
@@ -538,8 +672,8 @@ def voices() -> list[tuple[str, str]]:
     return voices_of()
 
 
-def _samples(sample_paths) -> list[tuple[str, str]]:
-    """Validate and encode sample files as (path, base64) pairs."""
+def _samples(sample_paths) -> list[tuple[str, bytes]]:
+    """Validate sample files and return (path, raw bytes), bounded on disk."""
     if isinstance(sample_paths, (str, Path)):
         sample_paths = [sample_paths]
     if not isinstance(sample_paths, (list, tuple)) or not sample_paths:
@@ -569,7 +703,7 @@ def _samples(sample_paths) -> list[tuple[str, str]]:
             data = path.read_bytes()
         except OSError as e:
             raise RuntimeError(f"Sample {index} could not be read: {_clean(e)}") from None
-        out.append((str(path), base64.b64encode(data).decode("ascii")))
+        out.append((str(path), data))
     return out
 
 
@@ -585,10 +719,26 @@ def clone(name: str, sample_paths) -> str:
             "The clone name must be 1-80 letters, digits, spaces, '.', '_' or '-'.")
     samples = _samples(sample_paths)
     if cfg.get("mode") == "http":
-        body, ctype = _request("POST", cfg["clone_path"],
-                               {"name": label,
-                                "samples": [encoded for _, encoded in samples]},
-                               _auth(cfg))
+        # The documented clone route is ElevenLabs-compatible multipart:
+        # POST /elevenlabs/v1/voices/add with a `name` field and `files` parts.
+        boundary = "santo-" + os.urandom(16).hex()
+        parts = [(f"--{boundary}\r\n"
+                  'Content-Disposition: form-data; name="name"\r\n\r\n'
+                  f"{label}\r\n").encode("utf-8")]
+        for path, data in samples:
+            filename = quote(Path(path).name, safe="")
+            parts.append((f"--{boundary}\r\n"
+                          'Content-Disposition: form-data; name="files"; '
+                          f'filename="{filename}"\r\n'
+                          "Content-Type: audio/wav\r\n\r\n").encode("utf-8"))
+            parts.append(data)
+            parts.append(b"\r\n")
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+        headers.update(_auth(cfg))
+        body, _ctype = _request(
+            "POST", str(cfg.get("clone_path") or DEFAULT_CLONE_PATH), None,
+            headers, raw=b"".join(parts))
         detail = ""
         if body:
             obj = None
@@ -599,11 +749,16 @@ def clone(name: str, sample_paths) -> str:
             if isinstance(obj, dict):
                 if obj.get("error"):
                     raise RuntimeError(_clean(f"Voice Studio refused the clone: {obj['error']}"))
-                detail = str(obj.get("message") or obj.get("id") or obj.get("name") or "")[:120]
+                detail = str(obj.get("message") or obj.get("id")
+                             or obj.get("name") or obj.get("voice_id") or "")[:120]
         return f"Voice {label} was cloned." + (f" {_clean(detail)}" if detail else "")
     command = str(cfg.get("clone_command") or "").strip()
     if not command or "{name}" not in command or "{samples}" not in command:
         raise RuntimeError("Voice cloning needs clone_command with {name} and {samples}.")
-    _run(_argv(command, {"name": label,
-                         "samples": [path for path, _ in samples]}))
+    # The native CLI takes one --audio file per invocation; more than one sample
+    # would be a guess about a second flag, so refuse instead.
+    if len(samples) > 1:
+        raise RuntimeError("CLI cloning accepts one audio sample per voice; "
+                           "use HTTP mode for multi-sample cloning.")
+    _run(_argv(command, {"name": label, "samples": [samples[0][0]]}))
     return f"Voice {label} was cloned."

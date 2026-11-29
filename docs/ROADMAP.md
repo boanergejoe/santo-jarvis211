@@ -69,22 +69,27 @@ thread-safe signals.
 - Still open: scanned-PDF OCR (needs a declared library or an external tool),
   user-owned Second Brain folder, and a wired Second Brain graph panel.
 
-## Phase 4 — VoiceStudio real integration (next)
+## Phase 4 — VoiceStudio real integration (done in this branch)
 
 **Depends on:** Phase 3 memory/consent patterns and the real external service.
 
-- Correct `core/voice_studio.py` to the real endpoints and shapes: OpenAI
-  compatible `/v1/audio/speech`, STT `POST /v1/audio/transcriptions`,
-  ElevenLabs-compatible `/elevenlabs/v1/text-to-speech/{voice_id}` and
-  `/elevenlabs/v1/voices/add`, plus the native `voicestudio` CLI.
-- Raw PCM is 24 kHz 16-bit LE mono; speed is documented, pitch only via
-  `instruct`, volume is undocumented. Language belongs on the ElevenLabs/CLI
-  routes, not the OpenAI speech route.
-- Keep the service external: no bundled weights, no code vendoring (AGPL-3.0),
-  no secrets in the repo. Voice cloning keeps its own fresh on-screen Yes every
-  call.
-- Add VAD/interruption, spoken notifications and a text-only fallback. Test
-  offline with monkeypatched HTTP/CLI.
+- `core/voice_studio.py` now defaults to `http://127.0.0.1:3900` and uses the
+  real shapes: OpenAI `POST /v1/audio/speech` (`input`, `voice`,
+  `response_format=pcm`, optional `model`, documented `speed`, optional
+  `instruct`) and multipart `POST /v1/audio/transcriptions`; ElevenLabs
+  `POST /elevenlabs/v1/text-to-speech/{voice}` and multipart
+  `POST /elevenlabs/v1/voices/add`. CLI mode keeps user-supplied
+  `voicestudio speak` / `voicestudio voices clone` templates.
+- Raw PCM is 24 kHz 16-bit LE mono. Language is not sent to the OpenAI speech
+  route; volume is not sent at all. A missing voice-listing route reports
+  "set the voice explicitly" rather than a broken service.
+- The service stays external: no bundled weights, no code vendoring (AGPL-3.0),
+  no secrets in the repo. Cloning keeps its own fresh on-screen Yes every call;
+  a model-written `confirmed` is ignored.
+- `VoiceStudioTTS.interrupt()` cuts chunks between ~50 ms buffers; the plugin's
+  `speak` action shows text when synthesis fails, and `transcribe` reads only a
+  local file. 26 offline tests patch HTTP/CLI. Local barge-in in `main.py`
+  remains disabled until real-hardware echo QA — reported as pending, not done.
 
 ## Phase 5 — Automation observe-plan-act-verify
 

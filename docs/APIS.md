@@ -12,7 +12,7 @@
 | `core.automation` | `attach()`, `publish()`, `subscribe()`, `watcher()`, `stop()` | Reattach never clears an existing routines host. |
 | `core.mcp` | config-owned server client | Strict names; stderr drained; no `DEVNULL`. |
 | `core.google_calendar` | OAuth helper + `_gate()` writes | Writes confirm-gated every time. |
-| `core.voice_studio` | `configure()`, `status()`, `voices()`, `clone()`, `synthesize()`, `probe()` | External adapter; secret is an env-var name. |
+| `core.voice_studio` | `configure()`, `config()`, `status()`, `probe()`, `available()`, `voices()`, `synthesize()`, `transcribe()`, `clone()` | External adapter at `127.0.0.1:3900`; OpenAI speech/STT and ElevenLabs-compatible TTS/clone; secret is an env-var name; clone is confirm-gated. |
 | `core.ollama` | `config()`, `save_config()`, `ping()`, `models()`, `show()`, `capabilities()`, `embed()`, `pull()`, `delete()`, `running()`, `resources()`, `set_active_model()`, `set_default()`, `status()` | Native Ollama API; stdlib only. `embed()` uses `/api/embed` with a 404-only fallback to `/api/embeddings`. |
 | `core.embeddings` | `embed()`, `encode()`, `decode()`, `cosine()`, `hashing_vector()`, `status()` | Local Ollama embeddings when configured, otherwise a deterministic lexical 384-dim feature hash. No hosted provider. |
 | `memory.config_manager` | locked getters/setters for config, providers, plugins, devices | Atomic writes. |

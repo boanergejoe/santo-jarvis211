@@ -92,10 +92,31 @@ are Python functions unless an HTTP path is named. Error outputs use
   VoiceStudio as an external adapter only.
 - **I/O:** PCM frames, voice ids, synthesis status; secrets stored as an
   environment-variable *name*, never a value.
-- **Auth:** VoiceStudio clone always uses `confirm.request` with a fresh key.
+- **VoiceStudio routes:** default origin `http://127.0.0.1:3900`. OpenAI
+  family: `POST /v1/audio/speech` (`input`, `voice`, `response_format=pcm`,
+  optional `model`, documented `speed`, optional `instruct` for pitch/style)
+  and `POST /v1/audio/transcriptions` (multipart file, optional `model` and
+  `language`). ElevenLabs family: `POST /elevenlabs/v1/text-to-speech/{voice}`
+  (`text`, optional `model_id`) and multipart `POST
+  /elevenlabs/v1/voices/add` (`name`, `files`). CLI mode uses a user-supplied
+  `voicestudio speak` / `voicestudio voices clone --name --audio` template.
+  Language is not sent to the OpenAI speech route; volume has no documented
+  field and is not offered. A missing voice-listing route is reported
+  honestly, not treated as a broken service.
+- **Auth/security:** clone always uses `confirm.request` with a fresh key; a
+  model-written `confirmed` is ignored. Sample files are bounded in count and
+  size; CLI cloning accepts one sample. Secrets live in an environment
+  variable named in config, and all error text passes through redaction. No
+  weights or service code are vendored (the service is AGPL-3.0).
+- **Interruption/fallback:** `VoiceStudioTTS.interrupt()` sets a stop Event
+  checked between ~50 ms PCM chunks. The plugin's `speak` action falls back to
+  a text panel when synthesis fails. Local barge-in inside `main.py` remains
+  off until real-hardware echo QA; do not claim it as verified.
 - **Errors:** adapter status redacts live secrets; missing extras disable one
   provider rather than the app.
-- **Tests:** `tests/test_voice_studio.py`, provider self-tests.
+- **Tests:** `tests/test_voice_studio.py` (26 offline tests with patched
+  HTTP/CLI, including STT, route shapes, clone gate and interruption),
+  provider self-tests.
 
 ## 5. Gesture Recognition Engine
 

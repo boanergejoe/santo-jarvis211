@@ -41,8 +41,16 @@ personal WhatsApp/Telegram/Messenger automation.
 
 ## VoiceStudio and gestures
 
-- VoiceStudio is an external engine configured in the app; no weights are
-  bundled. Clone always needs an on-screen Yes.
+- VoiceStudio is an external engine configured in the app; no weights or
+  service code are bundled. Start it separately and point the provider at its
+  origin (default `http://127.0.0.1:3900`); set `mode=http` and, if the service
+  needs one, name the key's environment variable in `api_key_env`. Clone
+  always needs a fresh on-screen Yes.
+- `api=openai` uses `/v1/audio/speech` (raw 24 kHz 16-bit LE mono PCM when
+  `response_format=pcm`) and multipart `/v1/audio/transcriptions`.
+  `api=elevenlabs` uses `/elevenlabs/v1/text-to-speech/{voice}` and multipart
+  `/elevenlabs/v1/voices/add`. Voice listing is optional: a 404 is reported as
+  "set the voice explicitly", not as a broken service. Volume is unsupported.
 - Hand tracking needs `SANTO_HAND_MODEL` for MediaPipe landmarks; without it the
   OpenCV fallback and synthetic test input remain available. Camera frames are
   processed locally.

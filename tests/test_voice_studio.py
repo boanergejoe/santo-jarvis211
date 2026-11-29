@@ -77,18 +77,31 @@ class ConfigTests(unittest.TestCase):
         with patch.object(config_manager, "get_plugin_config", return_value={}):
             self.assertFalse(voice_studio.available())
             self.assertIn("not configured", voice_studio.status())
-        with cfg_patch(mode="cli", command="say {text}"):
+        with cfg_patch(mode="cli", command="say hello"):
             self.assertFalse(voice_studio.available())
-            self.assertIn("{voice}", voice_studio.status())
+            self.assertIn("{text}", voice_studio.status())
 
     def test_http_mode_requires_a_sensible_origin(self):
-        with cfg_patch(base_url=""):
-            self.assertFalse(voice_studio.available())
+        # An empty base_url means "use the real local default", not "invalid".
+        with patch.object(config_manager, "get_plugin_config", return_value={}), \
+             patch.object(voice_studio, "config",
+                          return_value=dict(voice_studio.DEFAULTS, mode="http")):
+            self.assertTrue(voice_studio.available())
         with cfg_patch(base_url="file:///etc/passwd"):
             self.assertFalse(voice_studio.available())
         with cfg_patch(base_url="http://user:pass@127.0.0.1:8123"):
             self.assertFalse(voice_studio.available())
             self.assertNotIn("pass", voice_studio.status())
+
+    def test_defaults_point_at_the_real_service(self):
+        with patch.object(config_manager, "get_plugin_config", return_value={}):
+            cfg = voice_studio.config()
+        self.assertEqual(cfg["base_url"], "http://127.0.0.1:3900")
+        self.assertEqual(cfg["tts_path"], "/v1/audio/speech")
+        self.assertEqual(cfg["stt_path"], "/v1/audio/transcriptions")
+        self.assertEqual(cfg["clone_path"], "/elevenlabs/v1/voices/add")
+        self.assertEqual(cfg["response_format"], "pcm")
+        self.assertEqual(cfg["speed"], "1.0")
 
 
 class HttpTests(unittest.TestCase):
@@ -108,9 +121,11 @@ class HttpTests(unittest.TestCase):
             got = voice_studio.synthesize("Hello", "alice")
         self.assertEqual(got, wav)
         request = open_url.call_args.args[0]
-        self.assertEqual(request.full_url, "http://127.0.0.1:8123/v1/tts")
+        self.assertEqual(request.full_url,
+                         "http://127.0.0.1:8123/v1/audio/speech")
         self.assertEqual(json.loads(request.data),
-                         {"text": "Hello", "voice": "alice"})
+                         {"input": "Hello", "voice": "alice",
+                          "response_format": "pcm", "speed": 1.0})
         self.assertEqual(request.get_header("Authorization"),
                          "Bearer " + SECRET)
 
@@ -135,6 +150,53 @@ class HttpTests(unittest.TestCase):
                                 return_value=FakeResponse(wav)):
             self.assertEqual(voice_studio.synthesize("Hello"), wav)
 
+    def test_elevenlabs_route_uses_text_and_model_id(self):
+        with cfg_patch(api="elevenlabs", voice="v2", tts_model="eleven_eng"), \
+             patch("urllib.request.urlopen", return_value=FakeResponse(b"PCM")) as open_url:
+            got = voice_studio.synthesize("Hi")
+        self.assertEqual(got, b"PCM")
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.full_url,
+                         "http://127.0.0.1:8123/elevenlabs/v1/text-to-speech/v2")
+        self.assertEqual(json.loads(request.data),
+                         {"text": "Hi", "model_id": "eleven_eng"})
+
+    def test_speed_and_instruct_are_sent_but_language_and_volume_are_not(self):
+        with cfg_patch(speed="1.5", instruct="lower pitch", voice="alice"), \
+             patch("urllib.request.urlopen", return_value=FakeResponse(b"PCM")) as open_url:
+            voice_studio.synthesize("Hi")
+        payload = json.loads(open_url.call_args.args[0].data)
+        self.assertEqual(payload["speed"], 1.5)
+        self.assertEqual(payload["instruct"], "lower pitch")
+        self.assertNotIn("language", payload)
+        self.assertNotIn("volume", payload)
+
+    def test_transcribe_posts_multipart_to_the_real_stt_route(self):
+        reply = FakeResponse(json.dumps({"text": "hello there"}).encode(),
+                             ctype="application/json")
+        with cfg_patch(api_key_env="VOICE_STUDIO_TEST_KEY"), \
+             patch("urllib.request.urlopen", return_value=reply) as open_url:
+            text = voice_studio.transcribe(b"RIFFaudio", language="en")
+        self.assertEqual(text, "hello there")
+        self.assertEqual(open_url.call_count, 1)  # no URL from the reply is fetched
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.full_url,
+                         "http://127.0.0.1:8123/v1/audio/transcriptions")
+        self.assertIn("multipart/form-data", request.get_header("Content-type"))
+        self.assertIn(b'name="language"', request.data)
+        self.assertIn(b"RIFFaudio", request.data)
+        self.assertEqual(request.get_header("Authorization"), "Bearer " + SECRET)
+
+    def test_missing_voice_listing_is_honest_not_a_failure(self):
+        with cfg_patch(), patch("urllib.request.urlopen",
+                                return_value=FakeResponse(b"missing", status=404)):
+            self.assertEqual(voice_studio.voices(), [])
+        with cfg_patch(), patch.object(voice_studio, "voices_of",
+                                       side_effect=RuntimeError("HTTP 404")):
+            ok, message = voice_studio.probe()
+        self.assertTrue(ok)
+        self.assertIn("Voice list unavailable", message)
+
     def test_http_error_text_is_redacted(self):
         reply = FakeResponse(("key=" + SECRET + " was refused").encode(),
                              status=401, ctype="text/plain")
@@ -158,7 +220,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(open_url.call_args.args[0].full_url,
                          "http://127.0.0.1:8123/v1/voices")
 
-    def test_clone_posts_bounded_base64_samples(self):
+    def test_clone_posts_bounded_multipart_samples(self):
         with tempfile.TemporaryDirectory(prefix="voice-studio-test-") as folder:
             sample = Path(folder) / "sample.wav"
             sample.write_bytes(b"RIFFsample")
@@ -168,12 +230,14 @@ class HttpTests(unittest.TestCase):
                                     return_value=reply) as open_url:
                 result = voice_studio.clone("alice", [str(sample)])
             request = open_url.call_args.args[0]
-            payload = json.loads(request.data)
+            body = request.data
             self.assertEqual(request.full_url,
-                             "http://127.0.0.1:8123/v1/voices/clone")
-            self.assertEqual(payload["name"], "alice")
-            self.assertEqual(base64.b64decode(payload["samples"][0]),
-                             b"RIFFsample")
+                             "http://127.0.0.1:8123/elevenlabs/v1/voices/add")
+            self.assertIn("multipart/form-data", request.get_header("Content-type"))
+            self.assertIn(b'name="name"', body)
+            self.assertIn(b"alice", body)
+            self.assertIn(b'name="files"', body)
+            self.assertIn(b"RIFFsample", body)
             self.assertIn("alice", result)
 
             with cfg_patch(), patch("urllib.request.urlopen") as open_url:
@@ -256,9 +320,10 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(decl["local"])
         self.assertEqual(decl["requires"], ())
         fields = {field.key for field in decl["needs"]}
-        self.assertTrue({"mode", "base_url", "api_key_env", "voice",
-                         "tts_path", "voices_path", "command", "clone_path",
-                         "clone_command"} <= fields)
+        self.assertTrue({"mode", "base_url", "api", "api_key_env", "voice",
+                         "tts_path", "stt_path", "voices_path", "tts_model",
+                         "response_format", "speed", "instruct", "command",
+                         "clone_path", "clone_command"} <= fields)
         self.assertIn("tts_voicestudio", registry._MODULES["tts"])
 
         with patch.object(voice_studio, "available",
@@ -279,6 +344,23 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(b"".join(chunks), pcm)
         self.assertEqual(len(chunks), 2)
         convert.assert_called_once_with(b"RAW", audio.SPEAKER_RATE)
+
+    def test_interrupt_stops_the_chunk_stream(self):
+        instance = tts_voicestudio._make({})
+        pcm = b"\x00" * 4800
+
+        async def collect():
+            chunks = []
+            async for piece in instance.speak("hi"):
+                chunks.append(piece)
+                instance.interrupt()
+            return chunks
+
+        with patch.object(voice_studio, "synthesize", return_value=b"RAW"), \
+             patch.object(audio, "wav_to_pcm", return_value=pcm):
+            chunks = asyncio.run(collect())
+        self.assertEqual(len(chunks), 1)
+        self.assertEqual(b"".join(chunks), pcm[:len(chunks[0])])
 
     def test_voices_and_probe_delegate(self):
         instance = tts_voicestudio._make({})
@@ -309,6 +391,48 @@ class PluginTests(unittest.TestCase):
                                            "base_url": "http://127.0.0.1:8123",
                                            "voice": "alice"})
         self.assertIn("alice", result)
+
+    def test_speak_falls_back_to_text_without_hiding_the_failure(self):
+        class FakePlayer:
+            def __init__(self):
+                self.panels = []
+
+            def show_content(self, title, text):
+                self.panels.append((title, text))
+
+        player = FakePlayer()
+        with patch.object(voice_studio, "synthesize",
+                          side_effect=RuntimeError("offline")):
+            result = plugin.run({"action": "speak", "text": "Meeting at six"},
+                                player)
+        self.assertIn("text only", result)
+        self.assertIn("Meeting at six", result)
+        self.assertEqual(player.panels, [("Voice Studio — text only",
+                                          "Meeting at six")])
+
+    def test_transcribe_uses_only_a_local_file(self):
+        class FakePlayer:
+            def __init__(self):
+                self.panels = []
+
+            def show_content(self, title, text):
+                self.panels.append((title, text))
+
+        with tempfile.TemporaryDirectory(prefix="voice-studio-stt-") as folder:
+            audio_file = Path(folder) / "speech.wav"
+            audio_file.write_bytes(b"RIFFlocal")
+            player = FakePlayer()
+            with patch.object(voice_studio, "transcribe",
+                              return_value="hello") as transcribe:
+                result = plugin.run({"action": "transcribe",
+                                     "path": str(audio_file),
+                                     "language": "en"}, player)
+            self.assertIn("hello", result)
+            self.assertEqual(transcribe.call_args.args[0], b"RIFFlocal")
+            self.assertEqual(transcribe.call_args.kwargs["language"], "en")
+            self.assertEqual(player.panels[0][0], "Voice Studio — transcript")
+            self.assertIn("does not exist", plugin.run(
+                {"action": "transcribe", "path": str(Path(folder) / "none.wav")}))
 
     def test_clone_always_asks_the_gate_and_never_trusts_confirmed(self):
         with patch.object(confirm, "request",

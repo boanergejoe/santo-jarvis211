@@ -1,12 +1,15 @@
 """plugins/voice_studio.py — manage an external VoiceStudio / OmniVoice engine.
 
-Reads status and voice lists, chooses the default voice, and clones a voice from
-sample files. Cloning creates a lasting voice, so it is always put behind the
-on-screen confirmation gate — a model-supplied "confirmed" argument is never
-permission. This plugin touches no widget: `player` is optional and only its
-thread-safe methods are used.
+Reads status and voice lists, chooses the default voice, speaks a short
+notification (with a text-only fallback), transcribes a local audio file, and
+clones a voice from sample files. Cloning creates a lasting voice, so it is
+always put behind the on-screen confirmation gate — a model-supplied
+"confirmed" argument is never permission. This plugin touches no widget:
+`player` is optional and only its thread-safe methods are used.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 from core import confirm, voice_studio
 from memory import config_manager
@@ -24,8 +27,10 @@ PLUGIN = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "enum": ["status", "voices", "set_voice", "clone"],
-                "description": "status, voices, set_voice or clone",
+                "enum": ["status", "voices", "set_voice", "clone",
+                         "speak", "transcribe"],
+                "description": ("status, voices, set_voice, clone, speak "
+                                "(spoken notification) or transcribe (local audio)"),
             },
             "voice": {"type": "STRING",
                       "description": "Voice id or name for set_voice"},
@@ -36,6 +41,10 @@ PLUGIN = {
                 "items": {"type": "STRING"},
                 "description": "Paths to existing audio sample files for clone",
             },
+            "text": {"type": "STRING",
+                     "description": "Short notification text for 'speak'."},
+            "path": {"type": "STRING",
+                     "description": "Local audio file for 'transcribe'."},
         },
         "required": [],
     },
@@ -90,6 +99,48 @@ def _run(parameters: dict, player=None) -> str:
         _log(player, f"Voice Studio voice set to {value}.")
         return _short(f"Voice Studio voice set to {value}.")
 
+    if action in ("speak", "notify"):
+        text = " ".join(str(params.get("text") or "").split())
+        if not text:
+            return "Tell me what Voice Studio should say."
+        try:
+            voice_studio.synthesize(text[:400])
+            return _short(f"Voice Studio spoke: {text}")
+        except Exception as e:
+            # Text-only fallback: the words still reach the user, on screen,
+            # and the spoken failure is never hidden behind a fake success.
+            if player:
+                try:
+                    player.show_content("Voice Studio — text only", text[:4000])
+                except Exception:
+                    pass
+            _log(player, f"voice unavailable: {_short(e)}")
+            return _short(f"Voice is unavailable, so text only: {text}")
+
+    if action in ("transcribe", "stt"):
+        raw = str(params.get("path") or "").strip()
+        if not raw:
+            return "Give me a local audio file to transcribe."
+        try:
+            path = Path(raw).expanduser()
+            if not path.is_file():
+                return f"That audio file does not exist: {_short(path)}"
+            if path.stat().st_size > 32 * 1024 * 1024:
+                return "That audio file is too large to transcribe."
+            text = voice_studio.transcribe(
+                path.read_bytes(), language=str(params.get("language") or ""))
+        except Exception as e:
+            return _short(f"Voice Studio transcription failed: {_short(e)}")
+        if not text:
+            return "Voice Studio returned no transcript."
+        if player:
+            try:
+                player.show_content("Voice Studio — transcript", text[:4000])
+            except Exception:
+                pass
+        _log(player, "Voice Studio transcript ready.")
+        return _short(f"Transcript: {text}")
+
     if action == "clone":
         name = str(params.get("name") or "").strip()
         samples = params.get("sample_paths") or []
@@ -113,8 +164,8 @@ def _run(parameters: dict, player=None) -> str:
             run=do_clone,
         )
 
-    return ("Voice Studio actions are status, voices, set_voice and clone. "
-            f"'{action}' is not one of them.")
+    return ("Voice Studio actions are status, voices, set_voice, speak, "
+            f"transcribe and clone. '{action}' is not one of them.")
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
