@@ -142,6 +142,23 @@ def on_console_action(action, payload):
 srv.set_console_callback(on_console_action)
 
 
+def wait_for_action(predicate, timeout=3.0):
+    """Wait for the live callback itself, not the UI's 'Saved' text.
+
+    The console drawer marks a control saved before the WebSocket callback has
+    necessarily been observed by this process. Polling the recorded action
+    removes that race without masking a genuine failure: it still returns False
+    (and fails the check) when the desktop never receives the action.
+    """
+    deadline = time.time() + timeout
+    while True:
+        if any(predicate(action, payload) for action, payload in console_actions):
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
 def connected():
     return ("['Active','Connected'].includes("
             "document.getElementById('st').textContent)")
@@ -414,8 +431,9 @@ with sync_playwright() as p:
     page.wait_for_function(
         "document.getElementById('console-status').textContent.includes('Saved')",
         timeout=5000)
-    check(any(a == "research" and p.get("text") == "Find the annual report"
-              for a, p in console_actions), "research request reaches the desktop")
+    check(wait_for_action(lambda a, p: a == "research" and
+                          p.get("text") == "Find the annual report"),
+          "research request reaches the desktop")
 
     console.log_work("Tool · web_search", "Search the web",
                      steps=["query: annual report"], result="Found three sources")
@@ -445,7 +463,7 @@ with sync_playwright() as p:
     page.wait_for_function(
         "document.getElementById('console-status').textContent.includes('Saved')",
         timeout=5000)
-    check(any(a == "gesture_start" for a, _ in console_actions),
+    check(wait_for_action(lambda a, _: a == "gesture_start"),
           "arming gestures reaches the desktop callback")
 
     page.locator('#console-drawer [data-console-action="chat-delete"]').click()
@@ -468,8 +486,8 @@ with sync_playwright() as p:
       const lines = Array.from(document.querySelectorAll('#feed .msg'));
       return lines.length === 1 && lines[0].textContent.includes('Chat history cleared');
     }""", timeout=5000)
-    check(any(a == "clear_chat" and p.get("forget_saved") is True
-              for a, p in console_actions),
+    check(wait_for_action(lambda a, p: a == "clear_chat" and
+                          p.get("forget_saved") is True),
           "clear chat reaches the desktop and broadcasts history_clear")
 
     # The drawer must fit a 320 px phone even with every list populated.

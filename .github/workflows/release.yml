@@ -186,14 +186,45 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "S.A.N.T.O $TAG — private Telegram gateway, source archives and signed Android APK"
+            echo "S.A.N.T.O $TAG — governed expansion foundations, source archives and signed Android APK"
             echo
             echo "This release contains source archives and a signed Android APK."
             echo "There are no Windows, macOS or Linux installers yet. Install with"
             echo "\`python setup.py\`, or manually with \`pip install -r requirements.txt\`."
             echo
-            echo "New in $TAG: a private, headless Telegram gateway for the computer."
-            echo "It does not start Qt, a microphone, a speaker or desktop automation."
+            echo "New in $TAG: three increments of governed capability expansion in the"
+            echo "existing app. There is still one task engine, one model router and one"
+            echo "QApplication: no second scheduler, no second GUI program and no new"
+            echo "pip dependency."
+            echo
+            echo "Increment 1 — an independent Security Guardian holds the immutable"
+            echo "policy baseline, combines it most-restrictively with the existing access"
+            echo "policy, owns a global emergency stop and writes a redacted audit. An"
+            echo "Executive orchestrator delegates role profiles to the existing task"
+            echo "engine. A memory graph records typed entities, relationships and"
+            echo "provenance, and one health snapshot reports unknown as unknown."
+            echo
+            echo "Increment 2 — governed computer control checks the Guardian on every"
+            echo "act-on-PC call. Personal Cloud prepares records locally but implements"
+            echo "no transport and never claims delivery. The research lab and development"
+            echo "studio are views over the existing runners, and predictions quote stored"
+            echo "facts at low confidence. Camera gestures use the same authority and a"
+            echo "screenshot needs a fresh yes/no."
+            echo
+            echo "Increment 3 — the digital twin is a bounded parameter trace over a"
+            echo "saved Project Lab model, never a physics simulation. Finance is"
+            echo "paper-only: no broker, no live mode, no real order; prices are checked"
+            echo "numbers and each simulated order needs fresh inline approval. Robotics,"
+            echo "spatial and extensions fail closed without a user-owned transport, probe"
+            echo "or publisher key, so no robot, XR session or auto-loaded plugin is"
+            echo "claimed. The creative studio reports only text drafting as available."
+            echo "Paired devices are redacted and start at autonomy Level 1; a device"
+            echo "cannot raise its own level. Adaptive feedback only reorders candidates"
+            echo "the existing router already marked capable."
+            echo
+            echo "Carried forward from v1.1.17: a private, headless Telegram gateway for"
+            echo "the computer. It does not start Qt, a microphone, a speaker or desktop"
+            echo "automation."
             echo "\`python main.py\` is unchanged; run the gateway separately with"
             echo "\`python -m gateway\`. Setup and commands are in GATEWAY-TELEGRAM.md."
             echo
@@ -228,7 +259,7 @@ jobs:
             echo
             echo "Android APK: no Android source changed in this release. The APK for"
             echo "$TAG is rebuilt and signed from this tag, so it reports version"
-            echo "1.1.17 but behaves exactly like v1.1.16. Do not install it expecting"
+            echo "${TAG#v} but behaves exactly like v1.1.17. Do not install it expecting"
             echo "new phone features; it is published so the tagged source has a"
             echo "matching signed artifact."
             echo
@@ -262,9 +293,10 @@ jobs:
             echo
             echo "Automated gate: the CI matrix on Windows, macOS and Linux ran"
             echo "\`tests/run_all.py\`, including the full desktop and real Chromium"
-            echo "browser suites plus 30 Phase 1, 35 Phase 2 and 39 Phase 3 offline"
-            echo "gateway checks. The Android debug APK was compiled in CI. The"
-            echo "release job rebuilds the signed APK, verifies the pinned signer"
+            echo "browser suites, eight new Increment 3 offline suites, and 30 Phase 1,"
+            echo "35 Phase 2 and 39 Phase 3 offline gateway checks. The Android"
+            echo "debug APK was compiled in CI. The release job rebuilds the signed"
+            echo "APK, verifies the pinned signer"
             echo "certificate and version, and checks all three SHA-256 sums before"
             echo "upload. Physical-device QA remains pending; the emulator summary and"
             echo "checklist are in"
