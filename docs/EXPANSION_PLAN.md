@@ -65,9 +65,25 @@ Guardian on both the conversation and plugin-orchestration routes.
 
 ## Increment 2 — Core expansions
 
-Computer control integration, Personal Cloud pairing/sync, autonomous research lab, development
-studio, predictive assistance. All reuse Increment 1: guardian for permissions, orchestrator for
-delegation, memory graph for context, health for recovery. No new executor, no silent monitoring.
+| Step | Module | Contract | State |
+|---|---|---|---|
+| 2.1 | `core/computer_control.py` | Capability registry with risk floor; Guardian decision on every act-on-PC invocation | done |
+| 2.2 | `core/personal_cloud.py` | Local pairing record + bounded prepared outbox; no transport, no delivery claim | done |
+| 2.3 | `core/research_lab.py` | Index and evidence view over the existing research runner; partial stays partial | done |
+| 2.4 | `core/dev_studio.py` | Durable coding-job history, Guardian preflight, real test wrapper | done |
+| 2.5 | `core/predictions.py` | Low-confidence suggestions derived only from stored facts and monitors | done |
+| 2.6 | Plugins + UI + phone wiring | Five voice tools; thread-safe `show_insights`; phone `insights` message | done |
+| 2.7 | Tests + security assessment + docs + local commit | `tests/run_all.py` printed `ALL_OK` before the local commit | done |
+
+Contracts and security assessment: `docs/EXPANSION_INCREMENT2.md`.
+
+Increment 2 boundary, stated plainly: the camera gesture scene now goes through the same
+Guardian authority as a spoken tool call; a screenshot gesture needs a fresh on-screen yes/no.
+Personal Cloud prepares records locally but implements **no** transport — it never claims a
+device received anything. The missing `cloud_agent` plugin is deliberately NOT created, because
+the reminder path would then claim Telegram delivery that does not exist. The research lab and
+development studio are views over the existing engines; neither starts a second worker.
+Predictions quote stored values and cannot act on their own.
 
 ## Increment 3 — Capability expansions
 

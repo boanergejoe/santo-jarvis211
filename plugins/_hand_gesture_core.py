@@ -62,35 +62,49 @@ def _scene_notes() -> list[dict] | None:
 
 
 def _run_action(action: str) -> str:
-    """Carry out an allow-listed gesture action on this worker thread."""
-    if action == "none":
+    """Carry out an allow-listed gesture action through the governed boundary.
+
+    A camera gesture is an untrusted, non-conversation source. It now passes
+    through the same Guardian authority as a spoken tool call: low-risk media
+    cues run when policy allows, a screenshot needs a fresh on-screen yes/no,
+    and an emergency stop blocks all of them. The real driver is still the
+    existing action handler — this adds no second executor.
+    """
+    from core import computer_control
+
+    name = str(action or "").strip().lower()
+    if name == "none":
         return "mapped to nothing"
-    try:
-        if action == "next_track":
-            from actions.computer_settings import media_next
-            media_next()
-        elif action == "previous_track":
-            from actions.computer_settings import media_previous
-            media_previous()
-        elif action == "play_pause":
-            from actions.computer_settings import media_play_pause
-            media_play_pause()
-        elif action == "screenshot":
+    if name == "stop":
+        return "asked the assistant to stop"
+    if name == "new_chat":
+        return "new chat requested"
+
+    route = {
+        "next_track": ("media_next", "media_next"),
+        "previous_track": ("media_previous", "media_previous"),
+        "play_pause": ("play_pause", "media_play_pause"),
+        "wake": ("wake_media", "media_play_pause"),
+        "screenshot": ("screenshot", ""),
+    }
+    if name not in route:
+        return "unknown action"
+    capability, setting_fn = route[name]
+
+    def runner():
+        if name == "screenshot":
             from actions.computer_control import TOOL
             TOOL["handler"]({"action": "screenshot"}, {})
-        elif action == "stop":
-            from core import outcome  # noqa: F401  (kept for parity with other actions)
-            return "asked the assistant to stop"
-        elif action == "new_chat":
-            return "new chat requested"
-        elif action == "wake":
-            from actions.computer_settings import media_play_pause
-            media_play_pause()
         else:
-            return "unknown action"
-        return action
+            from actions import computer_settings
+            getattr(computer_settings, setting_fn)()
+        return name
+
+    try:
+        result = computer_control.invoke(capability, runner, source="background")
     except Exception as e:
         return f"could not run {action}: {type(e).__name__}: {e}"
+    return name if result.allowed else (result.response or "not allowed")
 
 
 class GestureController:

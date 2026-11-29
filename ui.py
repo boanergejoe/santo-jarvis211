@@ -330,6 +330,15 @@ class JarvisUI:
         self._win._content_sig.emit(title, text)
         self._to_phone("content", {"title": title, "text": text})
 
+    def show_insights(self, title: str, rows) -> None:
+        """Thread-safe: show grounded suggestions on the Qt thread and mirror a
+        short text summary to connected phones."""
+        safe_rows = [dict(row) for row in rows if isinstance(row, dict)] \
+            if isinstance(rows, (list, tuple)) else []
+        self._win._insights_sig.emit(str(title or "Predictions"), safe_rows)
+        lines = [f"• {row.get('title', '')[:100]}" for row in safe_rows[:12]]
+        self._to_phone("insights", {"text": "\n".join(lines) or "No suggestions."})
+
     def show_graph(self, snapshot) -> None:
         """Thread-safe: draw a bounded knowledge-graph snapshot on the Qt thread
         and send a plain-text summary to connected phones."""

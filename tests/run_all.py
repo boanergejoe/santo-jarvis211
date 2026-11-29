@@ -95,6 +95,9 @@ for script in ("test_confirm_gate.py", "test_shell_routes.py",
                "test_project_lab.py", "test_brand_assets.py",
                 "test_guardian.py", "test_orchestrator.py",
                 "test_memory_graph.py", "test_health.py",
+                "test_computer_control.py", "test_personal_cloud.py",
+                "test_research_lab.py", "test_dev_studio.py",
+                "test_predictions.py",
                "test_gateway_phase1.py", "test_gateway_phase2.py",
                "test_gateway_phase3.py"):
     run(script, [sys.executable, str(TESTS / script)])

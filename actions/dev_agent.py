@@ -706,12 +706,23 @@ def _job_snapshot() -> dict:
 
 
 def _publish() -> None:
-    """Hand the job's current state to the interface, if it can draw one."""
+    """Hand the job's current state to the interface and the durable studio log.
+
+    The snapshot is recorded even when no interface is attached, so a job run
+    from a gateway or a test still leaves an honest history behind. Recording
+    is best-effort: a full disk must never stop the coding job in flight.
+    """
+    snap = _job_snapshot()
+    try:
+        from core import dev_studio
+        dev_studio.record(snap)
+    except Exception:
+        pass
     show = getattr(_player_ref, "show_code_job", None)
     if show is None:
         return
     try:
-        show(_job_snapshot())
+        show(snap)
     except Exception:
         pass
 
