@@ -792,6 +792,67 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
     _write_config(data)
 
 
+_CREDENTIAL_NAME = re.compile(r"(?i)(key|token|secret|password|passwd|credential|auth)")
+
+
+def _credential_configured(values) -> bool:
+    """True when a nested setting holds a non-empty credential-shaped value.
+
+    Only field *names* are inspected here; the matched value is never returned,
+    copied into a summary or logged. This keeps the phone view names-only.
+    """
+    if not isinstance(values, dict):
+        return False
+    for name, value in values.items():
+        if not _CREDENTIAL_NAME.search(str(name or "")):
+            continue
+        if isinstance(value, dict):
+            if _credential_configured(value):
+                return True
+        elif isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            if str(value).strip():
+                return True
+    return False
+
+
+def credentials_summary() -> dict:
+    """Names and configured flags only — no values, field names or paths.
+
+    This is the read-only credential surface for the dashboard and phone. It
+    never reads a secret out to a caller: a provider or plugin is listed by its
+    display name with a boolean, so a compromised phone session cannot turn a
+    settings view into a credential export.
+    """
+    cfg = load_api_keys()
+    items: list[dict] = []
+
+    if str(cfg.get("gemini_api_key") or "").strip():
+        items.append({"name": "Gemini", "configured": True})
+
+    providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+    creds = providers.get("creds") if isinstance(providers.get("creds"), dict) else {}
+    for provider, values in creds.items():
+        name = str(provider or "").strip()[:64]
+        if name:
+            items.append({"name": name,
+                          "configured": _credential_configured(values)})
+
+    plugin_config = cfg.get("plugin_config") if isinstance(cfg.get("plugin_config"), dict) else {}
+    for namespace, values in plugin_config.items():
+        name = str(namespace or "").strip()[:64]
+        if name and _credential_configured(values):
+            items.append({"name": name, "configured": True})
+
+    unique: dict[str, dict] = {}
+    for item in items:
+        key = item["name"].lower()
+        previous = unique.get(key, {})
+        unique[key] = {"name": item["name"],
+                       "configured": bool(previous.get("configured")) or item["configured"]}
+    ordered = [unique[key] for key in sorted(unique)]
+    return {"count": len(ordered), "items": ordered}
+
+
 def desktop_settings_summary() -> dict:
     """A safe, non-secret snapshot of desktop settings for the mobile PWA.
 

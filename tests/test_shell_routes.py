@@ -52,7 +52,11 @@ try:
     # Basic secret-safety smoke check: no key/token fields.
     dumped = str(body).lower()
     no_secrets = "api_key" not in dumped and "token" not in dumped and "secret" not in dumped
-    good = good and no_secrets and isinstance(body.get("hologram"), dict)
+    security = body.get("security") if isinstance(body.get("security"), dict) else {}
+    policy = security.get("policy") if isinstance(security.get("policy"), dict) else {}
+    wired = (isinstance(policy.get("rules_list"), list)
+             and isinstance(security.get("credentials"), dict))
+    good = good and no_secrets and wired and isinstance(body.get("hologram"), dict)
     print(f"{'PASS' if good else 'FAIL'} /api/desktop-settings auth: {r.status_code} {r.headers.get('cache-control')}")
     ok &= good
 except Exception as e:

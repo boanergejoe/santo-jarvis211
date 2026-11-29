@@ -268,16 +268,33 @@ are Python functions unless an HTTP path is named. Error outputs use
 ## 11. Security and Permissions Engine
 
 - **Files:** `core/access_policy.py`, `core/confirm.py`, `core/security.py`,
-  `plugins/permission_policy.py`.
+  `plugins/permission_policy.py`, `memory/config_manager.py`,
+  `dashboard/server.py`, `mobile/index.html`, `mobile/core.js`.
 - **Responsibilities:** allow/confirm/deny authority, source roles, specificity
-  rules, unforgeable confirmation, redacted audit.
+  rules, unforgeable confirmation, redacted audit, and a read-only security
+  view for the phone.
+- **APIs:** `access_policy.decide()`, `guard()`, `rules_snapshot()`, `status()`;
+  `security.status()`, `security.snapshot()`;
+  `config_manager.credentials_summary()`, `desktop_settings_summary()`.
 - **I/O:** `decide(source, tool, params)` and `guard(...)`; policy config in
-  `plugin_config["permission_policy"]`.
+  `plugin_config["permission_policy"]`. `rules_snapshot()` returns live rules
+  as bounded names and decisions, never argument values.
 - **Auth:** default permissive so installation changes nothing; rules are
-  opt-in. Trusted source is a `ContextVar`, never a tool argument.
+  opt-in. Trusted source is a `ContextVar`, never a tool argument. Every policy
+  write goes through `core.confirm` with a fresh key; the dashboard view is
+  read-only.
+- **Phone wiring:** `GET /api/desktop-settings` returns `no-store` and merges
+  `security.snapshot()` into the existing desktop settings payload. The phone
+  settings drawer shows policy state, the live rule list and a names-only
+  credential inventory. `snapshot()` omits pending-banner text and the local
+  audit path; `credentials_summary()` emits display names and configured
+  booleans only — never values, field names or file paths.
 - **Errors:** corrupt config falls back to allow; confirmation without UI
-  refuses rather than acting headless.
-- **Tests:** `tests/test_access_policy.py`, `tests/test_confirm_gate.py`.
+  refuses rather than acting headless. A missing security snapshot degrades to
+  an empty object, never a failed settings request.
+- **Tests:** `tests/test_access_policy.py` (18 tests including live rules and
+  names-only credentials), `tests/test_confirm_gate.py`,
+  `tests/test_shell_routes.py` and `tests/test_pwa_browser.py`.
 
 ## 12. Workflow Automation Engine
 

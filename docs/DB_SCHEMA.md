@@ -85,8 +85,11 @@ Array of indexed records:
 ]
 ```
 
-Created by `core.second_brain.index_folder`. Lexical ranking only — no
-embeddings or vector DB. Re-indexing is local and atomic.
+Created by `core.second_brain.index_folder`. The hybrid default requires a
+lexical hit and uses vectors only to reorder those hits; `keyword` and `semantic`
+are explicit modes. Vectors come from configured local Ollama embeddings when
+available, otherwise a deterministic lexical 384-dim feature hash — no hosted
+embedding provider or vector DB. Re-indexing is local and atomic.
 
 ## Runtime-only state
 

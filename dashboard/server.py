@@ -1521,6 +1521,13 @@ class DashboardServer:
                 data = desktop_settings_summary()
             except Exception:
                 data = {}
+            try:
+                # Live policy rules and a names-only credential inventory.
+                # `snapshot()` deliberately omits pending banners and local paths.
+                from core.security import snapshot as security_snapshot
+                data["security"] = security_snapshot()
+            except Exception:
+                data["security"] = {}
             return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
         # ── Stark Console: one shared surface for desktop, PWA and APK ──────

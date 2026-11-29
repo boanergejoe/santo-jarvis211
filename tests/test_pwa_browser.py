@@ -295,6 +295,10 @@ with sync_playwright() as p:
     check(fields >= 25, f"settings drawer mirrors desktop categories ({fields} fields)")
     check("Desktop-managed" in page.locator("#settings-drawer").inner_text(),
           "desktop-owned values are honestly marked read-only")
+    check(page.locator('[data-setting="security.policy.rules_list"]').count() == 1,
+          "settings drawer exposes the live policy rule list")
+    check(page.locator('[data-setting="security.credentials.items"]').count() == 1,
+          "settings drawer exposes names-only credentials")
     page.click("#holo-style-arc")
     page.wait_for_function("window.SantoAvatar.getStyle() === 'arc'", timeout=5000)
     check(stable_eval("localStorage.getItem('santo_hologram_style')") == "arc",

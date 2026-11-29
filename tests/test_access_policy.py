@@ -78,6 +78,20 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(access_policy.decide("voice", "x").decision, "allow")
             self.assertTrue(access_policy.status()["enabled"])
 
+    def test_rules_snapshot_reflects_live_config_without_values(self):
+        self.store[access_policy.NAMESPACE] = {"rules": [
+            {"source": "phone", "tool": "mcp_tools", "action": "call",
+             "decision": "deny"},
+            "not a rule",
+        ]}
+        a, b = self.patched()
+        with a, b:
+            rules = access_policy.rules_snapshot()
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0], {"index": 0, "source": "phone",
+                                    "tool": "mcp_tools", "action": "call",
+                                    "decision": "deny"})
+
     def test_guard_allow_does_not_call_confirm(self):
         a, b = self.patched()
         with a, b, patch.object(confirm, "request") as ask:
@@ -154,6 +168,34 @@ class SecurityFacadeTests(unittest.TestCase):
         self.assertIn("confirmation_bound", status)
         self.assertIn("policy", status)
         self.assertNotIn("api_key", str(status))
+
+    def test_snapshot_has_live_rules_and_names_only_credentials(self):
+        fake = {
+            "gemini_api_key": "abc123-secret-value",
+            "providers": {"creds": {"OpenAI": {"api_key": "sk-live-value"}}},
+            "plugin_config": {
+                "voice_studio": {"api_key_env": "MY_PRIVATE_ENV", "url": "http://127.0.0.1:3900"},
+                "notes_knowledge": {"notes": []},
+            },
+        }
+        rules = {"rules": [{"source": "phone", "tool": "mcp_tools",
+                            "action": "call", "decision": "deny"}]}
+        with patch.object(config_manager, "load_api_keys", return_value=fake), \
+             patch.object(config_manager, "get_plugin_config",
+                          side_effect=lambda ns: dict(rules if ns == access_policy.NAMESPACE else {})):
+            snap = security.snapshot()
+
+        self.assertNotIn("confirmation_pending", snap)
+        policy = snap["policy"]
+        self.assertNotIn("audit_path", policy)
+        self.assertEqual(policy["rules_list"][0]["decision"], "deny")
+        names = [item["name"] for item in snap["credentials"]["items"]]
+        self.assertEqual(names, ["Gemini", "OpenAI", "voice_studio"])
+        self.assertTrue(all(item["configured"] for item in snap["credentials"]["items"]))
+        low = str(snap).lower()
+        for banned in ("abc123", "sk-live", "my_private_env", "api_key",
+                       "token", "secret"):
+            self.assertNotIn(banned, low)
 
 
 class PermissionPolicyPluginTests(unittest.TestCase):

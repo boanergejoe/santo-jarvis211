@@ -283,6 +283,26 @@ def guard(source: str, tool: str, parameters: dict | None = None,
         source=decision.source, tool=decision.tool, action=decision.action))
 
 
+def rules_snapshot() -> list[dict]:
+    """Live rules, names only, in config order. Never raises."""
+    try:
+        rules = load_config().get("rules") or []
+    except Exception:
+        return []
+    out = []
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict):
+            continue
+        out.append({
+            "index": index,
+            "source": str(rule.get("source") or "*")[:32],
+            "tool": str(rule.get("tool") or "*")[:64],
+            "action": str(rule.get("action") or "*")[:32],
+            "decision": str(rule.get("decision") or "?")[:10],
+        })
+    return out
+
+
 def status() -> dict:
     """A redacted summary for the security facade and the status plugin."""
     cfg = load_config()
@@ -292,6 +312,7 @@ def status() -> dict:
         "default": cfg["default"],
         "sources": dict(cfg["sources"]),
         "rules": len(cfg["rules"]),
+        "rules_list": rules_snapshot(),
         "audit": cfg["audit"],
         "audit_path": str(_audit_path()),
     }

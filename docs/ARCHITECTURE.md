@@ -90,7 +90,7 @@ The user's original shape maps as follows:
 | 8 | Computer Automation Agent | working | Element-only accessibility tree via `screenview`/`screenact`; no model-invented pixel coordinates. Personal messaging by blind typing is now refused. |
 | 9 | MCP Integration Gateway | working | Config-owned stdio servers, strict tool names, drained stderr; structured discovery with per-tool switches, a bounded policy identity and a fresh confirm gate for every call. |
 | 10 | Memory Management Engine | working | JSON long-term memory, session summaries, bounded prompt injection, plus inspect/correct/delete/export workflows; every mutation is on-screen confirm-gated. |
-| 11 | Security & Permissions Engine | working | `access_policy` allow/confirm/deny with specificity rules, trusted source context, fresh keys; `confirm` ignores model `confirmed`. |
+| 11 | Security & Permissions Engine | working | `access_policy` allow/confirm/deny with specificity rules, trusted source context, fresh keys; `confirm` ignores model `confirmed`. Phone view is read-only: live rules plus names-only credentials, no values or audit paths. |
 | 12 | Workflow Automation Engine | working | Event bus with bounded redacted history, dead letters and retry, `Path.stat()` polling for changed/removed files, event routines, background task engine with budgets/checkpoints. |
 
 Duplicate/dead surfaces found in the audit, kept until an explicit decision:
@@ -143,6 +143,18 @@ consequences are recorded in `docs/MODULES.md`.
    context, refuses a disabled tool before starting any process, then calls
    `confirm.request` with a new key. A model-supplied `confirmed` field is
    ignored, and stderr is always drained — never `DEVNULL`.
+
+### Security view
+
+1. `GET /api/desktop-settings` is authenticated and returns `no-store`. It
+   merges `core.security.snapshot()` into the existing desktop settings payload.
+2. `snapshot()` exposes policy state and live rules through
+   `access_policy.rules_snapshot()`, but drops the pending-confirmation banner
+   and the local audit path before crossing the phone boundary.
+3. `config_manager.credentials_summary()` lists display names and configured
+   booleans only. No credential value, field name, file path or pending prompt
+   text is present in the response; the settings drawer marks every item as
+   desktop-managed and read-only.
 
 ## 5. Design requirements — honest status
 

@@ -19,6 +19,7 @@ tests. This is an engineering assessment, not a certification.
 | Automation safety | Event routines use an event bus + `Path.stat()` polling; file contents are never logged. Reattach no longer clears the routines host. |
 | Screen agent | Element-only actions from the accessibility tree; deny-list for WhatsApp/Telegram/Messenger; protected fields refused. |
 | MCP tools | Server commands/args/env come only from config; strict names; stderr drained. A disabled tool is refused before its process starts; central `deny` is checked for `mcp:<server>:<tool>` using the trusted source; every call gets a fresh on-screen Yes. Discovery runs on a worker thread and the panel is built only on the Qt thread. |
+| Read-only security view | `GET /api/desktop-settings` is authenticated and `no-store`; `core.security.snapshot()` omits pending-banner text and the local audit path. Credentials are display names plus configured booleans only, so a paired phone cannot turn a settings view into an export. |
 
 ## Findings and disposition
 
@@ -34,6 +35,7 @@ tests. This is an engineering assessment, not a certification.
 | Dead native Ollama client with `DEVNULL` subprocess | low (not reachable) | documented; no live caller. Remove only with explicit decision. |
 | Physical Android/iOS QA pending | medium (delivery risk) | recorded in `TESTING-MOBILE.md`; browser and emulator tests pass, physical sign-off does not exist yet. |
 | Placeholder values in docs/config (bot username, country, spending cap) | low | unresolved; must be filled by the user, never invented. |
+| Settings surface could leak credential values or local audit paths | high if exposed | fixed: the dashboard merges a dedicated `snapshot()` that emits live rule names and names-only credential flags; argument values, field names, pending text and `audit_path` are stripped. Tests assert no secret-shaped strings in the authenticated response. |
 
 ## Threat notes
 
@@ -51,7 +53,9 @@ tests. This is an engineering assessment, not a certification.
 
 ## Test evidence
 
-Focused suites after these fixes: event automation 13 tests, WhatsApp safety
-4 tests, access policy 16 tests, screen agent 16 tests, Ollama manager 11
-tests, confirm gate all OK. The full suite must be re-run before commit; see
-`docs/DEPLOYMENT.md`.
+Focused suites after these fixes: event automation 18 tests, WhatsApp safety
+4 tests, access policy/security 18 tests, screen agent 19 tests, Ollama manager
+11 tests, MCP tools 16 tests plus 3 offscreen Qt panel tests, confirm gate all
+OK. The phone settings route and read-only security fields are covered by
+`tests/test_shell_routes.py` and `tests/test_pwa_browser.py`. The full suite
+must be re-run before commit; see `docs/DEPLOYMENT.md`.

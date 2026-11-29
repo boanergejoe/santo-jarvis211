@@ -15,6 +15,7 @@ from core import access_policy as _policy
 from core import confirm as _confirm
 from core import outcome as _outcome
 from core import worklog as _worklog
+from memory import config_manager as _config
 
 # The primitives, re-exported under names that say what they are.
 request_confirmation = _confirm.request
@@ -39,4 +40,19 @@ def status() -> dict:
         "confirmation_bound": bool(getattr(_confirm, "_show_cb", None)),
         "confirmation_pending": _confirm.pending_title(),
         "policy": _policy.status(),
+        "credentials": _config.credentials_summary(),
     }
+
+
+def snapshot() -> dict:
+    """Read-only view for the dashboard/phone: no pending banner or local path.
+
+    Rules are live from `access_policy`; credentials are names and configured
+    booleans only. Nothing here can be used to edit a policy or recover a key.
+    """
+    data = status()
+    data.pop("confirmation_pending", None)
+    policy = dict(data.get("policy") or {})
+    policy.pop("audit_path", None)
+    data["policy"] = policy
+    return data

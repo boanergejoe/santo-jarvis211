@@ -134,13 +134,25 @@ thread-safe signals.
 - Tests: 16 offline MCP tests plus three offscreen Qt tests for the panel and
   signal wiring. No real MCP server, network or widget is created by them.
 
-## Phase 7 — Security dashboard and credentials
+## Phase 7 — Security dashboard and credentials (done in this branch)
 
 **Depends on:** Phase 0 access policy and device pairing.
 
-- Device revoke/credentials views already exist on the dashboard; verify and
-  document them, and make the permission-policy panel reflect live rules. No
-  secret value is written to the repo.
+- `core.access_policy.rules_snapshot()` returns live rules as bounded names and
+  decisions; `status()` embeds it as `rules_list`. No argument values or audit
+  payloads are exposed.
+- `core.security.snapshot()` is the read-only dashboard view. It drops the
+  pending-confirmation banner and local audit path that `status()` keeps for
+  desktop diagnostics.
+- `memory.config_manager.credentials_summary()` returns provider/plugin display
+  names and configured booleans only — never values, field names or paths.
+- `GET /api/desktop-settings` remains authenticated and `no-store` and now
+  merges the security snapshot. The phone settings drawer renders the live rule
+  list and names-only credentials as desktop-managed, read-only information.
+- Device rename/revoke routes and the paired-device view were verified and
+  documented in `docs/APIS.md`; no secret value is written to the repo.
+- Tests: 18 offline policy/security tests, the authenticated shell-route check
+  and browser assertions for the new phone settings fields.
 
 ## Phase 8 — Agent autonomy controls
 

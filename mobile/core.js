@@ -1724,6 +1724,24 @@ function _renderSettings(data) {
       el.textContent = labels.length ? labels.map(v => String(v)).join(', ') : 'No labeled devices.';
       return;
     }
+    if (path === 'security.policy.rules_list') {
+      const rules = Array.isArray(value) ? value : [];
+      if (!rules.length) { el.textContent = 'No rules; defaults apply.'; return; }
+      el.textContent = rules.map(r => {
+        const rule = r && typeof r === 'object' ? r : {};
+        return `${rule.source || '*'} → ${rule.tool || '*'} (${rule.action || '*'}) = ${rule.decision || '?'}`;
+      }).join(' • ');
+      return;
+    }
+    if (path === 'security.credentials.items') {
+      const items = Array.isArray(value) ? value : [];
+      if (!items.length) { el.textContent = 'No credentials configured.'; return; }
+      el.textContent = items.map(item => {
+        const entry = item && typeof item === 'object' ? item : {};
+        return `${entry.name || 'entry'}: ${entry.configured ? 'configured' : 'empty'}`;
+      }).join(' • ');
+      return;
+    }
     if (path === 'controls.turn_tuning') {
       const t = value && typeof value === 'object' ? value : {};
       const enabled = !!t.enabled;

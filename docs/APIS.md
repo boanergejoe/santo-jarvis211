@@ -7,7 +7,7 @@
 | `core.gemini` | `text()`, `as_json()`, `call()`, `parse_json()` | FAST/SMART/SEARCH tiers, cooldowns, fallback ladder. Optional `task` routes a call to an Ollama default. May return `None`. |
 | `core.router` | `plan()`, `recommend()`, `config_for()`, `ollama_default()`, `status()` | Task → capability → model. Unknown hard capability is never yes. |
 | `core.confirm` | `bind()`, `request()`, `resolve()` | One pending action, fresh key, ignores model arguments. |
-| `core.access_policy` | `decide()`, `guard()`, `current_source()`, `set_source()`, `source_context()`, `status()` | Trusted source is a `ContextVar`. |
+| `core.access_policy` | `decide()`, `guard()`, `current_source()`, `set_source()`, `source_context()`, `rules_snapshot()`, `status()` | Trusted source is a `ContextVar`. `rules_snapshot()` returns live rule names/decisions only; `status()` embeds it as `rules_list`. |
 | `core.event_bus` | `publish()`, `publish_simple()`, `subscribe()`, `unsubscribe()`, `load_config()`, `history()`, `dead_letters()`, `redeliver()`, `clear_dead()`, `status()` | Subscribers run on publisher thread. Bounded, redacted history (200) and dead letters (100); a failed callback is retried by id without dedupe/rate filtering. |
 | `core.automation` | `attach()`, `publish()`, `subscribe()`, `watcher()`, `stop()`, `event_log()`, `status()` | Reattach never clears an existing routines host. File watcher emits `file.changed` and `file.removed`; event → routine results are logged without event data. |
 | `core.mcp` | `status()`, `list_servers()`, `list_tools()`, `tool_catalog()`, `catalog()`, `call_tool()`, `close()`, `policy_tool()`, `tool_enabled()`, `set_tool_enabled()` | Config-owned stdio servers; strict names; stderr drained; no `DEVNULL`. `catalog()` may start servers — call it only from a worker thread. Per-tool enablement lives in `plugin_config.mcp_tools.tool_policy`; unknown tools default enabled. |
@@ -15,7 +15,8 @@
 | `core.voice_studio` | `configure()`, `config()`, `status()`, `probe()`, `available()`, `voices()`, `synthesize()`, `transcribe()`, `clone()` | External adapter at `127.0.0.1:3900`; OpenAI speech/STT and ElevenLabs-compatible TTS/clone; secret is an env-var name; clone is confirm-gated. |
 | `core.ollama` | `config()`, `save_config()`, `ping()`, `models()`, `show()`, `capabilities()`, `embed()`, `pull()`, `delete()`, `running()`, `resources()`, `set_active_model()`, `set_default()`, `status()` | Native Ollama API; stdlib only. `embed()` uses `/api/embed` with a 404-only fallback to `/api/embeddings`. |
 | `core.embeddings` | `embed()`, `encode()`, `decode()`, `cosine()`, `hashing_vector()`, `status()` | Local Ollama embeddings when configured, otherwise a deterministic lexical 384-dim feature hash. No hosted provider. |
-| `memory.config_manager` | locked getters/setters for config, providers, plugins, devices | Atomic writes. |
+| `core.security` | `decide()`, `guard()`, `status()`, `snapshot()` | Facade over confirmation, policy, untrusted content and redaction. `snapshot()` is the read-only dashboard view: live rules plus names-only credentials, with no pending banner or local audit path. |
+| `memory.config_manager` | locked getters/setters for config, providers, plugins, devices, `credentials_summary()`, `desktop_settings_summary()` | Atomic writes. `credentials_summary()` returns display names and configured booleans only — no values, field names or paths. |
 | `memory.memory_manager` | `remember()`, `forget()`, `search_memory()`, `save_session_summary()`, `inspect_memory()`, `correct_memory()`, `delete_memory()`, `export_memory()`, `all_entries_for_ui()` | JSON persistence. Export refuses to overwrite; mutations are confirm-gated at the plugin surface. |
 | `core.second_brain` | `configure()`, `index_folder()`, `search(query, limit, mode)`, `answer()`, `ask()`, `documents()`, `update_document()`, `remove_document()`, `graph()`, `status()` | Hybrid/keyword/semantic search over local files; cited answers; Ollama-or-hash vectors. `answer()` returns `{"answer", "citations", "sources", "confident", "mode", "question"}`. |
 | `plugins._screen_agent_core` | `run_goal()`, `start_goal()`, `stop_goal()`, `goal_status()`, `new_goal()`, `finish_goal()` | Cooperative stop Event checked before each screen read and action; goal history is bounded to 20 and contains no widget or Event object. |
@@ -55,8 +56,9 @@ configured). Key routes in `dashboard/server.py`:
 |---|---|
 | `POST /login`, `/auto-login` | one-time pairing key / remembered device |
 | `GET /api/ws-ticket` | 30-second single-use WebSocket ticket |
-| `POST /api/device-login`, `GET /api/devices` | device token and device list |
-| `POST /api/revoke-devices` | revoke one or all paired devices |
+| `POST /api/device-login`, `GET /api/devices` | device token and device list; list has labels/count only, never keys |
+| `POST /api/devices/{id}/rename`, `/revoke`, `POST /api/revoke-devices` | rename one device, revoke one or all paired devices |
+| `GET /api/desktop-settings` | no-store desktop settings snapshot plus `security`: live policy rules and names-only credential inventory |
 | `GET /api/console/*` | allow-listed console views |
 | `POST /api/command` | authenticated command relay |
 | `POST /api/upload`, `GET /uploads/{filename}` | bounded file transfer |
