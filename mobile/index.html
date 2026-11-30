@@ -461,27 +461,30 @@
     #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 
     /* ── RESPONSIVE BREAKPOINTS ── */
-    /* Compact phones: give the input its own row so nothing gets squeezed out. */
-    @media (max-width: 359px) {
+    /* Every phone width keeps the quick controls in one compact header row.
+       The status label and encryption chip are decorative here: the dot and the
+       aria-label still carry connection state. Hiding the text removes the
+       font-metric difference that pushed the cluster past 360px on Linux/macOS. */
+    @media (max-width: 599px) {
       header { gap:4px; padding-left:calc(8px + env(safe-area-inset-left)); padding-right:calc(8px + env(safe-area-inset-right)); }
-      .logo { font-size:0.6875rem; letter-spacing:2px; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
+      .logo { font-size:0.6875rem; letter-spacing:2px; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
       .pill { flex:0 0 auto; padding:4px 7px; }
       .pill #st { display:none; } /* status dot stays; aria-label keeps it readable */
-      .enc-badge { display:none; }
+      .enc-badge, .url { display:none; }
       .header-actions { gap:3px; }
+    }
+    /* Compact phones: give the input its own row so nothing gets squeezed out. */
+    @media (max-width: 359px) {
       #avatar-stage { height:104px; min-height:96px; }
-      .url { display:none; }
       #inp { flex-basis:100%; order:1; }
       footer > .btn-attach, footer > #mic-btn, footer > #wake, footer > .btn-send { order:2; }
       footer > .btn-send { flex:1 1 auto; }
       .btn { padding:10px 10px; }
     }
-    /* Normal phones: one row, but every control can shrink except the input. */
+    /* Normal phones: one row, with the icons in the header and a roomy input. */
     @media (min-width: 360px) and (max-width: 599px) {
-      .url, .enc-badge { display:none; }
       #inp { flex:1 1 6rem; }
       .btn { padding:10px 11px; }
-      .enc-badge { font-size:0.5rem; }
     }
     /* Tablets: cap the conversation so it does not stretch across the glass. */
     @media (min-width: 600px) {

@@ -127,13 +127,16 @@
     .perm.on button { border-color:var(--border); color:var(--muted); background:var(--surface); }
     .hint { font-size:.6875rem!important; margin-top:8px!important; margin-bottom:0!important; }
     .hint.err { color:var(--red); }
-    @media (max-width:359px) { header { gap:4px; padding-left:calc(8px + env(safe-area-inset-left));
+    /* Phone header: one no-wrap icon row at every width. The status label is
+       hidden so font metrics on macOS/Linux cannot push the controls past the
+       viewport; the dot and aria-label still announce connection state. */
+    @media (max-width:599px) { header { gap:4px; padding-left:calc(8px + env(safe-area-inset-left));
         padding-right:calc(8px + env(safe-area-inset-right)); }
-      .logo { font-size:.6875rem; letter-spacing:2px; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
+      .logo { font-size:.6875rem; letter-spacing:2px; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
       .pill { flex:0 0 auto; padding:4px 7px; }
       .pill #st { display:none; }
-      .header-actions { gap:3px; }
-      #inp { flex-basis:100%; order:1; }
+      .header-actions { gap:3px; } }
+    @media (max-width:359px) { #inp { flex-basis:100%; order:1; }
       footer > #mic, footer > #send { order:2; } footer > #send { flex:1 1 auto; } }
     @media (max-height:480px) and (orientation:landscape) { #avatar-stage { height:76px; min-height:70px; }
       #panel { max-height:30dvh; } header,footer { padding-top:5px; padding-bottom:5px; } }

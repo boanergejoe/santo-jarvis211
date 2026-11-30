@@ -507,7 +507,8 @@ def browser_check():
             page.goto((root / "index.html").as_uri())
 
             # The phone shell's quick controls must stay icons on one header
-            # row, even at 320px where the old text buttons wrapped.
+            # row from 320px upward, including the 360px breakpoint where
+            # macOS/Linux font metrics used to push the cluster off screen.
             header_probe = """() => {
               const hdr = document.querySelector('header').getBoundingClientRect();
               const ids = ['mute', 'console-btn', 'settings-btn'];
@@ -527,7 +528,8 @@ def browser_check():
                 inner: window.innerWidth,
               };
             }"""
-            for width, height in ((320, 640), (359, 740), (390, 844)):
+            for width, height in ((320, 640), (359, 740), (360, 740),
+                                  (375, 812), (390, 844)):
                 page.set_viewport_size({"width": width, "height": height})
                 metrics = page.evaluate(header_probe)
                 check(metrics["ok"],
