@@ -1,7 +1,7 @@
 # ⚙️ S.A.N.T.O
 ### The Ultimate Cross-Platform Personal AI Assistant — S.A.N.T.O
 
-> 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
+> 📧 **Contact / support:** boanergejoe4@gmail.com (email only)
 
 [![CI](https://github.com/boanergejoe/santo-jarvis211/actions/workflows/ci.yml/badge.svg)](https://github.com/boanergejoe/santo-jarvis211/actions/workflows/ci.yml)
 
@@ -1024,6 +1024,27 @@ separate capabilities; they are presentation over the services above.
 
 ---
 
+## 🌐 God's Eye View bridge (bounded)
+
+Inspired by the MIT-licensed [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view)
+project, S.A.N.T.O now has a small public-signal bridge in `core/gods_eye.py`
+with the voice tool `plugins/gods_eye.py`. It scans **real, keyless feeds** at
+coordinates the caller supplies:
+
+- live aircraft from the OpenSky Network;
+- reported earthquakes from USGS;
+- active satellite record counts from CelesTrak TLEs (no pass prediction);
+- current temperature, wind and weather code from Open-Meteo.
+
+Each source is attributed in the on-screen review. A feed that fails is
+reported as unavailable; no contact, position or weather value is invented.
+The bridge never guesses the user's location, reads a camera or screen, adds a
+second GUI, or tracks a named person. Vessels, public cameras, cockpit, FLIR
+and person tracking are declared-only and never reported as working. No new
+Python dependency was added.
+
+---
+
 ## 🗺️ Mark Roadmap
 
 | Mark | Focus |
@@ -1343,7 +1364,7 @@ Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licens
 Engineered by a developer building a real-world S.A.N.T.O-style assistant.
 ⭐ **Star the S.A.N.T.O repository to support the journey.**
 
-| Platform | Link |
-| --- | --- |
-| YouTube | [@FatihMakes](https://www.youtube.com/@FatihMakes) |
-| Instagram | [@fatihmakes](https://www.instagram.com/fatihmakes) |
+**Contact:** boanergejoe4@gmail.com
+
+Email is the only contact route. No social-media channels are maintained for
+this project.

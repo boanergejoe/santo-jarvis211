@@ -506,6 +506,34 @@ def browser_check():
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.goto((root / "index.html").as_uri())
 
+            # The phone shell's quick controls must stay icons on one header
+            # row, even at 320px where the old text buttons wrapped.
+            header_probe = """() => {
+              const hdr = document.querySelector('header').getBoundingClientRect();
+              const ids = ['mute', 'console-btn', 'settings-btn'];
+              const rows = ids.map(id => {
+                const el = document.getElementById(id);
+                const box = el.getBoundingClientRect();
+                return { id: id, box: box,
+                         icon: el.textContent.trim().length <= 2 };
+              });
+              const tops = rows.map(r => r.box.top);
+              return {
+                ok: hdr.height <= 72 && hdr.right <= window.innerWidth + 1
+                    && rows.every(r => r.icon && r.box.width >= 40
+                        && r.box.height >= 40 && r.box.right <= window.innerWidth + 1)
+                    && Math.max(...tops) - Math.min(...tops) <= 2,
+                height: Math.round(hdr.height),
+                inner: window.innerWidth,
+              };
+            }"""
+            for width, height in ((320, 640), (359, 740), (390, 844)):
+                page.set_viewport_size({"width": width, "height": height})
+                metrics = page.evaluate(header_probe)
+                check(metrics["ok"],
+                      f"standalone header icons fit {width}x{height}: {metrics}")
+            page.set_viewport_size({"width": 390, "height": 844})
+
             check(page.locator("#st").inner_text() == "ADD KEY",
                   "no-key standalone state is shown honestly")
             check(page.locator("#settings").is_visible(),

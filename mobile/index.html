@@ -51,8 +51,10 @@
        allowed on header/main/footer — that was what silently cancelled the
        notch and gesture-bar protection in the previous stylesheet. */
     header {
-      flex-shrink: 0; display: flex; align-items: center; flex-wrap: wrap;
-      gap: 8px;
+      /* One row at every width: the three quick controls stay together on the
+         right instead of wrapping under the logo on a 320px phone. */
+      flex-shrink: 0; display: flex; align-items: center; flex-wrap: nowrap;
+      gap: 6px;
       padding-top: calc(10px + env(safe-area-inset-top));
       padding-right: calc(14px + env(safe-area-inset-right));
       padding-bottom: 10px;
@@ -96,6 +98,16 @@
     .pill.on .dot { animation: blink 2s infinite; }
     @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
     .spacer { flex: 1 1 auto; }
+    /* Speaker / console / settings live in one icon cluster. They never wrap
+       away from the header and never lose their 44px touch target. */
+    .header-actions {
+      margin-left: auto; display: inline-flex; align-items: center;
+      gap: 4px; flex: 0 0 auto;
+    }
+    .header-actions button {
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+      padding: 0; font-size: 17px; line-height: 1;
+    }
     .enc-badge {
       font-size: 9px; font-weight: 700; letter-spacing: 1px; padding: 3px 7px;
       border-radius: 4px; white-space: nowrap;
@@ -272,15 +284,18 @@
     #wake { display:none; }
     #wake.show { display:block; color:var(--green); border-color:rgba(34,197,94,0.35); }
     #install { display:none; }
-    #install.show { display:block; }
-    .btn-attach, #mic-btn, #spk-btn, #settings-btn {
+    #install.show {
+      display:inline-flex; width:auto; min-width:44px; padding:0 8px;
+      font-size:0.5625rem; letter-spacing:0.5px;
+    }
+    .btn-attach, #mic-btn, #spk-btn, #console-btn, #settings-btn {
       background: var(--surface); border: 1px solid var(--border); color: var(--muted);
       padding: 10px 12px; font-size: 16px; line-height:1; border-radius:12px;
       cursor:pointer; display:inline-flex; align-items:center; justify-content:center;
       flex-shrink:0; transition:opacity 0.15s, transform 0.1s, background 0.2s, border-color 0.2s;
     }
-    .btn-attach:hover, #mic-btn:hover, #spk-btn:hover, #settings-btn:hover { opacity:0.82; border-color:var(--accent); color:var(--accent); }
-    .btn-attach:active, #mic-btn:active, #settings-btn:active { transform: scale(0.96); }
+    .btn-attach:hover, #mic-btn:hover, #spk-btn:hover, #console-btn:hover, #settings-btn:hover { opacity:0.82; border-color:var(--accent); color:var(--accent); }
+    .btn-attach:active, #mic-btn:active, #spk-btn:active, #console-btn:active, #settings-btn:active { transform: scale(0.96); }
     #mic-btn.recording { background:rgba(239,68,68,0.15); border-color:rgba(239,68,68,0.45); color:#ef4444; animation:mic-pulse 1s ease-in-out infinite; }
     #mic-btn.unsupported { opacity:0.4; cursor:not-allowed; }
     @keyframes mic-pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.65;transform:scale(0.97)} }
@@ -448,7 +463,12 @@
     /* ── RESPONSIVE BREAKPOINTS ── */
     /* Compact phones: give the input its own row so nothing gets squeezed out. */
     @media (max-width: 359px) {
-      .logo { font-size:0.75rem; letter-spacing:3px; }
+      header { gap:4px; padding-left:calc(8px + env(safe-area-inset-left)); padding-right:calc(8px + env(safe-area-inset-right)); }
+      .logo { font-size:0.6875rem; letter-spacing:2px; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
+      .pill { flex:0 0 auto; padding:4px 7px; }
+      .pill #st { display:none; } /* status dot stays; aria-label keeps it readable */
+      .enc-badge { display:none; }
+      .header-actions { gap:3px; }
       #avatar-stage { height:104px; min-height:96px; }
       .url { display:none; }
       #inp { flex-basis:100%; order:1; }
@@ -458,6 +478,7 @@
     }
     /* Normal phones: one row, but every control can shrink except the input. */
     @media (min-width: 360px) and (max-width: 599px) {
+      .url, .enc-badge { display:none; }
       #inp { flex:1 1 6rem; }
       .btn { padding:10px 11px; }
       .enc-badge { font-size:0.5rem; }
@@ -503,10 +524,12 @@
     </div>
     <span class="enc-badge" id="enc" title="Command encryption">AES-GCM</span>
     <div class="spacer"></div>
-    <button id="spk-btn" type="button" onclick="toggleMute()" aria-label="Mute assistant voice on this phone" aria-pressed="false" title="Mute assistant voice on this phone">🔊</button>
-    <button id="console-btn" type="button" aria-label="Open Stark Console" title="Stark Console">◈</button>
-    <button id="settings-btn" type="button" aria-label="Open settings" title="Settings">⚙</button>
-    <button class="btn btn-wake" id="install" type="button" onclick="installApp()" aria-label="Install S.A.N.T.O">INSTALL</button>
+    <div class="header-actions" role="group" aria-label="Quick controls">
+      <button id="spk-btn" type="button" onclick="toggleMute()" aria-label="Mute assistant voice on this phone" aria-pressed="false" title="Mute assistant voice on this phone">🔊</button>
+      <button id="console-btn" type="button" aria-label="Open Stark Console" title="Stark Console">◈</button>
+      <button id="settings-btn" type="button" aria-label="Open settings" title="Settings">⚙</button>
+      <button class="btn btn-wake" id="install" type="button" onclick="installApp()" aria-label="Install S.A.N.T.O">INSTALL</button>
+    </div>
     <span class="url" aria-hidden="true">__IP__:__PORT__</span>
   </header>
 

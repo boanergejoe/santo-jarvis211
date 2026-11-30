@@ -114,6 +114,29 @@ auto-loaded plugin. Device views omit every credential, and a device cannot rais
 autonomy. Adaptive feedback only reorders router-capable candidates; the existing router still
 makes every decision.
 
+## Increment 4 — God's Eye View bridge
+
+The external God's Eye View project (MIT, Vue + Cesium + many npm layers) is a
+read-only reference, not a second application. S.A.N.T.O takes only the piece
+that fits its contract: one bounded public-signal scan inside the existing
+assistant.
+
+| Step | Module | Contract | State |
+|---|---|---|---|
+| 4.1 | `core/gods_eye.py` | Four real keyless feeds (OpenSky, USGS, CelesTrak TLEs, Open-Meteo) at explicit coordinates; source attribution; no invented contacts | done |
+| 4.2 | `plugins/gods_eye.py` | Voice tool with a structured review; short spoken answer; never raises | done |
+| 4.3 | Phone UI | Compact, no-wrap header icons for speaker, console and settings on 320 px phones in both the PWA and the bundled APK shell | done |
+| 4.4 | Docs | Email-only contact in `readme.md`; MIT attribution and capability boundary recorded | done |
+| 4.5 | Tests + local commit | `tests/run_all.py` printed `ALL_OK` before the local commit | done |
+
+Contracts and security assessment: `docs/EXPANSION_GODSEYE.md`.
+
+Increment 4 boundary, stated plainly: no Cesium, Vue, npm dependency, globe
+renderer, camera surface, cockpit, FLIR, vessel feed or person tracking is
+added. Satellite passes are **not** computed from TLEs. A failed provider is
+reported as unavailable rather than filled with plausible data. Coordinates
+are supplied by the caller; the bridge never reads device geolocation.
+
 ## Quality gates
 
 For every increment: audit existing code, identify reusable components, define interfaces,

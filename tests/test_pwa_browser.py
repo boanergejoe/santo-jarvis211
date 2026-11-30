@@ -241,6 +241,12 @@ with sync_playwright() as p:
       const input = document.getElementById('inp').getBoundingClientRect();
       const av    = document.getElementById('avatar-stage').getBoundingClientRect();
       const avCss = getComputedStyle(document.getElementById('avatar-stage'));
+      const hdr   = document.querySelector('header').getBoundingClientRect();
+      const controls = ['spk-btn', 'console-btn', 'settings-btn'].map(id => {
+        const el = document.getElementById(id);
+        return { id: el, box: el.getBoundingClientRect() };
+      });
+      const tops = controls.map(c => c.box.top);
       return {
         avatar: av.width > 60 && av.height > 60 && avCss.display !== 'none',
         doc: document.documentElement.scrollWidth,
@@ -252,6 +258,13 @@ with sync_playwright() as p:
         send: send.right <= window.innerWidth + 1
               && send.bottom <= window.innerHeight + 1,
         input: input.width > 60 && input.right <= window.innerWidth + 1,
+        // Header controls are one no-wrap icon cluster: all three are on
+        // screen, touch-sized and aligned on the same row at every width.
+        header: hdr.height <= 72 && hdr.right <= window.innerWidth + 1,
+        controls: controls.every(c => c.box.width >= 40 && c.box.height >= 40
+                  && c.box.right <= window.innerWidth + 1
+                  && c.box.bottom <= window.innerHeight + 1)
+                  && Math.max(...tops) - Math.min(...tops) <= 2,
       };
     }"""
     for w, h, label in [(320, 640, "compact phone"), (359, 740, "small phone"),
@@ -273,7 +286,8 @@ with sync_playwright() as p:
             metrics = stable_eval(layout_probe)
             fits = (metrics["doc"] <= metrics["inner"] + 1
                     and metrics["body"] <= metrics["inner"] + 1
-                    and metrics["send"] and metrics["input"] and metrics["avatar"])
+                    and metrics["send"] and metrics["input"] and metrics["avatar"]
+                    and metrics["header"] and metrics["controls"])
             if fits:
                 break
             page.wait_for_timeout(100)

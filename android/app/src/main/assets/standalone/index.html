@@ -17,7 +17,7 @@
     html,body { height:var(--app-h); background:var(--bg); color:var(--text); overflow:hidden;
       font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:16px; }
     body { display:flex; flex-direction:column; }
-    header { flex-shrink:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    header { flex-shrink:0; display:flex; align-items:center; gap:6px; flex-wrap:nowrap;
       padding-top:calc(10px + env(safe-area-inset-top));
       padding-right:calc(14px + env(safe-area-inset-right)); padding-bottom:10px;
       padding-left:calc(14px + env(safe-area-inset-left));
@@ -33,6 +33,9 @@
     .pill.on .dot { animation:blink 2s infinite; }
     @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
     .spacer { flex:1 1 auto; }
+    /* Mute / console / settings stay as one icon group on 320px phones. */
+    .header-actions { margin-left:auto; display:inline-flex; align-items:center; gap:4px; flex:0 0 auto; }
+    .header-actions button { width:44px; height:44px; padding:0; font-size:17px; }
     header button, footer button { min-height:44px; min-width:44px; cursor:pointer; border-radius:11px;
       background:var(--surface); border:1px solid var(--border); color:var(--muted);
       font-size:11px; font-weight:700; letter-spacing:1px; }
@@ -124,7 +127,13 @@
     .perm.on button { border-color:var(--border); color:var(--muted); background:var(--surface); }
     .hint { font-size:.6875rem!important; margin-top:8px!important; margin-bottom:0!important; }
     .hint.err { color:var(--red); }
-    @media (max-width:359px) { .logo { font-size:.75rem; letter-spacing:3px; } #inp { flex-basis:100%; order:1; }
+    @media (max-width:359px) { header { gap:4px; padding-left:calc(8px + env(safe-area-inset-left));
+        padding-right:calc(8px + env(safe-area-inset-right)); }
+      .logo { font-size:.6875rem; letter-spacing:2px; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
+      .pill { flex:0 0 auto; padding:4px 7px; }
+      .pill #st { display:none; }
+      .header-actions { gap:3px; }
+      #inp { flex-basis:100%; order:1; }
       footer > #mic, footer > #send { order:2; } footer > #send { flex:1 1 auto; } }
     @media (max-height:480px) and (orientation:landscape) { #avatar-stage { height:76px; min-height:70px; }
       #panel { max-height:30dvh; } header,footer { padding-top:5px; padding-bottom:5px; } }
@@ -138,9 +147,11 @@
     <div class="logo"><em>S</em>.A.N.T.O</div>
     <div class="pill" id="pill" role="status" aria-live="polite"><span class="dot"></span><span id="st">Starting</span></div>
     <div class="spacer"></div>
-    <button id="mute" type="button" aria-label="Mute assistant voice">🔊</button>
-    <button id="console-btn" type="button" aria-label="Open Stark Console">CONSOLE</button>
-    <button id="settings-btn" type="button" aria-label="Open settings">SETTINGS</button>
+    <div class="header-actions" role="group" aria-label="Quick controls">
+      <button id="mute" type="button" aria-label="Mute assistant voice" title="Mute assistant voice">🔊</button>
+      <button id="console-btn" type="button" aria-label="Open Stark Console" title="Stark Console">◈</button>
+      <button id="settings-btn" type="button" aria-label="Open settings" title="Settings">⚙</button>
+    </div>
   </header>
 
   <div id="console" role="dialog" aria-modal="true" aria-label="Stark Console">
