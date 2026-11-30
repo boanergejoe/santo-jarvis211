@@ -7,6 +7,47 @@ Google Play AAB in these GitHub releases; the APK is the direct-install file.
 
 ## Current status — 2026-11-30
 
+### Published — `v1.1.19` Bounded God's Eye View bridge
+
+`v1.1.19` is tagged at `00f6df5` and published at
+<https://github.com/boanergejoe/santo-jarvis211/releases/tag/v1.1.19>.
+The first attempt failed: CI run `46328840210` and Release run `46328867846`
+failed on Ubuntu and macOS at the 360px PWA header assertion; the Windows and
+Android jobs passed. GitHub API confirmed that no `v1.1.19` release or asset
+existed, so the unpublished tag was moved to the corrected commit. The final
+CI run `46329763784` passed all seven jobs on Windows, macOS and Linux with
+Python 3.11 and 3.14, including both real-browser suites and Android
+`assembleDebug`. Release run `46329779234` passed all eight jobs, including the
+reusable CI matrix and the signed `package` job.
+
+Four assets were published: the signed APK, source ZIP, source tarball and
+`SHA256SUMS.txt`. All three downloaded hashes matched after redownloading the
+assets:
+
+| Asset | SHA-256 |
+|---|---|
+| `santo-remote-v1.1.19.apk` | `62672bcc990d86d360e8f8a33fdaf6b1dde79fb03d99c92a191f52f430b0b4cd` |
+| `santo-jarvis-v1.1.19-source.zip` | `0cea4d0a59323e44081538346cbe79015b68eb3a1f4f733364f36337c46b9d5e` |
+| `santo-jarvis-v1.1.19-source.tar.gz` | `991ed7bd089d7ab4d0fc90de08534594ff05045c30e4ccfc4a92157bb7475da3` |
+
+The release job's `apksigner` output pinned the signer SHA-256
+`0b363b3af8b8186a16cd6829d5e460c308a2d9264935a02660bbc5b41e79c7bc`, and
+`aapt` reported `versionCode='10119' versionName='1.1.19'`. The published notes
+were checked: they describe Increment 4, the compact phone header and the
+email-only contact route, with no stale `v1.1.18` title or `v1.1.17` APK claim.
+`v1.1.18` still points at `d102f68`, keeps its four assets and was not
+rewritten.
+
+This release adds the bounded God's Eye bridge in `core/gods_eye.py` and
+`plugins/gods_eye.py`: four real keyless public feeds at caller-supplied
+coordinates, with source attribution, no invented contacts, no camera or
+second GUI, and vessels/cameras/cockpit/FLIR/person tracking declared-only.
+It also makes the speaker, console and settings icons one compact header row
+from 320px upward in both phone shells and changes `readme.md` to email-only
+contact. No Kotlin/native source changed; the bundled standalone shell did, so
+the signed APK reports `1.1.19` with the new compact icons. Physical-device QA
+remains pending; an emulator and a signed artifact are not device sign-off.
+
 ### Published — `v1.1.18` Governed expansion foundations
 
 `v1.1.18` is tagged at `d102f68` and published at
